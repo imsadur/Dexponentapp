@@ -288,7 +288,7 @@ function demoBase58(seed: string, length: number) {
 /** Demo address in the network's format: base58 on Solana, 0x hex on EVM chains. */
 export const demoAddress = (network: string, seed: string) => (network === "Solana" ? demoBase58(seed, 44) : demoHash(seed, 40));
 /** Demo transaction id in the network's format: an 88-character signature on Solana, a 0x hash on EVM chains. */
-const demoTxId = (network: string, seed: string) => (network === "Solana" ? demoBase58(seed, 88) : demoHash(seed));
+export const demoTxId = (network: string, seed: string) => (network === "Solana" ? demoBase58(seed, 88) : demoHash(seed));
 
 export const dtfContract = (dtf: Pick<PublicDtf, "id" | "network">) => demoAddress(dtf.network, `${dtf.id}:contract`);
 

@@ -9,19 +9,14 @@ import {
   ArrowRight,
   Check,
   CheckCircle as CheckCircle2,
-  CaretDown as ChevronDown,
-  Clock as Clock3,
+  Clock,
   FileDoc as FileCheck2,
-  FileText,
   Plus,
   FloppyDisk as Save,
-  Shield,
-  SlidersHorizontal,
-  Trash as Trash2,
-  UploadSimple as Upload,
+  Info,
+  X,
 } from "@phosphor-icons/react";
 import {
-  defaultAllocations,
   families,
   makeFarm,
   riskFor,
@@ -30,55 +25,49 @@ import {
   templates,
   validateStrategy,
   type Farm,
-  type Field,
-  type Scenario,
   type StrategyType,
   type Values,
 } from "@/domain/strategy";
 import { deploymentAdapter } from "@/adapters/deployment";
 import { deployDemoFarm } from "@/domain/farm-actions";
-import { formatUsdCompact } from "@/domain/format";
 import { farmDetailHref } from "@/domain/routes";
 import { useApp } from "./provider";
-import { DOC_ACCEPT, DocIcon, docExt } from "./doc-icons";
-import { deleteDocFile, docKey, saveDocFile } from "./doc-store";
-import { LaunchGate, readyToLaunch } from "./launch-gate";
+import { accessRequestHref, LaunchGate, readyToLaunch } from "./launch-gate";
+import { cleanTicker, demoAddress, demoTxId, tickerFromName } from "@/domain/dtf";
+import { DeployStatus, type DeployRun } from "./deploy-status";
+import { linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
+import { advancedFields, detailsErrors, DetailsStep, IDENTITY_KEYS, identityErrors, IdentityStep } from "./wizard-steps";
+import { accessKey, type AccessRecord } from "@/domain/access";
 import { useAccessStatus } from "./notifications-panel";
 
-const MAX_DOCS = 10;
-const MAX_DOC_MB = 10;
 import {
   Badge,
   AssetIcon,
   AssetList,
   EmptyState,
-  Metric,
   money,
   NetworkIcon,
   Notice,
-  PerformanceChart,
-  Risk,
   StrategyIcon,
+  TemplateIcon,
 } from "./ui";
 
 gsap.registerPlugin(useGSAP);
 
 /**
- * Four visible stages. Internal step indices (persisted on drafts as `farm.step`) keep the
- * original 0–5 numbering so older drafts resume correctly: 2 folds into 1, 4 folds into 3.
+ * Three visible stages. Internal step indices (persisted on drafts as `farm.step`) keep the
+ * original 0–5 numbering so older drafts resume correctly: 2 folds into 1, 4 and 5 into 3.
  */
 const stages = [
-  { label: "Strategy & template", step: 0 },
-  { label: "Details & configuration", step: 1 },
-  { label: "Review", step: 3 },
-  { label: "Deploy", step: 5 },
+  { label: "Strategy", step: 0 },
+  { label: "Identity", step: 1 },
+  { label: "Details", step: 2 },
+  { label: "Review & deploy", step: 3 },
 ];
-const stageOf = (step: number) => (step >= 5 ? 3 : step >= 3 ? 2 : step >= 1 ? 1 : 0);
-/** "Step 2 of 4" for a saved draft, in the same four stages the builder shows. */
+const stageOf = (step: number) => (step >= 3 ? 3 : step >= 2 ? 2 : step >= 1 ? 1 : 0);
+/** "Step 2 of 3" for a saved draft, in the same stages the builder shows. */
 export const draftProgress = (step: number) => ({ stage: stageOf(step) + 1, of: stages.length });
 const normalizeStep = (step: number) => stages[stageOf(step)].step;
-/** Fields shown in the "Risk & fees" group; everything else marked advanced is collapsed. */
-const riskFeeKeys = new Set(["risk", "managementFee", "performanceFee"]);
 export function Wizard({ farmId }: { farmId?: string }) {
   const app = useApp(),
     router = useRouter();
@@ -87,14 +76,11 @@ export function Wizard({ farmId }: { farmId?: string }) {
   const [type, setType] = useState<StrategyType | null>(null);
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [scenario, setScenario] = useState<Scenario>("Base");
-  const [days, setDays] = useState(90);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [success, setSuccess] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [saveLabel, setSaveLabel] = useState("Not saved yet");
-  const [assetToAdd, setAssetToAdd] = useState("DAI");
   const heading = useRef<HTMLHeadingElement>(null);
   const selectionStage = useRef<HTMLDivElement>(null);
   const saveRef = useRef(app.saveFarm);
@@ -103,6 +89,21 @@ export function Wizard({ farmId }: { farmId?: string }) {
   const access = useAccessStatus(app.session?.identifier);
   const readiness = { signedIn: Boolean(app.session), wallet: Boolean(app.wallet), access };
   const [launchGate, setLaunchGate] = useState(false);
+  const [deploy, setDeploy] = useState<DeployRun | null>(null);
+  const deployTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => deployTimers.current.forEach(clearTimeout), []);
+  // When the access request went in, for the "under review" row on the last step.
+  const [requestedOn, setRequestedOn] = useState("");
+  useEffect(() => {
+    const id = app.session?.identifier;
+    if (access !== "requested" || !id) return setRequestedOn("");
+    try {
+      const at = (JSON.parse(localStorage.getItem(accessKey(id)) || "{}") as Partial<AccessRecord>).request?.submittedAt;
+      setRequestedOn(at ? new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+    } catch {
+      setRequestedOn("");
+    }
+  }, [access, app.session?.identifier]);
   useEffect(() => {
     if (!app.ready || initialized) return;
     const params = new URLSearchParams(window.location.search);
@@ -235,16 +236,18 @@ export function Wizard({ farmId }: { farmId?: string }) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function next() {
-    if (step === 1 && farm && t) {
-      const e = validateStrategy(t, values, allocations, farm.network);
+    if (farm && t && (step === 1 || step === 2)) {
+      const all = validateStrategy(t, values, allocations, farm.network);
+      const e =
+        step === 1
+          ? identityErrors(values)
+          : {
+              ...Object.fromEntries(Object.entries(all).filter(([key]) => !IDENTITY_KEYS.has(key))),
+              ...detailsErrors(farm, values),
+            };
       setErrors(e);
       if (Object.keys(e).length) {
-        if (
-          t.fields.some(
-            (f) => f.advanced && !riskFeeKeys.has(f.key) && e[f.key],
-          )
-        )
-          setShowAdvanced(true);
+        if (step === 2 && advancedFields(t).some((f) => e[f.key])) setShowAdvanced(true);
         requestAnimationFrame(() =>
           document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
         );
@@ -258,8 +261,60 @@ export function Wizard({ farmId }: { farmId?: string }) {
     const created = makeFarm(selected, farm?.id || crypto.randomUUID());
     setFarm(created);
     setType(selected.type);
-    setStep(1);
     setAccepted(false);
+  }
+  /**
+   * Walks the deployment through wallet → submit → confirm, then marks the DTF live. Preview only:
+   * nothing is sent. `?deploy=pending` holds it in progress, `?deploy=reject` simulates a wallet
+   * rejection and `?deploy=fail` a failed on-chain transaction, so every state can be reviewed.
+   */
+  function runDeploy(projectedApy: number) {
+    if (!farm || !t) return;
+    deployTimers.current.forEach(clearTimeout);
+    deployTimers.current = [];
+    const mode = new URLSearchParams(window.location.search).get("deploy");
+    const attempt = `${farm.id}:${Date.now()}`;
+    const tx = demoTxId(farm.network, `${attempt}:tx`);
+    const later = (ms: number, fn: () => void) => deployTimers.current.push(setTimeout(fn, ms));
+    window.scrollTo({ top: 0 });
+    setDeploy({ phase: "wallet" });
+    if (mode === "reject") {
+      later(1600, () =>
+        setDeploy({
+          phase: "failed",
+          error: {
+            title: "The transaction was rejected in your wallet.",
+            body: "The deployment request was declined in your wallet, so no transaction was sent.",
+            spent: false,
+          },
+        }),
+      );
+      return;
+    }
+    later(1500, () => setDeploy({ phase: "submitting", tx }));
+    later(2900, () => setDeploy({ phase: "confirming", tx }));
+    if (mode === "pending") return;
+    if (mode === "fail") {
+      later(4600, () =>
+        setDeploy({
+          phase: "failed",
+          tx,
+          error: {
+            title: `The deployment transaction failed on ${farm.network}.`,
+            body: "The network reverted the deployment transaction, so no DTF contract was created.",
+            spent: true,
+          },
+        }),
+      );
+      return;
+    }
+    later(4600, () => {
+      const finished = deployDemoFarm({ ...farm, name: String(values.name) }, risk, projectedApy);
+      app.saveFarm(finished);
+      setFarm(finished);
+      setSuccess(true);
+      setDeploy({ phase: "success", tx, address: demoAddress(finished.network, `${finished.id}:contract`) });
+    });
   }
   function finish() {
     if (!farm || !t || !accepted) return;
@@ -288,16 +343,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
         router.push(farmDetailHref(updated.id));
         return;
       }
-      const finished = deployDemoFarm(
-        { ...farm, name: String(values.name) },
-        risk,
-        projected.apy,
-      );
-      app.saveFarm(finished);
-      setFarm(finished);
-      setSuccess(true);
-      app.toast(`${finished.name} created.`);
-      router.push(farmDetailHref(finished.id));
+      runDeploy(projected.apy);
     } catch (e) {
       setErrors({
         deployment:
@@ -319,6 +365,19 @@ export function Wizard({ farmId }: { farmId?: string }) {
         description="Check the link or open My DTFs."
         href="/app/farms"
         label="View DTFs"
+      />
+    );
+  if (deploy && farm && t)
+    return (
+      <DeployStatus
+        run={deploy}
+        farm={farm}
+        template={t}
+        onRetry={() => runDeploy(simulate(values, farm.type, "Base", 90).apy)}
+        onBack={() => {
+          setDeploy(null);
+          window.scrollTo({ top: 0 });
+        }}
       />
     );
   if (success && farm)
@@ -358,67 +417,75 @@ export function Wizard({ farmId }: { farmId?: string }) {
     );
   const stage = stageOf(step);
   const titles = [
-    editingExisting ? "Edit DTF" : "Create DTF",
-    "Details & configuration",
-    "Review",
-    editingExisting ? "Save changes" : "Deploy",
+    "Choose a strategy",
+    "Identity",
+    "Details",
+    editingExisting ? "Review & save" : "Review & deploy",
   ];
   const descriptions = [
-    "Choose a strategy type and template.",
-    "Identity, assets, risk and fees.",
-    "Check settings and estimated outcomes.",
-    editingExisting ? "Confirm the updated configuration." : "Confirm and create the DTF.",
+    "Pick a strategy type, then start from a template. You can change the details next.",
+    "Name and brand it. This is what LPs see first.",
+    "Pick its markets and set your fees. Everything else comes from the template.",
+    editingExisting
+      ? "Check everything once, then save your changes."
+      : "Check everything once. You can edit any section before deploying.",
   ];
-  const result = farm ? simulate(values, farm.type, scenario, days) : null;
   const plan =
     farm &&
     t &&
     !Object.keys(validateStrategy(t, values, allocations, farm.network)).length
       ? deploymentAdapter.prepare(farm, t)
       : null;
+  const launchNets = farm ? parseNetworks(values.launchNetworks, farm.network) : [];
+  const draftHref = farm ? `/app/farms/new/?draft=${farm.id}` : "/app/farms/new/";
+  const ticker = cleanTicker(values.tokenSymbol) || tickerFromName(String(values.name || "").trim() || t?.name || "DTF");
+  // Without approved access, the last step asks for access instead of deploying.
+  const underReview = !editingExisting && readiness.signedIn && access === "requested";
+  // Access already requested: nothing to ask for again, deploy unlocks on approval.
+  const needsAccess = !editingExisting && !underReview && !(readiness.signedIn && access === "granted");
+  const openAccessGate = () => {
+    if (farm) app.saveFarm(farm);
+    setLaunchGate(true);
+  };
+  const exitHref = editingExisting && farm ? farmDetailHref(farm.id) : "/app/farms";
   return (
     <div className="wizard">
-      <div className="wizard-top">
-        <Link href="/app/farms" className="back-link">
-          <ArrowLeft size={15} /> My DTFs
-        </Link>
-        <span className="save-status">
-          <Save size={13} />
-          {app.storageError ? "Save unavailable" : saveLabel}
-        </span>
-        <button
-          className="button small"
-          onClick={() => {
-            if (farm) app.saveFarm(farm);
-            router.push(editingExisting && farm ? farmDetailHref(farm.id) : "/app/farms/drafts");
-          }}
-        >
-          {editingExisting ? "Save & return" : "Save & exit"}
-        </button>
-      </div>
+      <header className="wizard-bar">
+        <div className="wizard-bar-title">
+          <Link href={exitHref} className="icon-button wizard-close" aria-label={editingExisting ? "Close and return to the DTF" : "Close and return to My DTFs"}>
+            <X size={15} />
+          </Link>
+          <strong>{editingExisting ? "Edit DTF" : "New DTF"}</strong>
+          {t && farm && <span>· {t.name}</span>}
+        </div>
+        <div className="wizard-bar-actions">
+          <span className="save-status">
+            <Save size={13} />
+            {app.storageError ? "Save unavailable" : saveLabel}
+          </span>
+          <button
+            className="button small"
+            onClick={() => {
+              if (farm) app.saveFarm(farm);
+              router.push(editingExisting && farm ? farmDetailHref(farm.id) : "/app/farms/drafts");
+            }}
+          >
+            {editingExisting ? "Save & return" : "Save & exit"}
+          </button>
+        </div>
+      </header>
       <LaunchGate
         open={launchGate}
         onClose={() => setLaunchGate(false)}
         dtfName={String(values.name || "")}
-        draftHref={farm ? `/app/farms/new/?draft=${farm.id}` : "/app/farms/new/"}
+        draftHref={draftHref}
         readiness={readiness}
+        wallet={app.wallet}
+        email={app.session?.identifier?.includes("@") ? app.session.identifier : undefined}
       />
-      <nav aria-label="Creation steps" className="stepper">
-        {stages.map((s, i) => (
-          <button
-            key={s.label}
-            aria-current={i === stage ? "step" : undefined}
-            aria-label={`Step ${i + 1} of ${stages.length}: ${s.label}`}
-            disabled={i > stage}
-            onClick={() => go(s.step)}
-            className={`${i === stage ? "active" : ""} ${i < stage ? "done" : ""}`}
-          >
-            <span>{i < stage ? <Check size={13} /> : i + 1}</span>
-            {s.label}
-          </button>
-        ))}
-      </nav>
+      <div className={`wizard-body ${stage === 3 ? "is-review" : ""}`}>
       <div className="wizard-heading">
+        <span className="wizard-eyebrow">Step {stage + 1} of {stages.length}</span>
         <h1 ref={heading} tabIndex={-1}>
           {titles[stage]}
         </h1>
@@ -466,9 +533,6 @@ export function Wizard({ farmId }: { farmId?: string }) {
                 <h2>{f.title}</h2>
                 <p className="strategy-card-detail">{f.description}</p>
                 <div className="family-use strategy-card-detail">{f.use}</div>
-                <span className="strategy-card-risk">
-                  <Risk level={f.risk} />
-                </span>
               </button>
             ))}
           </div>
@@ -486,22 +550,28 @@ export function Wizard({ farmId }: { farmId?: string }) {
               <div className="template-grid creation-template-grid">
                 {templates
                   .filter((item) => item.type === type)
-                  .map((item, index) => (
+                  .map((item, index) => {
+                    const picked = farm?.templateId === item.id && Boolean(farm?.values.name);
+                    return (
                     <button
                       key={item.id}
-                      className="template-card"
+                      className={`template-card ${picked ? "selected" : ""}`}
+                      aria-pressed={picked}
                       onClick={() => selectTemplate(item.id)}
                     >
                       <div className="card-top">
                         <span className={`icon-tile ${item.type.toLowerCase()}`}>
-                          <StrategyIcon type={item.type} />
+                          <TemplateIcon id={item.id} type={item.type} />
                         </span>
-                        {index === 0 && <span className="tag">RECOMMENDED</span>}
+                        {picked ? (
+                          <span className="selection-dot"><Check size={13} /></span>
+                        ) : index === 0 ? (
+                          <span className="tag">RECOMMENDED</span>
+                        ) : null}
                       </div>
                       <h3>{item.name}</h3>
                       <p>{item.description}</p>
                       <div className="template-meta">
-                        <Risk level={item.risk} />
                         <span>{item.complexity}</span>
                       </div>
                       <div className="template-bottom">
@@ -509,767 +579,392 @@ export function Wizard({ farmId }: { farmId?: string }) {
                           <AssetList symbols={item.assets} size={17} />
                           <span>/ {item.protocols[0]}</span>
                         </span>
-                        <ArrowRight size={17} />
                       </div>
                     </button>
-                  ))}
+                    );
+                  })}
+                <button
+                  className="template-card scratch-card"
+                  onClick={() => {
+                    const selected = templates.find((item) => item.type === type)!;
+                    const created = makeFarm(selected, crypto.randomUUID());
+                    created.name = "";
+                    created.values.name = "";
+                    setFarm({ ...created, step: 1 });
+                    setStep(1);
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
+                  <div className="card-top">
+                    <span className="icon-tile scratch">
+                      <Plus size={22} />
+                    </span>
+                  </div>
+                  <h3>Start from scratch</h3>
+                  <p>Begin with the required fields only and set everything yourself.</p>
+                  <div className="template-meta">
+                    <span>Custom</span>
+                  </div>
+                  <div className="template-bottom">
+                    <span className="template-assets">Required fields only</span>
+                    <ArrowRight size={17} />
+                  </div>
+                </button>
               </div>
-              <button
-                className="scratch-button"
-                onClick={() => {
-                  const selected = templates.find((item) => item.type === type)!;
-                  const created = makeFarm(selected, crypto.randomUUID());
-                  created.name = "";
-                  created.values.name = "";
-                  setFarm(created);
-                  setStep(1);
-                }}
-              >
-                <Plus size={16} /> Start from scratch
-                <span>Required fields only</span>
-                <ArrowRight size={16} />
-              </button>
             </section>
           )}
         </div>
       )}
-      {step >= 1 && farm && t && (
-        <div className={`builder-grid no-builder-visual ${stage !== 1 ? "review-layout" : ""}`}>
+      {stage === 3 && farm && t && (
+        <div className="review-deploy">
+          {underReview && (
+            <div className="review-pending" role="status">
+              <Clock size={22} aria-hidden="true" />
+              <div>
+                <strong>Your access request is under review</strong>
+                <p>We&apos;ll email you when you&apos;re approved, usually within 2–3 business days. Your draft is saved, so you can deploy in one click once approved.</p>
+              </div>
+            </div>
+          )}
+          <section className="review-card" aria-labelledby="review-card-title">
+            <header className="review-card-head">
+              <span className={`dtf-logo ${farm.type.toLowerCase()} lg ${farm.icon ? "has-img" : ""}`}>
+                {farm.icon ? <img src={farm.icon} alt="" /> : <span className="dtf-monogram" aria-hidden="true">{ticker.slice(0, ticker.length > 3 ? 2 : 3)}</span>}
+              </span>
+              <div className="review-card-title">
+                <h2 id="review-card-title">{String(values.name || "").trim() || "Untitled DTF"}</h2>
+                <p>
+                  <span className="dtf-ticker">${ticker}</span>
+                  <span className={`dtf-type ${farm.type.toLowerCase()}`}>{typeName[farm.type]}</span>
+                  <span className="dtf-card-network" title={farm.network}>
+                    <NetworkIcon network={farm.network} size={18} />
+                    <span className="sr-only">{farm.network}</span>
+                  </span>
+                </p>
+              </div>
+            </header>
+            {reviewSections(farm, t, values, allocations).map((section) => (
+              <section className="review-group" key={section.title} aria-label={section.title}>
+                <div className="review-group-head">
+                  <h3>{section.title}</h3>
+                  <button type="button" className="text-link" onClick={() => go(section.step)} aria-label={`Edit ${section.title.toLowerCase()}`}>
+                    Edit
+                  </button>
+                </div>
+                <dl>
+                  {section.rows.map(([label, val]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{val}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </section>
+          <section className="review-card ready-card" aria-labelledby="ready-title">
+            <h3 id="ready-title" className={`ready-title ${!editingExisting && !readyToLaunch(readiness) ? "pending" : ""}`}>
+              {editingExisting ? "Ready to save" : readyToLaunch(readiness) ? "Ready to deploy" : "Before you deploy"}
+            </h3>
+            {!editingExisting && (
+              <ul className="ready-list">
+                <ReadyItem done={readiness.wallet}>
+                  {app.wallet ? <>Wallet <code>{`${app.wallet.slice(0, 6)}…${app.wallet.slice(-4)}`}</code> connected</> : "Wallet not connected"}
+                </ReadyItem>
+                <ReadyItem done>{`${launchNets.length > 1 ? "Networks" : "Network"}: ${launchNets.join(", ")}`}</ReadyItem>
+                <ReadyItem
+                  done={readiness.signedIn && access === "granted"}
+                  action={
+                    access === "granted" && readiness.signedIn ? undefined : access === "requested" ? (
+                      <Link className="text-link ready-action" href={accessRequestHref(draftHref, readiness.signedIn)}>
+                        View request
+                      </Link>
+                    ) : (
+                      <Link className="text-link ready-action" href={accessRequestHref(draftHref, readiness.signedIn)}>
+                        Request access
+                      </Link>
+                    )
+                  }
+                >
+                  {access === "granted" && readiness.signedIn ? "DTF access approved" : underReview ? `DTF access under review${requestedOn ? ` · submitted ${requestedOn}` : ""}` : "DTF access needed"}
+                </ReadyItem>
+              </ul>
+            )}
+            <div className="ready-fee">
+              <span>Estimated network fee</span>
+              <strong>{editingExisting ? "None" : formatDeployFee(launchNets)}</strong>
+            </div>
+            <label className="check-label ready-check">
+              <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+              {editingExisting
+                ? "I've reviewed the updated configuration."
+                : "I've reviewed the strategy, fees and settings. Some settings can't be changed after deployment."}
+            </label>
+            {errors.deployment && (
+              <p className="field-error" role="alert">
+                {errors.deployment}
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+      {(stage === 1 || stage === 2) && farm && t && (
+        <div className="builder-grid no-builder-visual">
           <div className="configuration">
             {stage === 1 && (
-              <>
-                <section className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h3>Details</h3>
-                    </div>
-                    <SlidersHorizontal size={17} />
-                  </div>
-                  <div className="farm-artwork-field">
-                    <div className="farm-artwork-preview">
-                      {farm.icon ? <img src={farm.icon} alt="DTF artwork preview" /> : <StrategyIcon type={farm.type} size={27} />}
-                    </div>
-                    <div>
-                      <strong>DTF logo or icon</strong>
-                      <p>Square PNG, JPG, WebP or SVG, up to 1 MB.</p>
-                      <label className="button small upload-button">
-                        <Upload size={14} /> {farm.icon ? "Replace artwork" : "Upload artwork"}
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                          onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            if (!file) return;
-                            if (file.size > 1024 * 1024) {
-                              setErrors({ artwork: "Choose an image smaller than 1 MB." });
-                              return;
-                            }
-                            const reader = new FileReader();
-                            reader.onload = () => change({ icon: String(reader.result) });
-                            reader.readAsDataURL(file);
-                          }}
-                        />
-                      </label>
-                      {errors.artwork && <span className="field-error">{errors.artwork}</span>}
-                    </div>
-                  </div>
-                  <div className="document-upload-field">
-                    <div>
-                      <strong>Supporting documents</strong>
-                      <p>Factsheet, methodology, deck or risk disclosure for LPs. PDF, Word, PowerPoint, Excel, CSV or images; up to {MAX_DOCS} files, {MAX_DOC_MB} MB each.</p>
-                    </div>
-                    <label className={`button small upload-button ${(farm.documents || []).length >= MAX_DOCS ? "disabled" : ""}`}>
-                      <FileText size={14} /> Add documents
-                      <input
-                        type="file"
-                        accept={DOC_ACCEPT}
-                        multiple
-                        disabled={(farm.documents || []).length >= MAX_DOCS}
-                        onChange={async (event) => {
-                          const input = event.target;
-                          const files = Array.from(input.files || []);
-                          input.value = "";
-                          if (!files.length) return;
-                          const tooLarge = files.find((file) => file.size > MAX_DOC_MB * 1024 * 1024);
-                          if (tooLarge) {
-                            setErrors({ documents: `${tooLarge.name} is larger than ${MAX_DOC_MB} MB.` });
-                            return;
-                          }
-                          const existing = farm.documents || [];
-                          const room = MAX_DOCS - existing.length;
-                          const accepted = files.slice(0, room);
-                          const added: NonNullable<Farm["documents"]> = [];
-                          for (const file of accepted) {
-                            const id = crypto.randomUUID();
-                            try {
-                              await saveDocFile(docKey(farm.id, id), file);
-                              added.push({ id, name: file.name, size: file.size, type: file.type });
-                            } catch {
-                              setErrors({ documents: `Couldn't save ${file.name} in this browser. Try again or use a smaller file.` });
-                              return;
-                            }
-                          }
-                          change({ documents: [...existing, ...added] });
-                          setErrors(files.length > room ? { documents: `Only ${MAX_DOCS} documents per DTF. ${files.length - room} not added.` } : {});
-                        }}
-                      />
-                    </label>
-                    {(farm.documents || []).length > 0 && (
-                      <div className="uploaded-documents">
-                        {farm.documents?.map((document, index) => (
-                          <div key={`${document.id ?? document.name}-${index}`}>
-                            <DocIcon type={docExt(document.name, document.type)} size={16} />
-                            <span>{document.name}</span>
-                            <small>{Math.max(1, Math.round(document.size / 1024))} KB</small>
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={`Remove ${document.name}`}
-                              onClick={() => {
-                                if (document.id) deleteDocFile(docKey(farm.id, document.id)).catch(() => undefined);
-                                change({ documents: farm.documents?.filter((_, itemIndex) => itemIndex !== index) });
-                              }}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {errors.documents && <span className="field-error">{errors.documents}</span>}
-                  </div>
-                  <div className="fields-grid">
-                    <label className="field">
-                      <span>Network</span>
-                      <div className="icon-select"><NetworkIcon network={farm.network} size={22} /><select
-                        value={farm.network}
-                        onChange={(e) => change({ network: e.target.value })}
-                        aria-invalid={!!errors.network}
-                      >
-                        {t.networks.map((n) => (
-                          <option key={n}>{n}</option>
-                        ))}
-                      </select></div>
-                      {errors.network && (
-                        <span className="field-error">{errors.network}</span>
-                      )}
-                    </label>
-                    {t.fields
-                      .filter((f) => !f.advanced && !riskFeeKeys.has(f.key))
-                      .map((f) => (
-                        <ParameterField
-                          key={f.key}
-                          field={f}
-                          value={values[f.key]}
-                          error={errors[f.key]}
-                          onChange={(v) => value(f.key, v)}
-                        />
-                      ))}
-                  </div>
-                </section>
-                {farm.type === "INDEX" && (
-                  <section className="panel">
-                    <div className="panel-heading">
-                      <div>
-                        <h3>Asset allocation</h3>
-                        <p>Weights must total 100%.</p>
-                      </div>
-                      <span
-                        className={
-                          Math.abs(
-                            allocations.reduce((s, a) => s + a.weight, 0) - 100,
-                          ) < 0.01
-                            ? "positive"
-                            : "warning-text"
-                        }
-                      >
-                        {allocations
-                          .reduce((s, a) => s + a.weight, 0)
-                          .toFixed(1)}
-                        % / 100%
-                      </span>
-                    </div>
-                    <div className="allocation-track">
-                      {allocations.map((a, i) => (
-                        <div
-                          key={a.asset}
-                          className={`allocation-color-${i % 4}`}
-                          style={{
-                            width: `${Math.min(100, Math.max(0, a.weight))}%`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                    {allocations.map((a, i) => (
-                      <div className="allocation-row" key={a.asset}>
-                        <AssetIcon symbol={a.asset} size={28} />
-                        <strong>{a.asset}</strong>
-                        <input
-                          aria-label={`${a.asset} weight`}
-                          type="number"
-                          min={0}
-                          max={100}
-                          step={0.1}
-                          value={a.weight}
-                          onChange={(e) =>
-                            change({
-                              allocations: allocations.map((item, j) =>
-                                j === i
-                                  ? {
-                                      ...item,
-                                      weight:
-                                        e.target.value === ""
-                                          ? 0
-                                          : Number(e.target.value),
-                                    }
-                                  : item,
-                              ),
-                            })
-                          }
-                        />
-                        <span>%</span>
-                        <button
-                          className="icon-button"
-                          aria-label={`Remove ${a.asset}`}
-                          disabled={allocations.length <= 1}
-                          onClick={() =>
-                            change({
-                              allocations: allocations.filter(
-                                (_, j) => j !== i,
-                              ),
-                            })
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    ))}
-                    <div className="add-asset">
-                      <select
-                        aria-label="Asset to add"
-                        value={assetToAdd}
-                        onChange={(e) => setAssetToAdd(e.target.value)}
-                      >
-                        {["DAI", "WBTC", "ETH", "UNI", "USDC", "AAVE"].map(
-                          (a) => (
-                            <option
-                              key={a}
-                              value={a}
-                              disabled={allocations.some((x) => x.asset === a)}
-                            >
-                              {a}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                      <button
-                        className="button small"
-                        disabled={
-                          allocations.some((a) => a.asset === assetToAdd) ||
-                          allocations.length >= 6
-                        }
-                        onClick={() =>
-                          change({
-                            allocations: [
-                              ...allocations,
-                              { asset: assetToAdd, weight: 0 },
-                            ],
-                          })
-                        }
-                      >
-                        <Plus size={13} />
-                        Add asset
-                      </button>
-                    </div>
-                    {errors.allocations && (
-                      <p className="field-error" role="alert">
-                        {errors.allocations}
-                      </p>
-                    )}
-                    {["Market Cap", "Risk Weighted"].includes(
-                      String(values.allocationMethod),
-                    ) && (
-                      <Notice>
-                        Weights are set manually for this allocation method.
-                      </Notice>
-                    )}
-                  </section>
-                )}
-                <section className="panel risk-settings-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h3>Risk & fees</h3>
-                    </div>
-                    <Risk level={risk} />
-                  </div>
-                  <div className="fields-grid">
-                    {t.fields
-                      .filter((f) => riskFeeKeys.has(f.key))
-                      .map((f) => (
-                        <ParameterField
-                          key={f.key}
-                          field={f}
-                          value={values[f.key]}
-                          error={errors[f.key]}
-                          onChange={(v) => value(f.key, v)}
-                        />
-                      ))}
-                  </div>
-                  {farm.type === "PERPETUAL" && (
-                    <Notice tone="warning">
-                      <strong>
-                        {Number(values.leverage) >= 5
-                          ? "High leverage: capital at substantial risk."
-                          : "Liquidation risk requires attention."}
-                      </strong>
-                      <p>
-                        Position size:{" "}
-                        {money(Number(values.margin) * Number(values.leverage))}.
-                        Your entire margin can be lost. Liquidation price
-                        depends on the venue quote at execution.
-                      </p>
-                    </Notice>
-                  )}
-                </section>
-                <details
-                  className="panel wizard-advanced"
-                  open={showAdvanced}
-                  onToggle={(e) => setShowAdvanced(e.currentTarget.open)}
-                >
-                  <summary>
-                    <span>Advanced settings</span>
-                    <ChevronDown size={15} />
-                  </summary>
-                  <div className="fields-grid">
-                    {t.fields
-                      .filter((f) => f.advanced && !riskFeeKeys.has(f.key))
-                      .map((f) => (
-                        <ParameterField
-                          key={f.key}
-                          field={f}
-                          value={values[f.key]}
-                          error={errors[f.key]}
-                          onChange={(v) => value(f.key, v)}
-                        />
-                      ))}
-                  </div>
-                </details>
-              </>
+              <IdentityStep farm={farm} t={t} values={values} allocations={allocations} errors={errors} change={change} setErrors={setErrors} />
             )}
             {stage === 2 && (
-              <>
-                <section className="panel">
-                  <div className="panel-heading">
-                    <h3>Configuration</h3>
-                    <div className="review-edit-actions">
-                      <button className="text-link" onClick={() => go(1)}>
-                        Edit
-                      </button>
-                    </div>
-                  </div>
-                  <div className="review-values">
-                    {t.fields.map((f) => (
-                      <div key={f.key}>
-                        <span>{f.label}</span>
-                        <strong>
-                          {f.key === "capacity"
-                            ? formatUsdCompact(Number(values[f.key]))
-                            : `${values[f.key]}${f.unit ? ` ${f.unit}` : ""}`}
-                        </strong>
-                      </div>
-                    ))}
-                    {farm.type === "INDEX" && (
-                      <div>
-                        <span>Allocations</span>
-                        <strong>
-                          {allocations
-                            .map((a) => `${a.asset} ${a.weight}%`)
-                            .join(" · ")}
-                        </strong>
-                      </div>
-                    )}
-                  </div>
-                </section>
-                <section className="panel">
-                  <div className="panel-heading">
-                    <h3>Strategy health</h3>
-                    <Badge tone="mint">CONFIGURATION VALID</Badge>
-                  </div>
-                  {[
-                    "Required fields complete",
-                    "Allocation and risk parameters checked",
-                    "Network supported",
-                  ].map((s) => (
-                    <div className="health-row" key={s}>
-                      <CheckCircle2 size={16} />
-                      {s}
-                    </div>
-                  ))}
-                  <div className="health-row warning-text">
-                    <Shield size={16} />
-                    Audit pending
-                  </div>
-                  <div className="health-row muted">
-                    <Clock3 size={16} />
-                    {app.wallet
-                      ? "Wallet connected"
-                      : "Wallet not connected"}
-                  </div>
-                </section>
-                {result && (
-              <section className="panel simulation-panel">
-                <div className="panel-heading">
-                  <div>
-                    <h3>Scenario estimate</h3>
-                    <p>Estimated value of a $10,000 position.</p>
-                  </div>
-                  <Badge tone="amber">ESTIMATED</Badge>
-                </div>
-                <div className="simulation-controls">
-                  <div className="segmented">
-                    {(["Bull", "Base", "Bear", "Stress"] as Scenario[]).map(
-                      (s) => (
-                        <button
-                          key={s}
-                          aria-pressed={scenario === s}
-                          className={scenario === s ? "active" : ""}
-                          onClick={() => setScenario(s)}
-                        >
-                          {s}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                  <div className="segmented">
-                    {[30, 90, 365].map((d) => (
-                      <button
-                        key={d}
-                        aria-pressed={days === d}
-                        className={days === d ? "active" : ""}
-                        onClick={() => setDays(d)}
-                      >
-                        {d === 365 ? "1Y" : `${d}D`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="simulation-total">
-                  <span>Estimated ending value</span>
-                  <strong>{money(result.points.at(-1)!)}</strong>
-                  <span
-                    className={
-                      result.returnPct >= 0 ? "positive" : "warning-text"
-                    }
-                  >
-                    {result.returnPct >= 0 ? "+" : ""}
-                    {result.returnPct.toFixed(2)}% over {days} days
-                  </span>
-                </div>
-                <PerformanceChart
-                  points={result.points}
-                  label={`${scenario} scenario, estimated performance`}
-                />
-                <div className="chart-axis">
-                  <span>Day 0</span>
-                  <span>Day {Math.round(days / 2)}</span>
-                  <span>Day {days}</span>
-                </div>
-                <div className="simulation-metrics">
-                  <Metric
-                    label="Annualized APR"
-                    value={`${result.apr.toFixed(2)}%`}
-                  />
-                  <Metric
-                    label="Compounded APY"
-                    value={`${result.apy.toFixed(2)}%`}
-                  />
-                  <Metric
-                    label="Volatility"
-                    value={`${result.volatility.toFixed(2)}%`}
-                  />
-                  <Metric
-                    label="Max drawdown"
-                    value={`${result.drawdown.toFixed(2)}%`}
-                  />
-                  <Metric
-                    label="Sharpe ratio"
-                    value={result.sharpe.toFixed(2)}
-                  />
-                  <Metric
-                    label="Capacity setting"
-                    value={money(Number(values.capacity), true)}
-                  />
-                </div>
-                <Notice tone={scenario === "Stress" ? "warning" : "info"}>
-                  <strong>Estimate, not a historical backtest.</strong>
-                  <p>
-                    Assumes {values.assumedApr}% annual gross return,{" "}
-                    {values.managementFee}% annual management fee and{" "}
-                    {values.performanceFee}% performance fee on gains.{" "}
-                    {farm.type === "PERPETUAL"
-                      ? `Applies ${values.leverage}× exposure and simplified funding/volatility shocks. Actual liquidation paths are not modeled.`
-                      : "Uses a modelled daily price path."}{" "}
-                    Excludes gas, slippage, real funding payments, liquidity
-                    constraints and smart contract failures. Returns are not
-                    guaranteed.
-                  </p>
-                </Notice>
-              </section>
-                )}
-                <Notice>
-                  This review does not authorize any transfer.
-                </Notice>
-              </>
-            )}
-            {stage === 3 && (
-              <section className="panel deployment-panel">
-                <div className="panel-heading">
-                  <div>
-                    <h3>Deployment plan</h3>
-                  </div>
-                </div>
-                <div className="review-values">
-                  <div>
-                    <span>Network</span>
-                    <strong className="token-line"><NetworkIcon network={farm.network} size={20} />{farm.network}</strong>
-                  </div>
-                  <div>
-                    <span>Contract type</span>
-                    <strong>Strategy vault</strong>
-                  </div>
-                  <div>
-                    <span>Deployment cost</span>
-                    <strong>{plan?.cost ?? "—"}</strong>
-                  </div>
-                  <div>
-                    <span>Wallet</span>
-                    <strong>
-                      {app.wallet
-                        ? `${app.wallet.slice(0, 6)}…${app.wallet.slice(-4)}`
-                        : "Not connected"}
-                    </strong>
-                  </div>
-                </div>
-                <div className="deployment-steps">
-                  {plan?.steps.map((s, i) => (
-                    <div key={s.label}>
-                      <span className="deploy-number">{i + 1}</span>
-                      <div>
-                        <strong>{s.label}</strong>
-                        <small>
-                          {
-                            [
-                              "Confirm public account and network",
-                              "Review exact spender and allowance",
-                              "Submit the verified factory transaction",
-                              "Set strategy parameters and seed capital",
-                              "Check deployed bytecode and address",
-                              "Activate only after confirmation",
-                            ][i]
-                          }
-                        </small>
-                      </div>
-                      <span className="muted small">{s.state}</span>
-                    </div>
-                  ))}
-                </div>
-                <label className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={accepted}
-                    onChange={(e) => setAccepted(e.target.checked)}
-                  />
-                  {editingExisting
-                    ? "I have reviewed the updated configuration."
-                    : "I understand this DTF is created in preview and no transaction is sent."}
-                </label>
-                {errors.deployment && (
-                  <p className="field-error" role="alert">
-                    {errors.deployment}
-                  </p>
-                )}
-              </section>
+              <DetailsStep
+                farm={farm}
+                t={t}
+                values={values}
+                allocations={allocations}
+                errors={errors}
+                change={change}
+                setErrors={setErrors}
+                showAdvanced={showAdvanced}
+                setShowAdvanced={setShowAdvanced}
+              />
             )}
           </div>
-          <aside className="strategy-summary">
-            <details open>
-              <summary>
-                Strategy summary <ChevronDown size={15} />
-              </summary>
-              <div className="summary-content">
-                <span className={`icon-tile ${farm.type.toLowerCase()} farm-summary-icon`}>
-                  {farm.icon ? <img src={farm.icon} alt="" /> : <StrategyIcon type={farm.type} />}
+          <aside className="strategy-summary wizard-preview" aria-labelledby="wizard-preview-title">
+            <div className="wizard-preview-head">
+              <span id="wizard-preview-title">Preview</span>
+              <small>How LPs will see it</small>
+            </div>
+            <article className="dtf-card wizard-preview-card">
+              <header className="dtf-card-head">
+                <span className={`dtf-logo ${farm.type.toLowerCase()} md ${farm.icon ? "has-img" : ""}`}>
+                  {farm.icon ? <img src={farm.icon} alt="" /> : <TemplateIcon id={t.id} type={farm.type} size={22} />}
                 </span>
-                <h3>{String(values.name) || "Untitled DTF"}</h3>
-                <Badge>{farm.type}</Badge>
-                <div className="summary-rows">
-                  <div>
-                    <span>Network</span>
-                    <strong className="token-line"><NetworkIcon network={farm.network} size={18} />{farm.network}</strong>
-                  </div>
-                  <div>
-                    <span>{farm.type === "PERPETUAL" ? "Trading pair" : "Protocol"}</span>
-                    <strong>
-                      {farm.type === "PERPETUAL"
-                        ? `${String(values.underlying)}/${String(values.quoteAsset)}`
-                        : String(values.protocol)}
-                    </strong>
-                  </div>
-                  {farm.type === "PERPETUAL" && (
-                    <div>
-                      <span>Venue</span>
-                      <strong>{String(values.venue)}</strong>
-                    </div>
-                  )}
-                  <div>
-                    <span>Base token</span>
-                    <strong className="token-line"><AssetIcon symbol={String(values.asset)} size={18} />{String(values.asset)}</strong>
-                  </div>
-                  <div>
-                    <span>TVL capacity</span>
-                    <strong>{money(Number(values.capacity), true)}</strong>
-                  </div>
-                  <div>
-                    <span>Visibility</span>
-                    <strong>{values.visibility === "Private" ? "Private" : "Public"}</strong>
-                  </div>
-                  <div>
-                    <span>Risk profile</span>
-                    <Risk level={risk} />
-                  </div>
-                  {farm.type === "PERPETUAL" && (
-                    <div>
-                      <span>Leverage</span>
-                      <strong>{values.leverage}×</strong>
-                    </div>
-                  )}
-                  <div>
-                    <span>Management fee</span>
-                    <strong>{values.managementFee}%</strong>
-                  </div>
-                  <div>
-                    <span>Performance fee</span>
-                    <strong>{values.performanceFee}%</strong>
-                  </div>
+                <div className="dtf-card-title">
+                  <h2 className={String(values.name || "").trim() ? undefined : "is-placeholder"}>
+                    {String(values.name || "").trim() || "Untitled DTF"}
+                  </h2>
+                  <p>
+                    <span className={`dtf-type ${farm.type.toLowerCase()}`}>{farm.type === "PERPETUAL" ? "Perp" : farm.type === "INDEX" ? "Index" : "Spot"}</span>
+                    <span className="dtf-card-network" title={farm.network}>
+                      <NetworkIcon network={farm.network} size={14} />
+                      <span className="sr-only">{farm.network}</span>
+                    </span>
+                  </p>
+                </div>
+              </header>
+              <p className={`wizard-preview-desc ${String(values.description || "").trim() ? "" : "is-placeholder"}`}>
+                {String(values.description || "").trim() || "A one-line description of the strategy."}
+              </p>
+              <div className="dtf-card-apy">
+                <div>
+                  <span>Return</span>
+                  <strong className="is-placeholder">—</strong>
+                  <small>Shows after launch</small>
+                </div>
+                <div className="dtf-card-target">
+                  <span>Target APR</span>
+                  <strong>{values.assumedApr === "" || values.assumedApr === undefined ? "—" : `${values.assumedApr}%`}</strong>
+                  <small>Estimated</small>
                 </div>
               </div>
-            </details>
+              <dl className="dtf-card-rows">
+                <div><dt>{parseNetworks(values.launchNetworks, farm.network).length > 1 ? "Networks" : "Network"}</dt><dd className="token-line">{parseNetworks(values.launchNetworks, farm.network).map((n) => <NetworkIcon key={n} network={n} size={16} />)}{parseNetworks(values.launchNetworks, farm.network).join(", ")}</dd></div>
+                {farm.type === "PERPETUAL" ? (
+                  <>
+                    <div><dt>Markets</dt><dd>{parseMarkets(values.markets, values).map((m) => `${m.symbol}-USD`).join(", ") || "—"}</dd></div>
+                    <div><dt>Venue</dt><dd>{String(values.venue)}</dd></div>
+                    <div><dt>Max leverage</dt><dd>{values.leverage}×</dd></div>
+                  </>
+                ) : (
+                  <>
+                    <div><dt>Protocol</dt><dd>{String(values.protocol)}</dd></div>
+                    <div><dt>Base token</dt><dd className="token-line"><AssetIcon symbol={String(values.asset)} size={16} />{String(values.asset)}</dd></div>
+                  </>
+                )}
+                {farm.type === "INDEX" && (
+                  <div><dt>Assets</dt><dd><AssetList symbols={allocations.map((a) => a.asset)} size={16} /></dd></div>
+                )}
+                <div><dt>TVL capacity</dt><dd>{money(Number(values.capacity), true)}</dd></div>
+                <div><dt>Fees</dt><dd>{`${values.managementFee}% · ${values.performanceFee}%`}</dd></div>
+                <div><dt>Visibility</dt><dd>{values.visibility === "Private" ? "Private" : "Public"}</dd></div>
+              </dl>
+            </article>
+            <p className="wizard-preview-note">
+              <Info size={14} aria-hidden="true" />
+              Updates as you type. Empty fields show as placeholders.
+            </p>
           </aside>
         </div>
       )}
-      <div className="wizard-footer">
-        <button
-          className="button"
-          disabled={stage === 0}
-          onClick={() => go(stages[Math.max(0, stage - 1)].step)}
-        >
-          <ArrowLeft size={15} />
-          Back
-        </button>
-        <span className="muted small">
-          Step {stage + 1} of {stages.length}
-        </span>
-        {stage !== 0 && (
-          <button
-            className="button primary"
-            disabled={stage === 3 && !accepted}
-            onClick={stage === 3 ? finish : next}
-          >
-            {stage === 1
-              ? "Review DTF"
-              : stage === 2
-                ? "Continue to deploy"
-                : editingExisting ? "Save changes" : "Launch DTF"}
-            <ArrowRight size={15} />
-          </button>
-        )}
-      </div>
-      {Object.keys(errors).length > 0 && stage === 1 && (
-        <p className="field-error" role="alert">
+      {Object.keys(errors).length > 0 && (stage === 1 || stage === 2) && (
+        <p className="field-error wizard-error" role="alert">
           Resolve the highlighted fields to continue.
         </p>
       )}
+      </div>
+      <footer className="wizard-footer">
+        {stage === 0 ? (
+          <Link className="button" href={exitHref}>
+            <ArrowLeft size={15} />
+            {editingExisting ? "Back to DTF" : "My DTFs"}
+          </Link>
+        ) : (
+          <button className="button" onClick={() => go(stages[stage - 1].step)}>
+            <ArrowLeft size={15} />
+            Back
+          </button>
+        )}
+        <nav aria-label="Creation steps" className="stepper">
+          {stages.map((s, i) => (
+            <button
+              key={s.label}
+              type="button"
+              aria-current={i === stage ? "step" : undefined}
+              aria-label={`Step ${i + 1} of ${stages.length}: ${s.label}${i < stage ? " (done)" : ""}`}
+              disabled={i > stage}
+              onClick={() => go(s.step)}
+              className={`${i === stage ? "active" : ""} ${i < stage ? "done" : ""}`}
+            >
+              <span>{i < stage ? <Check size={11} weight="bold" /> : i + 1}</span>
+              <em>{s.label}</em>
+            </button>
+          ))}
+        </nav>
+        <button
+          className="button primary"
+          disabled={(stage === 0 && !farm) || (stage === 3 && (underReview || (!needsAccess && !accepted)))}
+          onClick={stage === 3 ? (needsAccess ? openAccessGate : finish) : next}
+        >
+          {stage < 2
+            ? "Next"
+            : stage === 2
+              ? "Review"
+              : editingExisting ? "Save changes" : needsAccess ? (<><span className="cta-long">Request access to deploy</span><span className="cta-short">Request access</span></>) : "Deploy DTF"}
+          {(stage < 3 || needsAccess) && <ArrowRight size={15} />}
+        </button>
+      </footer>
     </div>
   );
 }
-function ParameterField({
-  field: f,
-  value,
-  error,
-  onChange,
-}: {
-  field: Field;
-  value: string | number;
-  error?: string;
-  onChange: (v: string | number) => void;
-}) {
+const typeName: Record<StrategyType, string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual" };
+
+function ReadyItem({ done, action, children }: { done: boolean; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <label
-      className={`field ${f.key === "name" || f.key === "description" || f.kind === "range" ? "wide" : ""}`}
-    >
-      <span>
-        {f.label}
-        {f.kind === "range" && (
-          <strong className="positive">
-            {value}
-            {f.unit}
-          </strong>
-        )}
-      </span>
-      {f.kind === "select" ? (
-        <div className={f.key === "asset" ? "icon-select" : undefined}>
-        {f.key === "asset" && <AssetIcon symbol={String(value)} size={22} />}
-        <select
-          aria-invalid={!!error}
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          {f.options?.map((o) => (
-            <option key={o}>{o}</option>
-          ))}
-        </select></div>
-      ) : f.kind === "textarea" ? (
-        <textarea
-          aria-invalid={!!error}
-          maxLength={220}
-          rows={3}
-          value={value ?? ""}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : (
-        <div className="input-wrap">
-          <input
-            aria-invalid={!!error}
-            type={
-              f.kind === "range"
-                ? "range"
-                : f.kind === "number"
-                  ? "number"
-                  : "text"
-            }
-            min={f.min}
-            max={f.max}
-            step={f.step}
-            maxLength={f.kind === "text" ? 60 : undefined}
-            value={value ?? ""}
-            onChange={(e) =>
-              onChange(
-                f.kind === "number" || f.kind === "range"
-                  ? e.target.value === ""
-                    ? ""
-                    : Number(e.target.value)
-                  : e.target.value,
-              )
-            }
-          />
-          {f.unit && f.kind !== "range" && <small>{f.unit}</small>}
-        </div>
-      )}
-      {f.help && <small className="field-help">{f.help}</small>}
-      {error && <span className="field-error">{error}</span>}
-    </label>
+    <li className={done ? "done" : "todo"}>
+      <span className="ready-mark" aria-hidden="true">{done ? <Check size={11} weight="bold" /> : <Clock size={11} />}</span>
+      <span className="ready-label">{children}</span>
+      <span className="sr-only">{done ? "(done)" : "(to do)"}</span>
+      {action}
+    </li>
   );
 }
+
+/**
+ * Estimated cost of the deployment transactions, by network. A preview figure for planning; the
+ * wallet shows the exact fee before anything is signed.
+ */
+const DEPLOY_FEE_ESTIMATE: Record<string, string> = { Base: "$0.42", Solana: "$0.03", Arbitrum: "$0.38", Ethereum: "$18.60" };
+const estimatedDeployFee = (network: string) => DEPLOY_FEE_ESTIMATE[network] ?? "$0.50";
+/** Total estimate across every network the DTF deploys to. */
+function formatDeployFee(networks: string[]) {
+  const total = networks.reduce((sum, n) => sum + Number(estimatedDeployFee(n).replace("$", "")), 0);
+  const amount = "≈ $" + total.toFixed(2);
+  return networks.length > 1 ? amount + " · " + networks.length + " networks" : amount;
+}
+
+const chips = (items: string[]) => (
+  <span className="review-chips">
+    {items.map((item) => (
+      <span className="review-chip" key={item}>{item}</span>
+    ))}
+  </span>
+);
+
+type ReviewSection = { title: string; step: number; rows: [string, React.ReactNode][] };
+
+/** Review groups for the final step: what the DTF trades, how big it can get, and what it charges. */
+function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateById>>, v: Values, allocations: Farm["allocations"]): ReviewSection[] {
+  const field = (key: string) => t.fields.find((f) => f.key === key);
+  const fmt = (key: string) => {
+    const f = field(key);
+    const raw = v[key];
+    if (raw === undefined || raw === "") return "—";
+    if (key === "capacity") return money(Number(raw));
+    const n = typeof raw === "number" ? raw.toLocaleString("en-US", { maximumFractionDigits: 2 }) : raw;
+    if (f?.unit === "% / year") return `${n}% / yr`;
+    if (f?.unit === "% of gains" || f?.unit === "%") return `${n}%`;
+    if (f?.unit === "×") return `${n}×`;
+    return f?.unit ? `${n} ${f.unit}` : String(n);
+  };
+  const has = (key: string) => Boolean(field(key)) && v[key] !== undefined;
+  const pick = (pairs: [string, string][]) => pairs.filter(([, key]) => has(key)).map(([label, key]) => [label, fmt(key)] as [string, React.ReactNode]);
+  const description = String(v.description || "").trim();
+  const docs = farm.documents?.length ?? 0;
+  const links = parseLinks(v.links);
+  const networks = parseNetworks(v.launchNetworks, farm.network);
+  const R = (label: string, value: React.ReactNode) => [label, value] as [string, React.ReactNode];
+  const networkRow = R(networks.length > 1 ? "Networks" : "Network", networks.length > 1 ? chips(networks) : networks[0]);
+
+  const market: ReviewSection =
+    farm.type === "PERPETUAL"
+      ? {
+          title: "Markets",
+          step: 2,
+          rows: [
+            networkRow,
+            R("Venue", String(v.venue)),
+            R("Markets", chips(parseMarkets(v.markets, v).map((m) => `${m.symbol}-USD · ${m.max}×`))),
+            ...pick([["Direction", "direction"]]),
+          ],
+        }
+      : farm.type === "SPOT"
+        ? { title: "Markets", step: 2, rows: [networkRow, ...pick([["Protocol", "protocol"], ["Strategy", "strategy"]]), ...(v.pool ? [R("Pool", chips([String(v.pool)]))] : [])] }
+        : {
+            title: "Markets",
+            step: 2,
+            rows: [
+              networkRow,
+              R(allocations.length === 1 ? "Pair" : "Pairs", chips(allocations.map((a) => `${a.asset} / ${v.asset}`))),
+              ...pick([["Protocol", "protocol"], ["Rebalance", "rebalance"]]),
+            ],
+          };
+  const sections: ReviewSection[] = [market];
+  if (farm.type === "INDEX")
+    sections.push({ title: "Allocation", step: 2, rows: allocations.map((a) => R(a.asset, `${a.weight}%`)) });
+  sections.push({
+    title: farm.type === "PERPETUAL" ? "Size & leverage" : "Capacity",
+    step: 2,
+    rows: pick(
+      farm.type === "PERPETUAL"
+        ? [["Max leverage", "leverage"], ["Margin", "margin"], ["TVL capacity", "capacity"]]
+        : farm.type === "SPOT"
+          ? [["Capital allocated", "allocation"], ["TVL capacity", "capacity"]]
+          : [["TVL capacity", "capacity"]],
+    ),
+  });
+  sections.push({
+    title: "Identity",
+    step: 1,
+    rows: [
+      R("Ticker", `$${cleanTicker(v.tokenSymbol) || tickerFromName(String(v.name || "").trim() || "DTF")}`),
+      R("Token name", String(v.tokenName || v.name || "").trim() || "—"),
+      R("Description", description || "—"),
+      R("Documents", docs ? `${docs} file${docs === 1 ? "" : "s"}` : "None added"),
+      R("Links", links.length ? chips(links.map(linkLabel)) : "None added"),
+    ],
+  });
+  sections.push({
+    title: "Deposits & fees",
+    step: 2,
+    rows: [
+      R("Base token", String(v.asset)),
+      R("Minimum deposit", v.minDeposit === undefined || v.minDeposit === "" ? "—" : `$${Number(v.minDeposit).toLocaleString("en-US")}`),
+      ...pick([["Performance fee", "performanceFee"], ["Management fee", "managementFee"]]),
+    ],
+  });
+  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore")] });
+  return sections;
+}
+
 function StrategyMini({ type }: { type: StrategyType }) {
   return type === "INDEX" ? (
     <div className="mini-index">

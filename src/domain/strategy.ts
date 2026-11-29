@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PERP_SYMBOLS, PERP_VENUES } from "./venues";
 
 export type StrategyType = "INDEX" | "SPOT" | "PERPETUAL";
 export type FarmStatus =
@@ -58,7 +59,7 @@ export type Farm = {
   events: string[];
   icon?: string;
   /** `id` keys the file in browser storage; older drafts have metadata only. */
-  documents?: { id?: string; name: string; size: number; type: string }[];
+  documents?: { id?: string; name: string; size: number; type: string; category?: string }[];
   /** Wallet that built or launched this DTF. Sample DTFs have none and belong to the preview wallet. */
   owner?: string;
   lpPositions?: { address: string; depositedUsd: number }[];
@@ -175,9 +176,9 @@ const spotFields: Field[] = [
   number("maxExposure", "Maximum protocol exposure", 1, 100, "%", true),
 ];
 const perpFields: Field[] = [
-  select("underlying", "Base asset", ["ETH", "BTC", "SOL"]),
+  select("underlying", "Base asset", PERP_SYMBOLS),
   select("quoteAsset", "Quote asset", ["USDC", "USDT"]),
-  select("venue", "Trading venue", ["Hyperliquid", "Drift"]),
+  select("venue", "Trading venue", PERP_VENUES.map((v) => v.name)),
   select("direction", "Direction", ["Delta Neutral", "Long", "Short"]),
   {
     key: "leverage",
@@ -562,7 +563,13 @@ export function makeFarm(
     templateId: t.id,
     status: "DRAFT",
     network: t.networks[0],
-    values: { ...t.defaults },
+    values: {
+      ...t.defaults,
+      tokenName: String(t.defaults.name ?? t.name),
+      minDeposit: 100,
+      launchNetworks: t.networks[0],
+      ...(t.type === "PERPETUAL" ? { markets: `${t.defaults.underlying}:${t.defaults.leverage}` } : {}),
+    },
     allocations: defaultAllocations(t),
     step: 2,
     tvl: 0,

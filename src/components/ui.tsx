@@ -13,6 +13,19 @@ import {
   TrendUp as TrendingUp,
   X,
   Lightning as Zap,
+  Diamond,
+  Bank,
+  Scales,
+  CurrencyCircleDollar,
+  Coins,
+  HandCoins,
+  Drop,
+  ShieldCheck,
+  ArrowsDownUp,
+  Percent,
+  Target,
+  Umbrella,
+  type Icon,
 } from "@phosphor-icons/react";
 import {
   TokenAAVE,
@@ -140,6 +153,28 @@ export function NetworkIcon({ network, size = 24 }: { network: string; size?: nu
     </span>
   );
 }
+/** One icon per template, so templates of the same strategy type are easy to tell apart. */
+const TEMPLATE_ICONS: Record<string, Icon> = {
+  "blue-chip-index": Diamond,
+  "large-cap-defi-index": Bank,
+  "balanced-crypto-index": Scales,
+  "stablecoin-index": CurrencyCircleDollar,
+  "stablecoin-yield": Coins,
+  "lending-optimizer": HandCoins,
+  "liquidity-yield": Drop,
+  "conservative-yield": ShieldCheck,
+  "delta-neutral": ArrowsDownUp,
+  "funding-capture": Percent,
+  "market-neutral": Target,
+  "hedged-yield": Umbrella,
+};
+
+/** Icon for a template, falling back to its strategy type icon. */
+export function TemplateIcon({ id, type, size = 22 }: { id: string; type: StrategyType; size?: number }) {
+  const Glyph = TEMPLATE_ICONS[id];
+  return Glyph ? <Glyph size={size} /> : <StrategyIcon type={type} size={size} />;
+}
+
 export function StrategyIcon({
   type,
   size = 22,

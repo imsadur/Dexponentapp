@@ -61,7 +61,6 @@ import {
 import { PerpTradingChart } from "@/components/perp-trading-chart";
 import {
   families,
-  riskFor,
   simulate,
   templateById,
   templates,
@@ -108,8 +107,8 @@ import {
   Notice,
   PageHeading,
   PerformanceChart,
-  Risk,
   StrategyIcon,
+  TemplateIcon,
 } from "./ui";
 import { useApp } from "./provider";
 import { Wizard, draftProgress } from "./wizard";
@@ -300,7 +299,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
       );
   }
   return (
-    <div className={`app-shell ${isTrade ? "trade-shell" : ""}`}>
+    <div className={`app-shell ${isTrade || isWizard ? "trade-shell" : ""} ${isWizard ? "wizard-shell" : ""}`}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -311,7 +310,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           onClick={() => setMenu(false)}
         />
       )}
-      <aside className={`sidebar ${isTrade ? "trade-sidebar" : ""} ${menu ? "open" : ""}`}>
+      <aside className={`sidebar ${isTrade || isWizard ? "trade-sidebar" : ""} ${menu ? "open" : ""}`}>
         <Brand />
         {!isV2 && <span className="nav-caption">WORKSPACE</span>}
         {isV2 ? (
@@ -328,7 +327,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                     key={item.href}
                     href={item.href}
                     aria-current={section === item.section ? "page" : undefined}
-                    title={isTrade ? item.label : undefined}
+                    title={isTrade || isWizard ? item.label : undefined}
                     onClick={() => setMenu(false)}
                   >
                     <item.icon size={18} />
@@ -345,7 +344,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
               className={section === item.section ? "active" : ""}
               key={item.href}
               href={item.href}
-              title={isTrade ? item.label : undefined}
+              title={isTrade || isWizard ? item.label : undefined}
               onClick={() => setMenu(false)}
             >
               <item.icon size={18} />
@@ -823,13 +822,11 @@ function CreateButton() {
 function ExploreFarms({ network }: { network: string }) {
   const app = useApp();
   const [query, setQuery] = useState("");
-  const [risk, setRisk] = useState("All risk levels");
   const farms = app.farms.filter(
     (farm) =>
       farm.source === "demo" &&
       farm.status === "ACTIVE" &&
       (network === "All Chains" || farm.network === network) &&
-      (risk === "All risk levels" || farm.risk === risk) &&
       farm.name.toLowerCase().includes(query.toLowerCase()),
   );
   return (
@@ -841,7 +838,7 @@ function ExploreFarms({ network }: { network: string }) {
       <section className="explore-intro panel">
         <div>
           <strong>Compare before you deposit</strong>
-          <p>Review strategy, fees and risk on each DTF profile.</p>
+          <p>Review strategy, fees and documents on each DTF profile.</p>
         </div>
         <div className="explore-stats">
           <span><strong>{farms.length}</strong> active DTFs</span>
@@ -850,9 +847,6 @@ function ExploreFarms({ network }: { network: string }) {
       </section>
       <div className="list-toolbar explore-toolbar">
         <label className="search-input"><Search size={16} /><input aria-label="Search public DTFs" placeholder="Search by DTF name…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <select aria-label="Filter by risk" value={risk} onChange={(event) => setRisk(event.target.value)}>
-          {["All risk levels", "LOW", "MEDIUM", "HIGH", "CRITICAL"].map((level) => <option key={level}>{level}</option>)}
-        </select>
       </div>
       <div className="explore-grid">
         {farms.map((farm) => (
@@ -861,7 +855,6 @@ function ExploreFarms({ network }: { network: string }) {
               <span className={`icon-tile ${farm.type.toLowerCase()}`}>
                 {farm.icon ? <img src={farm.icon} alt="" /> : <StrategyIcon type={farm.type} />}
               </span>
-              <Risk level={farm.risk} />
             </div>
             <div>
               <span className="farm-kicker"><NetworkIcon network={farm.network} size={18} /> {farm.type} · {farm.network}</span>
@@ -1582,7 +1575,6 @@ function TemplateLibrary({
               </span>
               <h3>{f.title}</h3>
               <p>{f.description}</p>
-              <Risk level={f.risk} />
             </button>
           ))}
         </div>
@@ -1625,7 +1617,7 @@ function TemplateLibrary({
           >
             <div className="card-top">
               <span className={`icon-tile ${t.type.toLowerCase()}`}>
-                <StrategyIcon type={t.type} />
+                <TemplateIcon id={t.id} type={t.type} />
               </span>
               <span className={`dtf-type ${t.type.toLowerCase()}`}>{typeLabel[t.type]}</span>
             </div>
@@ -2124,7 +2116,6 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
           <section className="panel strategy-risk-card">
             <div className="panel-heading">
               <div><span className="eyebrow">RISK &amp; SAFEGUARDS</span><h3>Manager guardrails</h3></div>
-              <Risk level={riskFor(t, farm.values)} />
             </div>
             <div className="health-row"><Shield size={16} />Market risk · asset prices can fall</div>
             <div className="health-row"><Shield size={16} />Liquidity risk · exits may be delayed</div>
