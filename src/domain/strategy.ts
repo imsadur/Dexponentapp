@@ -736,7 +736,7 @@ export const farmSchema = z.object({
       z.object({
         id: z.string(),
         at: z.string(),
-        kind: z.enum(["deploy", "rebalance", "liquidate", "trade", "bridge", "order", "limit"]),
+        kind: z.enum(["deploy", "rebalance", "liquidate", "trade", "bridge", "order", "limit", "targets"]),
         title: z.string(),
         detail: z.string().optional(),
       }),

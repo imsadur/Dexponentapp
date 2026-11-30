@@ -1,7 +1,7 @@
 import type { Farm } from "./strategy";
 import { demoTxId, dtfFromFarm, dtfStats } from "./dtf";
 import { farmFinancialMetrics, indexWeights, perpBalances, perpetualHealth, spotComposition } from "./metrics";
-import { managerActivity } from "./manager-activity";
+import { logActivity, managerActivity } from "./manager-activity";
 import { findPerpetualMarket, perpetualPair } from "./trading";
 import { parseMarkets, parseNetworks } from "./venues";
 
@@ -371,14 +371,14 @@ export type FeedItem = {
   detail?: string;
 };
 
-const iconFor: Record<string, FeedItem["icon"]> = { trade: "trade", order: "trade", limit: "trade", rebalance: "rebalance", liquidate: "liquidate", bridge: "bridge", deploy: "deploy" };
+const iconFor: Record<string, FeedItem["icon"]> = { targets: "settings", trade: "trade", order: "trade", limit: "trade", rebalance: "rebalance", liquidate: "liquidate", bridge: "bridge", deploy: "deploy" };
 
 /** Manager actions, system alerts and LP flows (grouped per day), newest first. */
 export function activityFeed(farm: Farm, now = Date.now()): FeedItem[] {
   const items: FeedItem[] = managerActivity(farm).map((a) => ({
     id: a.id,
     at: a.at,
-    category: a.kind === "deploy" ? "settings" : "trade",
+    category: a.kind === "deploy" || a.kind === "targets" ? "settings" : "trade",
     actor: "You",
     icon: iconFor[a.kind] ?? "settings",
     title: a.title,
@@ -450,4 +450,55 @@ export function timeAgo(at: string | number, now = Date.now()) {
 
 function usd(n: number) {
   return n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(n % 1_000_000 ? 2 : 0)}M` : n >= 10_000 ? `$${(n / 1000).toFixed(1)}K` : `$${Math.round(n).toLocaleString("en-US")}`;
+}
+
+/* --------------------------- Index targets --------------------------- */
+
+/**
+ * An Index DTF rebalances toward target weights the manager has set. Launch weights are a starting
+ * point; the manager reviews and saves targets before the first rebalance.
+ */
+export function targetsSet(farm: Farm) {
+  return farm.type === "INDEX" && farm.allocations.length > 0 && Boolean(farm.values.targetsSetAt);
+}
+
+/** Why Rebalance is unavailable, or null when it can run. */
+export function rebalanceBlocker(farm: Farm): string | null {
+  if (farm.type !== "INDEX") return "Only Index DTFs rebalance.";
+  if (!targetsSet(farm)) return "Set target weights before rebalancing.";
+  if (!indexWeights(farm).some((w) => Math.abs(w.drift) >= 0.1)) return "Weights already match the targets.";
+  return null;
+}
+
+/** Problems with proposed targets, or null when they can be saved. */
+export function targetErrors(targets: { asset: string; weight: number }[]): string | null {
+  if (!targets.length) return "Add at least one asset.";
+  if (targets.some((t) => !Number.isFinite(t.weight) || t.weight < 0 || t.weight > 100)) return "Each weight must be between 0% and 100%.";
+  const total = Math.round(targets.reduce((s, t) => s + t.weight, 0) * 100) / 100;
+  if (total !== 100) return `Weights add up to ${total}%. They must total 100%.`;
+  return null;
+}
+
+/** Saves new target weights on the DTF and logs the change. Throws with a user-facing message. */
+export function applyTargets(farm: Farm, targets: { asset: string; weight: number }[], now = new Date()): Farm {
+  const error = targetErrors(targets);
+  if (error) throw new Error(error);
+  const before = new Map(farm.allocations.map((a) => [a.asset, a.weight]));
+  const changed = targets.filter((t) => Math.abs((before.get(t.asset) ?? 0) - t.weight) >= 0.05);
+  // Current weights stay where they are; only the targets move, so drift shows what a rebalance will do.
+  const current = Object.fromEntries(indexWeights(farm).map((w) => [`currentWeight_${w.asset}`, w.current]));
+  const next: Farm = {
+    ...farm,
+    allocations: targets.map((t) => ({ ...(farm.allocations.find((a) => a.asset === t.asset) ?? {}), asset: t.asset, weight: t.weight })),
+    values: { ...farm.values, ...current, targetsSetAt: now.toISOString() },
+  };
+  return logActivity(
+    next,
+    {
+      kind: "targets",
+      title: "Target weights updated",
+      detail: changed.length ? changed.map((t) => `${t.asset} ${(before.get(t.asset) ?? 0).toFixed(1)}% → ${t.weight.toFixed(1)}%`).join(", ") : "Launch weights confirmed",
+    },
+    now,
+  );
 }

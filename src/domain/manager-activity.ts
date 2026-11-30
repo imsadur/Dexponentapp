@@ -7,7 +7,7 @@ import { indexWeights, perpBalances, spotComposition } from "./metrics";
  * DTF's demo TVL and reference prices, and actions are recorded locally, never sent on-chain.
  */
 
-export type ManagerActionKind = "deploy" | "rebalance" | "liquidate" | "trade" | "bridge" | "order" | "limit";
+export type ManagerActionKind = "deploy" | "rebalance" | "liquidate" | "trade" | "bridge" | "order" | "limit" | "targets";
 export type ManagerActivity = { id: string; at: string; kind: ManagerActionKind; title: string; detail?: string };
 
 /** Appends a manager action to the DTF's log (and its plain event list, for older views). */

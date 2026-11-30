@@ -885,7 +885,7 @@ function SpotPosition({ values, set, errors, t }: { values: Values; set: (p: Val
 }
 
 /** A percent slider with a matching number box. */
-function WeightSlider({ label, value, onChange, min = 0, max = 100 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number }) {
+export function WeightSlider({ label, value, onChange, min = 0, max = 100 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number }) {
   const pct = ((value - min) / (max - min)) * 100;
   return (
     <span className="ws-weight">

@@ -75,6 +75,9 @@ const TOKEN_LOGOS: Partial<Record<string, typeof TokenAAVE>> = {
   USDC: TokenUSDC,
   USDT: TokenUSDT,
   WBTC: TokenWBTC,
+  // Wrapped forms without their own logo in the icon set show the underlying asset.
+  CBBTC: TokenBTC,
+  WETH: TokenETH,
   CRV: TokenCRV,
   EURC: TokenEURC,
   GHO: TokenGHO,
@@ -281,10 +284,13 @@ export function Modal({
   title,
   children,
   onClose,
+  className,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  /** Extra class on the dialog, e.g. for a wider layout. */
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -296,7 +302,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={className ? `modal ${className}` : "modal"}
       aria-labelledby={id}
       onCancel={onClose}
       onClick={(e) => {

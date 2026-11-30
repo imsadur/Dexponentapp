@@ -131,11 +131,12 @@ import { managerSummary } from "@/domain/position-metrics";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { FarmHoldings, LiquidateForm } from "./manager-actions";
 import { PerpBridge, SpotSwap } from "./swap-pages";
+import { WalletSwap } from "./wallet-swap";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
 import { venueOf } from "@/domain/swap";
 import { PreviewScenarioBar } from "./preview-scenarios";
 import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, OverviewTab, TransactionsTab, type DtfTab } from "./manage-dtf";
-import type { AttentionAction, LedgerKind } from "@/domain/dtf-workspace";
+import { rebalanceBlocker, type AttentionAction, type LedgerKind } from "@/domain/dtf-workspace";
 import { BrandLoader, OfflineBanner, PagePreviewBar, PageSkeleton, StatusPage, isPagePreview, type SkeletonVariant } from "./loaders";
 import { logActivity, type ManagerActivity } from "@/domain/manager-activity";
 
@@ -158,6 +159,7 @@ const manageNav: NavItem[] = [
   { label: "My DTFs", section: "farms", href: "/app/farms", icon: Leaf },
   { label: "DTF Templates", section: "templates", href: "/app/templates", icon: Grid2X2 },
   { label: "Analytics", section: "analytics", href: "/app/analytics", icon: Activity },
+  { label: "Swap", section: "swap", href: "/app/swap", icon: ArrowsDownUp },
 ];
 const accessNav: NavItem = { label: "DTF Access", section: "access", href: "/app/access", icon: ShieldCheck };
 const nav: NavItem[] = [...investNav, ...manageNav, accessNav];
@@ -204,6 +206,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const isWizard = isFarmWizardRoute(segments);
   const queryFarmId = searchParams.get("farm") || "";
   const queryMarket = searchParams.get("market") || "";
+  // A DTF's own trade page lives under My DTFs; /app/swap/ alone is the wallet Swap page.
+  const navSection = section === "swap" && queryFarmId ? "farms" : section;
   const tradeFarmName = app.farms.find((farm) => farm.id === queryFarmId)?.name || "Perpetual DTF";
   const isFarmDetail = section === "farms" && !isWizard && segments.length > 2 && segments[2] !== "drafts";
   const isStrategyView = section === "strategies" && segments[2] === "view";
@@ -238,7 +242,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
     );
   else if (section === "trade")
     content = <TradingDashboard farmId={queryFarmId} initialPair={queryMarket} />;
-  else if (section === "swap") content = <SpotSwap farmId={queryFarmId} />;
+  // /app/swap/?farm=<id> trades from a Spot DTF; /app/swap/ alone swaps from the user's own wallet.
+  else if (section === "swap") content = queryFarmId ? <SpotSwap farmId={queryFarmId} /> : <WalletSwap />;
   else if (section === "bridge") content = <PerpBridge farmId={queryFarmId} />;
   else if (section === "strategies" && isV2 && segments[2] === "view")
     content = <DtfDetail id={searchParams.get("dtf") || ""} />;
@@ -295,7 +300,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           />
         </>
       );
-    else if (section === "swap" || section === "bridge")
+    else if ((section === "swap" && queryFarmId) || section === "bridge")
       content = (
         <WalletGate
           title={section === "swap" ? "Connect your wallet to trade" : "Connect your wallet to bridge"}
@@ -366,10 +371,10 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                 <span className="nav-group-label" id={`nav-group-${group}`}>{group}</span>
                 {items.map((item) => (
                   <Link
-                    className={section === item.section ? "active" : ""}
+                    className={navSection === item.section ? "active" : ""}
                     key={item.href}
                     href={item.href}
-                    aria-current={section === item.section ? "page" : undefined}
+                    aria-current={navSection === item.section ? "page" : undefined}
                     title={isTrade || isWizard ? item.label : undefined}
                     onClick={() => setMenu(false)}
                   >
@@ -384,7 +389,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
         <nav>
           {activeNav.map((item) => (
             <Link
-              className={section === item.section ? "active" : ""}
+              className={navSection === item.section ? "active" : ""}
               key={item.href}
               href={item.href}
               title={isTrade || isWizard ? item.label : undefined}
@@ -740,7 +745,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
         {(isV2 ? mobileNav : activeNav.slice(0, 4)).map((item) => (
           <Link
             key={item.href}
-            className={section === item.section ? "active" : ""}
+            className={navSection === item.section ? "active" : ""}
             href={item.href}
           >
             <item.icon size={19} />
@@ -1704,6 +1709,7 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
   const live = farm.status === "ACTIVE" || farm.status === "PAUSED";
   const currentIndexWeights = farm.type === "INDEX" ? indexWeights(farm) : [];
   const driftedAssets = currentIndexWeights.filter((weight) => weight.flagged);
+  const rebalanceBlocked = farm.type === "INDEX" ? rebalanceBlocker(farm) : null;
   function closeAction() {
     setAction("");
     setActionError("");
@@ -1747,7 +1753,9 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
   }
   function onAttention(kind: AttentionAction, market?: string) {
     if (!farm) return;
-    if (kind === "rebalance") setAction("Rebalance index");
+    if (kind === "rebalance") {
+      if (!rebalanceBlocker(farm)) setAction("Rebalance index");
+    }
     else if (kind === "bridge") router.push(farmBridgeHref(farm.id));
     else if (kind === "trade") router.push(farmSwapHref(farm.id));
     else if (kind === "reduce" || kind === "review-market") router.push(farmTradeHref(farm.id, market));
@@ -1758,7 +1766,11 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
   ) : !live ? null : farm.type === "INDEX" ? (
     <>
       <button className="button" onClick={() => setAction("Liquidate")}><CurrencyCircleDollar size={16} /> Liquidate</button>
-      <button className="button primary" onClick={() => setAction("Rebalance index")}><ArrowsClockwise size={16} /> Rebalance</button>
+      {/* Rebalance moves the portfolio to the manager's targets, so it waits until targets are set. */}
+      <span className="rebalance-action" title={rebalanceBlocked ?? undefined}>
+        <button className="button primary" disabled={Boolean(rebalanceBlocked)} aria-describedby={rebalanceBlocked ? "rebalance-blocked" : undefined} onClick={() => setAction("Rebalance index")}><ArrowsClockwise size={16} /> Rebalance</button>
+        {rebalanceBlocked && <span id="rebalance-blocked" className="sr-only">{rebalanceBlocked}</span>}
+      </span>
     </>
   ) : farm.type === "SPOT" ? (
     <Link className="button primary" href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Trade</Link>

@@ -63,7 +63,7 @@ function PageFrame({ farm, title, children }: { farm: Farm; title: string; child
 }
 
 /** Token pill with a native select laid over it: looks like a pill, behaves like a select. */
-function TokenSelect({ value, options, onChange, label }: { value: string; options: string[]; onChange: (v: string) => void; label: string }) {
+export function TokenSelect({ value, options, onChange, label }: { value: string; options: string[]; onChange: (v: string) => void; label: string }) {
   return (
     <span className="swap-token">
       <AssetIcon symbol={value} size={26} />

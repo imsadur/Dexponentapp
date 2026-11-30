@@ -81,6 +81,8 @@ type Context = {
 export type Notice = { id: string; kind: "success" | "error"; title: string; body?: string; meta?: string };
 /** Preview wallet address. Nothing is ever signed with it. */
 const DEMO_WALLET = "0x7a3F9c21B4e8D05a6C1f2E9b8D3c4A5e6F7b8C9d";
+/** True for the built-in preview wallets, which never sign or send anything. */
+export const isPreviewWallet = (address: string) => address === DEMO_WALLET || address === EMPTY_PREVIEW_WALLET;
 export const DEMO_WALLET_KEY = "fm:demo-wallet";
 /** Set after the user connects a browser wallet, so a reload can restore it without a prompt. */
 export const BROWSER_WALLET_KEY = "fm:wallet-connected";
