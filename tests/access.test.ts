@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  addBusinessDays,
   emptyRecord,
+  previewRecord,
   formatInviteCode,
   isInviteFormat,
   parseAccessStatus,
@@ -32,9 +34,8 @@ test("invite codes format as people type and validate", () => {
 });
 
 test("request validation covers each contact method", () => {
-  const base = { name: "Ava", country: "UK", background: "independent" as const, strategies: ["INDEX" as const], contactMethod: "email" as const, contact: "ava@example.com", plan: "A weekly rebalanced BTC/ETH index." };
+  const base = { name: "Ava", country: "UK", background: "independent" as const, contactMethod: "email" as const, contact: "ava@example.com", plan: "A weekly rebalanced BTC/ETH index." };
   assert.deepEqual(requestErrors(base), {});
-  assert.ok(requestErrors({ ...base, strategies: [] }).strategies);
   assert.ok(requestErrors({ ...base, plan: "too short" }).plan);
   assert.ok(requestErrors({ ...base, contact: "nope" }).contact);
   assert.deepEqual(requestErrors({ ...base, contactMethod: "telegram", contact: "@ava_trades" }), {});
@@ -54,8 +55,31 @@ test("return paths stay inside the app", () => {
 test("access status reads granted and requested records and ignores anything else", () => {
   assert.equal(parseAccessStatus(JSON.stringify({ status: "granted" })), "granted");
   assert.equal(parseAccessStatus(JSON.stringify({ status: "requested" })), "requested");
+  assert.equal(parseAccessStatus(JSON.stringify({ status: "rejected" })), "rejected");
   assert.equal(parseAccessStatus(JSON.stringify({ status: "approved" })), "none");
   assert.equal(parseAccessStatus("{not json"), "none");
   assert.equal(parseAccessStatus(null), "none");
   assert.deepEqual(redeemInvite("DTF-BETA-2026"), { ok: true });
+});
+
+test("review deadline skips weekends", () => {
+  // Thu 26 Nov 2026 + 3 business days = Tue 1 Dec.
+  assert.equal(addBusinessDays("2026-11-26T10:00:00Z", 3).toISOString().slice(0, 10), "2026-12-01");
+  assert.equal(addBusinessDays("2026-11-23T10:00:00Z", 3).toISOString().slice(0, 10), "2026-11-26");
+});
+
+test("preview states keep the profile and request, and set the decision", () => {
+  const base = emptyRecord("ava@example.com", "email", "Ava Chen");
+  assert.equal(previewRecord(base, "new").status, "none");
+  const review = previewRecord(base, "review");
+  assert.equal(review.status, "requested");
+  assert.equal(review.request?.contact, "ava@example.com");
+  const approved = previewRecord(review, "approved");
+  assert.equal(approved.status, "granted");
+  assert.equal(approved.grantedVia, "review");
+  assert.equal(approved.request, review.request);
+  const rejected = previewRecord(review, "rejected");
+  assert.equal(rejected.status, "rejected");
+  assert.ok(rejected.decision?.reason);
+  assert.deepEqual(rejected.profile, base.profile);
 });

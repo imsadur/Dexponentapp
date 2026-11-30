@@ -60,6 +60,7 @@ export function LaunchGate({
   const name = dtfName.trim() || "your DTF";
   const requested = readiness.access === "requested";
   const granted = readiness.access === "granted";
+  const rejected = readiness.access === "rejected";
   const done = [readiness.signedIn, readiness.wallet, requested || granted, granted, false];
   const current = done.findIndex((d) => !d);
   const state = (i: number): StepState => (done[i] ? "done" : i === current ? "current" : "todo");
@@ -71,7 +72,11 @@ export function LaunchGate({
       detail: wallet ? <code>{`${wallet.slice(0, 6)}…${wallet.slice(-4)}`}</code> : "The wallet you'll manage the DTF from",
       state: state(1),
     },
-    { title: requested || granted ? "Access requested" : "Request DTF access", detail: requested || granted ? "Submitted" : "About 5 minutes", state: state(2) },
+    {
+      title: rejected ? "Update your request" : requested || granted ? "Access requested" : "Request DTF access",
+      detail: rejected ? "Not approved. See the reviewer's note" : requested || granted ? "Submitted" : "About 5 minutes",
+      state: state(2),
+    },
     { title: "Dexponent review", detail: granted ? "Approved" : REVIEW_TIME, state: state(3) },
     { title: `Deploy ${name}`, detail: "One click once approved", state: state(4) },
   ];
@@ -86,7 +91,7 @@ export function LaunchGate({
       <ConnectWalletButton />
     ) : current === 2 ? (
       <Link className="button primary" href={accessHref}>
-        Request access <ArrowRight size={15} />
+        {rejected ? "Update request" : "Request access"} <ArrowRight size={15} />
       </Link>
     ) : (
       <Link className="button primary" href={accessHref}>
@@ -94,8 +99,10 @@ export function LaunchGate({
       </Link>
     );
 
-  const title = requested ? `${name} is waiting on review` : `Get verified to launch ${name}`;
-  const body = requested
+  const title = requested ? `${name} is waiting on review` : rejected ? `Access needed to launch ${name}` : `Get verified to launch ${name}`;
+  const body = rejected
+    ? `Your last access request wasn't approved. Update it with the details the reviewer asked for and resubmit. ${name} stays saved.`
+    : requested
     ? `Your access request is with Dexponent. Reviews usually take 2–3 business days, and ${name} is saved and ready to deploy once you're approved.`
     : `Dexponent verifies every fund manager before their first DTF goes live. The request takes about 5 minutes, and reviews usually take 2–3 business days. Your draft is saved.`;
 

@@ -5,6 +5,9 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import {
   ChartLineUp as Activity,
   ArrowDown,
+  ArrowsLeftRight,
+  Bridge,
+  CurrencyCircleDollar,
   DownloadSimple as ArrowDownToLine,
   ArrowRight,
   ArrowUpRight,
@@ -19,10 +22,6 @@ import {
   CaretDown as ChevronDown,
   CaretRight,
   DotsThree,
-  PauseCircle,
-  PencilSimple,
-  PlayCircle,
-  Archive,
   Question as CircleHelp,
   Clock as Clock3,
   Compass,
@@ -140,9 +139,11 @@ import {
 import { dtfFromFarm, dtfHistory, dtfStats } from "@/domain/dtf";
 import { managerRows, type ManagerRow } from "@/domain/positions";
 import { managerSummary } from "@/domain/position-metrics";
-import { canPauseFarm, recordFarmEvent, setFarmPaused } from "@/domain/farm-actions";
-import { farmEditHref } from "@/domain/routes";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
+import { FarmHoldings, FarmManagerActivity, LiquidateForm } from "./manager-actions";
+import { PerpBalanceStrip, PerpBridge, SpotSwap } from "./swap-pages";
+import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
+import { logActivity, type ManagerActivity } from "@/domain/manager-activity";
 
 const legacyNav = [
   { label: "Capital", section: "dashboard", href: "/app/dashboard", icon: LayoutDashboard },
@@ -234,6 +235,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
     );
   else if (section === "trade")
     content = <TradingDashboard farmId={queryFarmId} initialPair={queryMarket} />;
+  else if (section === "swap") content = <SpotSwap farmId={queryFarmId} />;
+  else if (section === "bridge") content = <PerpBridge farmId={queryFarmId} />;
   else if (section === "strategies" && isV2 && segments[2] === "view")
     content = <DtfDetail id={searchParams.get("dtf") || ""} />;
   else if (section === "strategies" && isV2) content = <DtfStrategies network={network} />;
@@ -288,6 +291,14 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
             secondary={{ label: "Explore templates", href: "/app/templates/" }}
           />
         </>
+      );
+    else if (section === "swap" || section === "bridge")
+      content = (
+        <WalletGate
+          title={section === "swap" ? "Connect your wallet to trade" : "Connect your wallet to bridge"}
+          body="This runs from a DTF you manage."
+          secondary={{ label: "My DTFs", href: "/app/farms/" }}
+        />
       );
     else if (section === "trade")
       content = (
@@ -1806,7 +1817,7 @@ function FarmTransactionLedger({ farm, transactions }: { farm: Farm; transaction
 }
 
 const DETAIL_PERIODS = [7, 30, 90] as const;
-type DetailAction = "" | "Rebalance index" | "Pause deposits" | "Resume deposits" | "Archive" | "View contract";
+type DetailAction = "" | "Rebalance index" | "Liquidate" | "View contract";
 
 function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced: boolean }) {
   const app = useApp();
@@ -1853,14 +1864,12 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
     const point = tvlHistory[tvlHistory.length - 1 - back];
     if (point?.live) tvlPoints.push(point.tvl);
   }
-  const demoPosition = Number(farm.values.demoPosition || 0);
   const configuredPair = perpetualPair(farm);
   const financial = farmFinancialMetrics(farm);
   const perpHealth = farm.type === "PERPETUAL" ? perpetualHealth(farm) : null;
   const currentIndexWeights = farm.type === "INDEX" ? indexWeights(farm) : [];
   const spotHealth = farm.type === "SPOT" ? spotComposition(farm) : null;
   const transactions = farmTransactions(farm);
-  const pausable = canPauseFarm(farm);
   const farmAgeDays = Math.max(0, Math.floor((now - Date.parse(farm.createdAt)) / 86_400_000));
   const farmAgeMonths = Math.floor(farmAgeDays / 30.4375);
   const farmAge = farmAgeDays < 1
@@ -1871,7 +1880,7 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
         ? `${farmAgeMonths} month${farmAgeMonths === 1 ? "" : "s"}`
         : `${Math.floor(farmAgeMonths / 12)}y ${farmAgeMonths % 12}m`;
   const driftedAssets = currentIndexWeights.filter((weight) => weight.flagged);
-  const tabs = ["Overview", "Positions", ...(farm.type === "PERPETUAL" ? ["Markets"] : []), "Strategy", "Documents", "Transactions"];
+  const tabs = ["Overview", "Holdings", "Your activity", "Strategy", "Documents", "Transactions"];
   function closeAction() {
     setAction("");
     setActionError("");
@@ -1880,22 +1889,22 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
     if (!farm) return;
     try {
       if (action === "Rebalance index") {
+        const values: Farm["values"] = currentIndexWeights.reduce(
+          (next, weight) => ({ ...next, [`currentWeight_${weight.asset}`]: weight.weight }),
+          { ...farm.values },
+        );
+        delete values.liquidatedAt;
         app.saveFarm(
-          recordFarmEvent(
+          logActivity(
+            { ...farm, values },
             {
-              ...farm,
-              values: currentIndexWeights.reduce(
-                (values, weight) => ({ ...values, [`currentWeight_${weight.asset}`]: weight.weight }),
-                { ...farm.values },
-              ),
+              kind: "rebalance",
+              title: "Rebalanced to target weights",
+              detail: driftedAssets.length ? driftedAssets.map((w) => `${w.asset} ${w.current.toFixed(1)}% → ${w.weight}%`).join(", ") : "Weights already on target",
             },
-            "Index rebalanced to target weights",
           ),
         );
         app.toast("Rebalance recorded. Weights now match targets.");
-      } else if (action === "Pause deposits" || action === "Resume deposits") {
-        app.saveFarm(setFarmPaused(farm, action === "Pause deposits"));
-        app.toast(action === "Pause deposits" ? "Deposits paused" : "Deposits resumed");
       } else return;
       closeAction();
     } catch (error) {
@@ -1903,6 +1912,15 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
         error instanceof Error ? error.message : "Unable to update this DTF. Try again.",
       );
     }
+  }
+  /** Liquidate: recorded in activity only (preview). */
+  function recordAction(entry: Omit<ManagerActivity, "id" | "at">) {
+    if (!farm) return;
+    const logged = logActivity(farm, entry);
+    // Liquidation leaves the DTF fully in its base token until the next rebalance.
+    app.saveFarm(entry.kind === "liquidate" ? { ...logged, values: { ...logged.values, liquidatedAt: logged.updatedAt } } : logged);
+    app.toast("Recorded in preview. No transaction was sent.");
+    closeAction();
   }
   function openAction(next: DetailAction) {
     setMoreOpen(false);
@@ -1922,28 +1940,13 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
             <Badge tone={statusTone[farm.status] ?? "amber"}>{statusLabel(farm.status)}</Badge>
           </div>
           <h1>{farm.name || "Untitled DTF"}</h1>
-          {description && <p>{description}</p>}
         </div>
         <div className="heading-actions farm-detail-actions">
           {local ? (
             <Link className="button primary" href={`/app/farms/new?draft=${id}`}>Continue setup <ArrowRight size={15} /></Link>
           ) : (
             <>
-              {farm.type === "INDEX" && live && (
-                <button className="button" onClick={() => openAction("Rebalance index")}><ArrowsClockwise size={16} /> Rebalance</button>
-              )}
-              {live && (
-                <button
-                  className="button"
-                  disabled={!pausable}
-                  title={pausable ? undefined : "Pause control was not enabled when this DTF was deployed."}
-                  onClick={() => openAction(farm.status === "PAUSED" ? "Resume deposits" : "Pause deposits")}
-                >
-                  {farm.status === "PAUSED" ? <PlayCircle size={16} /> : <PauseCircle size={16} />}
-                  {farm.status === "PAUSED" ? "Resume deposits" : "Pause deposits"}
-                </button>
-              )}
-              <Link className="button" href={farmEditHref(id)}><PencilSimple size={16} /> Edit</Link>
+              {/* A deployed DTF's configuration is fixed: no edit, pause or archive. Managers operate inside it. */}
               <div className="farm-more">
                 <button
                   className="icon-button farm-more-trigger"
@@ -1957,12 +1960,23 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
                 {moreOpen && (
                   <div className="farm-more-menu" role="menu">
                     <button role="menuitem" onClick={() => openAction("View contract")}><ExternalLink size={16} /> View contract</button>
-                    <button role="menuitem" onClick={() => openAction("Archive")}><Archive size={16} /> Archive</button>
                   </div>
                 )}
               </div>
-              {farm.type === "PERPETUAL" && (
-                <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade</Link>
+              {live && farm.type === "INDEX" && (
+                <>
+                  <button className="button" onClick={() => openAction("Liquidate")}><CurrencyCircleDollar size={16} /> Liquidate</button>
+                  <button className="button primary" onClick={() => openAction("Rebalance index")}><ArrowsClockwise size={16} /> Rebalance</button>
+                </>
+              )}
+              {live && farm.type === "SPOT" && (
+                <Link className="button primary" href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Trade</Link>
+              )}
+              {live && farm.type === "PERPETUAL" && (
+                <>
+                  <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge assets</Link>
+                  <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade on {String(farm.values.venue || "Hyperliquid")}</Link>
+                </>
               )}
             </>
           )}
@@ -1991,7 +2005,6 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
           </button>
         ))}
       </div>
-      {farm.type === "PERPETUAL" && activeTab === "Markets" && <FarmPerpMarkets farm={farm} />}
       {farm.type === "PERPETUAL" && activeTab === "Overview" && (
         <section className="panel perp-market-card">
           <div className="perp-pair-identity">
@@ -2057,6 +2070,8 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
               )}
             </>}
           </div>
+          {farm.type === "PERPETUAL" && !local && <PerpBalanceStrip farm={farm} action />}
+          {farm.type === "PERPETUAL" && <FarmPerpMarkets farm={farm} />}
           {enhanced && farm.type === "SPOT" && spotHealth && <section className="panel spot-composition-panel"><div className="panel-heading"><div><h3>Asset composition</h3><p>Current token weights in the pool position.</p></div></div><div className="composition-track">{spotHealth.assets.map((asset) => <i key={asset.asset} style={{ width: `${asset.weight}%` }} title={`${asset.asset} ${asset.weight}%`} />)}</div><div className="composition-assets">{spotHealth.assets.map((asset) => <span key={asset.asset}><AssetIcon symbol={asset.asset} size={22} /><strong>{asset.asset}</strong><small>{asset.weight}%</small></span>)}</div></section>}
           {!local ? (
             <div className="farm-overview-story">
@@ -2097,6 +2112,12 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
       )}
       {activeTab === "Strategy" && (
         <div className="strategy-workspace-grid">
+          <section className="panel strategy-about-card">
+            <div className="panel-heading">
+              <div><span className="eyebrow">STRATEGY DETAILS</span><h3>How {farm.name || "this DTF"} works</h3></div>
+            </div>
+            <p>{description || t.description}</p>
+          </section>
           <section className="panel strategy-configuration-card">
             <div className="panel-heading">
               <div><span className="eyebrow">CONFIGURATION</span><h3>Strategy controls</h3></div>
@@ -2142,38 +2163,8 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
           </section>
         </div>
       )}
-      {activeTab === "Positions" &&
-        (local ? (
-          <EmptyState
-            title="No live positions"
-            description="Positions appear once your strategy is deployed and funded."
-          />
-        ) : (
-          <section className="panel">
-            <div className="panel-heading">
-              <h3>Position allocation</h3>
-            </div>
-            <div className="demo-position-summary">
-              <div>
-                <span>Your position</span>
-                <strong>
-                  {demoPosition.toLocaleString()} {String(farm.values.asset)}
-                </strong>
-              </div>
-            </div>
-            {(farm.type === "INDEX"
-              ? farm.allocations
-              : [{ asset: String(farm.values.asset), weight: 100 }]
-            ).map((a) => (
-              <div className="position-row" key={a.asset}>
-                <AssetIcon symbol={a.asset} size={28} />
-                <strong>{a.asset}</strong>
-                <span>{a.weight}%</span>
-                <span>{formatUsdCompact((farm.tvl * a.weight) / 100)}</span>
-              </div>
-            ))}
-          </section>
-        ))}
+      {activeTab === "Holdings" && <FarmHoldings farm={farm} />}
+      {activeTab === "Your activity" && <FarmManagerActivity farm={farm} />}
       {activeTab === "Documents" && (
         <section className="panel">
           <div className="panel-heading"><div><h3>DTF documents</h3><p>Methodology and disclosures from the Manager.</p></div><FileText size={18} /></div>
@@ -2188,40 +2179,14 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
         <FarmTransactionLedger farm={farm} transactions={transactions} />
       )}
       {action && (
-        <Modal title={action === "Rebalance index" ? "Rebalance" : action} onClose={closeAction}>
+        <Modal title={action === "Rebalance index" ? "Rebalance" : action === "Liquidate" ? `Liquidate ${farm.name}` : action} onClose={closeAction}>
           {action === "View contract" ? (
             <>
               <p>A contract address is not available for this DTF yet.</p>
               <div className="modal-actions"><button className="button primary" onClick={closeAction}>Close</button></div>
             </>
-          ) : action === "Archive" ? (
-            <>
-              <p>Archiving closes {farm.name} to new deposits and removes it from Explore DTFs. All LP capital must be withdrawn first.</p>
-              {farm.tvl > 0 ? (
-                <Notice tone="warning">
-                  {formatUsdCompact(farm.tvl)} from {formatCount(financial.activeLps)} LPs is still in this DTF. Pause deposits and wait for withdrawals before archiving.
-                </Notice>
-              ) : (
-                <Notice>Archiving is not enabled for this DTF yet.</Notice>
-              )}
-              <div className="modal-actions">
-                <button className="button" onClick={closeAction}>Close</button>
-                <button className="button danger" disabled>Archive DTF</button>
-              </div>
-            </>
-          ) : action === "Pause deposits" || action === "Resume deposits" ? (
-            <>
-              <p>
-                {action === "Pause deposits"
-                  ? `New deposits into ${farm.name} will be blocked. LPs can still withdraw, and positions stay open.`
-                  : `${farm.name} will accept new deposits again.`}
-              </p>
-              {actionError && <p className="field-error" role="alert">{actionError}</p>}
-              <div className="modal-actions">
-                <button className="button" onClick={closeAction}>Cancel</button>
-                <button className="button primary" onClick={confirmAction}>{action}</button>
-              </div>
-            </>
+          ) : action === "Liquidate" ? (
+            <LiquidateForm farm={farm} onCancel={closeAction} onConfirm={recordAction} />
           ) : (
             <div className="rebalance-preview">
               <div className="rebalance-preview-summary">

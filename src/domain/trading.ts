@@ -52,6 +52,19 @@ export function maximumOrderNotional({ availableMargin, leverage, feeRate = 0.00
 export const marketPair = (market: Pick<PerpetualMarket, "base" | "quote">) =>
   `${market.base}/${market.quote}`;
 
+const STABLES = new Set(["USDC", "USDT", "DAI", "USDE", "PYUSD"]);
+export const isStable = (symbol: string) => STABLES.has(symbol.toUpperCase());
+/** Reference USD price for a token (stables at $1, wrapped BTC/ETH at the underlying). Preview data. */
+export function tokenPrice(symbol: string): number | null {
+  if (isStable(symbol)) return 1;
+  return findPerpetualMarket(`${symbol.toUpperCase().replace(/^W(?=BTC|ETH)/, "")}/USDC`)?.price ?? null;
+}
+/** 24h change in percent for a token, from the same reference markets. */
+export function tokenChange(symbol: string): number {
+  if (isStable(symbol)) return 0;
+  return findPerpetualMarket(`${symbol.toUpperCase().replace(/^W(?=BTC|ETH)/, "")}/USDC`)?.change ?? 0;
+}
+
 export function findPerpetualMarket(pair: string) {
   return perpetualMarkets.find((market) => marketPair(market) === pair);
 }

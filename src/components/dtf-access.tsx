@@ -1,9 +1,12 @@
 "use client";
 import {
   ArrowRight,
+  CaretDown,
+  Check,
   CheckCircle,
   Circle,
   Clock,
+  EnvelopeSimple,
   LockSimple,
   PencilSimple,
   SealCheck,
@@ -11,6 +14,7 @@ import {
   Ticket,
   UserPlus,
   WarningCircle,
+  XCircle,
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -18,7 +22,14 @@ import {
   ACCESS_CHANGE_EVENT,
   DEMO_INVITE_CODES,
   PLAN_MAX,
+  PREVIEW_ACCESS_STATES,
+  REVIEW_BUSINESS_DAYS,
   accessKey,
+  addBusinessDays,
+  isPreviewAccessState,
+  previewRecord,
+  type AccessStatus,
+  type PreviewAccessState,
   contactMethods,
   emptyRecord,
   formatInviteCode,
@@ -36,7 +47,6 @@ import {
   type TradingBackground,
   safeReturnPath,
 } from "@/domain/access";
-import type { StrategyType } from "@/domain/strategy";
 import { useApp } from "./provider";
 import { formatDate } from "@/domain/format";
 import { PageHeading } from "./ui";
@@ -51,11 +61,6 @@ function useReturnTo() {
   }, []);
   return returnTo;
 }
-const strategyOptions: { id: StrategyType; label: string }[] = [
-  { id: "INDEX", label: "Index" },
-  { id: "SPOT", label: "Spot" },
-  { id: "PERPETUAL", label: "Perpetual" },
-];
 
 export function DtfAccess() {
   const app = useApp();
@@ -133,130 +138,380 @@ function useAccessRecord() {
 
 function SignedInAccess() {
   const app = useApp();
-  const session = app.session!;
   const [record, save] = useAccessRecord();
   const returnTo = useReturnTo();
   const complete = profileComplete(record.profile);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [resubmitting, setResubmitting] = useState(false);
   const showProfileForm = !complete || editingProfile;
 
-  const accessState =
-    record.status === "granted" ? undefined : record.status === "requested" ? undefined : "Invitation or approval needed";
+  function applyPreview(state: PreviewAccessState) {
+    setResubmitting(false);
+    save(previewRecord(record, state));
+  }
+  // Preview only: /app/access/?state=review (or new, approved, rejected) opens that state directly.
+  const appliedFromUrl = useRef(false);
+  useEffect(() => {
+    if (appliedFromUrl.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const state = params.get("state");
+    if (!isPreviewAccessState(state)) return;
+    appliedFromUrl.current = true;
+    applyPreview(state);
+    params.delete("state");
+    const rest = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record.profile]);
+
+  const profileCard = (
+    <section className="access-card" aria-labelledby="access-profile-title">
+      <header className="access-card-head">
+        <div>
+          <h2 id="access-profile-title">Manager profile</h2>
+          <p>Shown to LPs on your DTFs. Required to launch, including with an invitation.</p>
+        </div>
+        {!showProfileForm && (
+          <button className="button" onClick={() => setEditingProfile(true)}><PencilSimple size={15} /> Edit</button>
+        )}
+      </header>
+      {showProfileForm ? (
+        <ProfileForm
+          initial={record.profile}
+          canCancel={complete}
+          onCancel={() => setEditingProfile(false)}
+          onSave={(profile) => {
+            save({ ...record, profile });
+            setEditingProfile(false);
+            app.toast("Manager profile saved");
+          }}
+        />
+      ) : (
+        <div className="access-identity">
+          <span className="avatar">{initials(record.profile)}</span>
+          <div>
+            <strong>{[record.profile.firstName, record.profile.lastName].filter(Boolean).join(" ")}</strong>
+            <span>
+              {record.profile.contactEmail}
+              <EmailBadge verified={record.profile.emailVerified} />
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+
+  const submitRequest = (request: AccessRequest) => {
+    save({ profile: record.profile, status: "requested", request });
+    setResubmitting(false);
+    app.toast(resubmitting ? "Request resubmitted" : "Access request submitted");
+  };
+  const redeem = () => {
+    save({ ...record, status: "granted", grantedVia: "invitation", decision: { at: new Date().toISOString() } });
+    setResubmitting(false);
+    app.toast("Invitation redeemed. You can now launch DTFs.");
+  };
+  const launchHref = returnTo ?? "/app/farms/new";
+  const launchLabel = returnTo ? "Back to your DTF" : "Create your first DTF";
+
+  let accessBody: ReactNode;
+  if (!complete) {
+    accessBody = (
+      <div className="access-result muted">
+        <LockSimple size={20} />
+        <div>
+          <strong>Complete your manager profile first</strong>
+          <p>Add your name and contact email above to continue.</p>
+        </div>
+      </div>
+    );
+  } else if (record.status === "granted") {
+    accessBody = (
+      <ApprovedState
+        record={record}
+        primary={<Link className="button primary" href={launchHref}>{launchLabel} <ArrowRight size={15} /></Link>}
+      />
+    );
+  } else if (record.status === "requested" && record.request) {
+    accessBody = (
+      <ReviewState
+        request={record.request}
+        continueHref={launchHref}
+        continueLabel={returnTo ? "Back to your DTF" : "Keep building"}
+        onEdit={() => save({ ...record, status: "none" })}
+        onWithdraw={() => {
+          save({ profile: record.profile, status: "none" });
+          app.toast("Access request withdrawn");
+        }}
+      />
+    );
+  } else if (record.status === "rejected" && !resubmitting) {
+    accessBody = <RejectedState record={record} onResubmit={() => setResubmitting(true)} />;
+  } else {
+    accessBody = (
+      <>
+        {resubmitting && record.decision?.reason ? (
+          <div className="access-callout danger" role="note">
+            <WarningCircle size={18} weight="fill" />
+            <div>
+              <strong>Address the reviewer&apos;s note</strong>
+              <p>{record.decision.reason}</p>
+            </div>
+          </div>
+        ) : null}
+        <AccessOptions record={record} onGranted={redeem} onRequested={submitRequest} resubmit={resubmitting} />
+        {resubmitting && (
+          <button className="text-link access-cancel" type="button" onClick={() => setResubmitting(false)}>
+            Cancel and keep the previous decision
+          </button>
+        )}
+      </>
+    );
+  }
+
+  const accessHead: Record<AccessStatus, { title: string; body: string }> = {
+    none: {
+      title: "Get access to launch DTFs",
+      body: "Dexponent verifies every manager before their first DTF goes live. It protects LPs, and it's what lets them trust your DTF.",
+    },
+    requested: { title: "Deployment access", body: "We're reviewing your request. Your drafts stay saved while you wait." },
+    granted: { title: "Deployment access", body: "You're verified. Every DTF still gets a final review screen before it deploys." },
+    rejected: {
+      title: "Deployment access",
+      body: resubmitting ? "Update your request below. A new review starts when you resubmit." : "This decision isn't final. You can update your request and resubmit.",
+    },
+  };
+  const head = accessHead[record.status];
+
+  const accessCard = (
+    <section className="access-card" aria-labelledby="access-deploy-title">
+      <header className="access-card-head">
+        <div>
+          <h2 id="access-deploy-title">{head.title}</h2>
+          <p>{head.body}</p>
+        </div>
+      </header>
+      {accessBody}
+    </section>
+  );
 
   return (
     <>
+      <PreviewStateBar current={record.status} onPick={applyPreview} />
       <ol className="access-steps" aria-label="Access progress">
-        <Step done title="Account" detail={session.identifier} />
-        <Step done={complete} title="Manager profile" detail={complete ? undefined : "Name and email needed"} />
-        <Step
-          done={record.status === "granted"}
-          pending={record.status === "requested"}
-          title="Deployment access"
-          detail={accessState}
-        />
+        <Step tone="done" title="Account" status="Complete" />
+        <Step tone={complete ? "done" : "todo"} title="Manager profile" status={complete ? "Complete" : "Name and email needed"} />
+        <AccessStep record={record} />
       </ol>
-
-      <section className="access-card" aria-labelledby="access-profile-title">
-        <header className="access-card-head">
-          <div>
-            <h2 id="access-profile-title">Manager profile</h2>
-            <p>Shown to LPs on your DTFs. Required to launch, including with an invitation.</p>
-          </div>
-          {!showProfileForm && (
-            <button className="button" onClick={() => setEditingProfile(true)}><PencilSimple size={15} /> Edit</button>
-          )}
-        </header>
-        {showProfileForm ? (
-          <ProfileForm
-            initial={record.profile}
-            canCancel={complete}
-            onCancel={() => setEditingProfile(false)}
-            onSave={(profile) => {
-              save({ ...record, profile });
-              setEditingProfile(false);
-              app.toast("Manager profile saved");
-            }}
-          />
-        ) : (
-          <div className="access-identity">
-            <span className="avatar">{initials(record.profile)}</span>
-            <div>
-              <strong>{[record.profile.firstName, record.profile.lastName].filter(Boolean).join(" ")}</strong>
-              <span>
-                {record.profile.contactEmail}
-                <EmailBadge verified={record.profile.emailVerified} />
-              </span>
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="access-card" aria-labelledby="access-deploy-title">
-        <header className="access-card-head">
-          <div>
-            <h2 id="access-deploy-title">Deployment access</h2>
-            <p>Redeem an invitation to start right away, or tell us what you plan to launch.</p>
-          </div>
-        </header>
-        {record.status === "granted" ? (
-          <div className="access-result success">
-            <SealCheck size={24} weight="fill" />
-            <div>
-              <strong>You can launch DTFs</strong>
-              <p>Access granted with an invitation code. Start from a template and review everything before deploying.</p>
-            </div>
-            {returnTo ? (
-              <Link className="button primary" href={returnTo}>Back to your DTF <ArrowRight size={15} /></Link>
-            ) : (
-              <Link className="button primary" href="/app/farms/new">Create your first DTF <ArrowRight size={15} /></Link>
-            )}
-          </div>
-        ) : !complete ? (
-          <div className="access-result muted">
-            <LockSimple size={20} />
-            <div>
-              <strong>Complete your manager profile first</strong>
-              <p>Add your name and contact email above to continue.</p>
-            </div>
-          </div>
-        ) : record.status === "requested" && record.request ? (
-          <RequestSummary
-            request={record.request}
-            onEdit={() => save({ ...record, status: "none" })}
-            onWithdraw={() => {
-              save({ ...record, status: "none", request: undefined });
-              app.toast("Access request withdrawn");
-            }}
-          />
-        ) : (
-          <AccessOptions
-            record={record}
-            onGranted={() => {
-              save({ ...record, status: "granted", grantedVia: "invitation" });
-              app.toast("Invitation redeemed. You can now launch DTFs.");
-            }}
-            onRequested={(request) => {
-              save({ ...record, status: "requested", request });
-              app.toast("Access request submitted");
-            }}
-          />
-        )}
-      </section>
+      {complete ? (
+        <>
+          {accessCard}
+          {profileCard}
+        </>
+      ) : (
+        <>
+          {profileCard}
+          {accessCard}
+        </>
+      )}
     </>
   );
 }
 
-function Step({ done, pending, title, detail }: { done: boolean; pending?: boolean; title: string; detail?: string }) {
-  const state = done ? "done" : pending ? "pending" : "todo";
-  const status = done ? "Complete" : pending ? "In review" : "Not started";
+type Tone = "done" | "pending" | "rejected" | "todo";
+
+function Step({ tone, title, status, detail }: { tone: Tone; title: string; status: string; detail?: string }) {
+  const icon =
+    tone === "done" ? (
+      <CheckCircle size={30} weight="fill" />
+    ) : tone === "pending" ? (
+      <Clock size={30} weight="fill" />
+    ) : tone === "rejected" ? (
+      <XCircle size={30} weight="fill" />
+    ) : (
+      <Circle size={30} />
+    );
   return (
-    <li className={`access-step ${state}`}>
-      {done ? <CheckCircle size={20} weight="fill" /> : pending ? <Clock size={20} weight="fill" /> : <Circle size={20} />}
+    <li className={`access-step ${tone}`}>
+      {icon}
       <div>
         <strong>{title}</strong>
-        <small>{detail ? `${status} · ${detail}` : status}</small>
+        <small>
+          <span className="access-step-status">{status}</span>
+          {detail && <span className="access-step-detail"> · {detail}</span>}
+        </small>
       </div>
     </li>
+  );
+}
+
+function AccessStep({ record }: { record: AccessRecord }) {
+  switch (record.status) {
+    case "granted":
+      return <Step tone="done" title="Deployment access" status="Approved" detail={record.grantedVia === "invitation" ? "Invitation" : undefined} />;
+    case "requested":
+      return <Step tone="pending" title="Deployment access" status="In review" detail={record.request ? `since ${shortDate(record.request.submittedAt)}` : undefined} />;
+    case "rejected":
+      return <Step tone="rejected" title="Deployment access" status="Not approved" />;
+    default:
+      return <Step tone="todo" title="Deployment access" status="Not started" />;
+  }
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/** Preview only: jump between access states to check every screen. */
+function PreviewStateBar({ current, onPick }: { current: AccessStatus; onPick: (state: PreviewAccessState) => void }) {
+  const active: Record<AccessStatus, PreviewAccessState> = { none: "new", requested: "review", granted: "approved", rejected: "rejected" };
+  return (
+    <nav className="access-preview-bar" aria-label="Preview access states">
+      <span className="access-preview-tag">Preview</span>
+      <span className="access-preview-label">Simulate review outcome:</span>
+      {PREVIEW_ACCESS_STATES.map((s) => (
+        <a
+          key={s.id}
+          href={`?state=${s.id}`}
+          aria-current={active[current] === s.id ? "true" : undefined}
+          onClick={(e) => {
+            e.preventDefault();
+            onPick(s.id);
+          }}
+        >
+          {s.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+function ReviewState({
+  request,
+  continueHref,
+  continueLabel,
+  onEdit,
+  onWithdraw,
+}: {
+  request: AccessRequest;
+  continueHref: string;
+  continueLabel: string;
+  onEdit: () => void;
+  onWithdraw: () => void;
+}) {
+  const due = addBusinessDays(request.submittedAt, REVIEW_BUSINESS_DAYS).toISOString();
+  const method = contactMethods.find((m) => m.id === request.contactMethod)?.label;
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  return (
+    <div className="access-review">
+      <div className="access-status-panel pending">
+        <span className="access-status-icon"><Clock size={26} weight="fill" /></span>
+        <div>
+          <strong>Your request is under review</strong>
+          <p>Submitted {formatDate(request.submittedAt)} · Decision expected by {formatDate(due)}</p>
+        </div>
+      </div>
+      <ol className="access-progress" aria-label="Review progress">
+        <li className="done"><span><Check size={14} weight="bold" /></span><div><strong>Submitted</strong><small>{shortDate(request.submittedAt)}</small></div></li>
+        <li className="current" aria-current="step"><span><Clock size={14} weight="fill" /></span><div><strong>In review</strong><small>2–3 business days</small></div></li>
+        <li><span>3</span><div><strong>Decision</strong><small>{request.contactMethod === "email" ? "By email" : `On ${method}`}</small></div></li>
+        <li><span>4</span><div><strong>Launch</strong><small>Deploy unlocks</small></div></li>
+      </ol>
+      <div className="access-wait">
+        <div>
+          <strong>While you wait, keep building</strong>
+          <p>Drafts are saved. Everything up to the final deploy works without approval.</p>
+        </div>
+        <Link className="button primary" href={continueHref}>{continueLabel} <ArrowRight size={15} /></Link>
+      </div>
+      <details className="access-details">
+        <summary>Your request <CaretDown size={14} /></summary>
+        <RequestDetails request={request} />
+        <div className="access-actions">
+          <button className="button" onClick={onEdit}><PencilSimple size={15} /> Edit request</button>
+          {confirmWithdraw ? (
+            <span className="access-confirm">
+              Withdraw this request?
+              <button className="button ghost-danger" onClick={onWithdraw}>Withdraw</button>
+              <button className="button" onClick={() => setConfirmWithdraw(false)}>Keep it</button>
+            </span>
+          ) : (
+            <button className="button ghost-danger" onClick={() => setConfirmWithdraw(true)}>Withdraw</button>
+          )}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function ApprovedState({ record, primary }: { record: AccessRecord; primary: ReactNode }) {
+  const via = record.grantedVia === "invitation" ? "with an invitation code" : "after review";
+  return (
+    <div className="access-review">
+      <div className="access-status-panel success">
+        <span className="access-status-icon"><SealCheck size={26} weight="fill" /></span>
+        <div>
+          <strong>You&apos;re approved to launch DTFs</strong>
+          <p>{record.decision ? `Approved ${formatDate(record.decision.at)} ${via}` : `Access granted ${via}`}</p>
+        </div>
+      </div>
+      <ul className="access-unlocks" aria-label="What's unlocked">
+        <li><CheckCircle size={18} weight="fill" /> Deploy Index, Spot and Perpetual DTFs</li>
+        <li><CheckCircle size={18} weight="fill" /> List DTFs publicly in Explore</li>
+        <li><CheckCircle size={18} weight="fill" /> Accept LP deposits</li>
+      </ul>
+      <div className="access-actions">
+        {primary}
+        <Link className="button" href="/app/farms">My DTFs</Link>
+      </div>
+    </div>
+  );
+}
+
+function RejectedState({ record, onResubmit }: { record: AccessRecord; onResubmit: () => void }) {
+  return (
+    <div className="access-review">
+      <div className="access-status-panel danger">
+        <span className="access-status-icon"><XCircle size={26} weight="fill" /></span>
+        <div>
+          <strong>Your request wasn&apos;t approved</strong>
+          <p>{record.decision ? `Reviewed ${formatDate(record.decision.at)}` : "Reviewed by Dexponent"}</p>
+        </div>
+      </div>
+      {record.decision?.reason && (
+        <div className="access-note">
+          <span>Reviewer note</span>
+          <p>{record.decision.reason}</p>
+        </div>
+      )}
+      <div className="access-next">
+        <strong>What you can do</strong>
+        <ul>
+          <li><PencilSimple size={16} /> Update your request with the missing details and resubmit. It goes back into review.</li>
+          <li><Ticket size={16} /> Have an invitation code from Dexponent or a partner? Redeem it instead.</li>
+          <li><EnvelopeSimple size={16} /> Questions about the decision? Reply to the email we sent you.</li>
+        </ul>
+      </div>
+      <div className="access-actions">
+        <button className="button primary" onClick={onResubmit}>Update and resubmit <ArrowRight size={15} /></button>
+      </div>
+      {record.request && (
+        <details className="access-details">
+          <summary>Your previous request <CaretDown size={14} /></summary>
+          <RequestDetails request={record.request} />
+        </details>
+      )}
+    </div>
+  );
+}
+
+function RequestDetails({ request }: { request: AccessRequest }) {
+  const background = tradingBackgrounds.find((b) => b.id === request.background)?.label;
+  return (
+    <dl className="access-summary">
+      <div><dt>Submitted</dt><dd>{formatDate(request.submittedAt)}</dd></div>
+      <div><dt>Background</dt><dd>{background}</dd></div>
+      <div><dt>Contact</dt><dd>{request.contact}</dd></div>
+      <div><dt>Plan</dt><dd>{request.plan}</dd></div>
+    </dl>
   );
 }
 
@@ -384,10 +639,12 @@ function AccessOptions({
   record,
   onGranted,
   onRequested,
+  resubmit = false,
 }: {
   record: AccessRecord;
   onGranted: () => void;
   onRequested: (request: AccessRequest) => void;
+  resubmit?: boolean;
 }) {
   const [mode, setMode] = useState<"request" | "invite">("request");
   return (
@@ -401,7 +658,7 @@ function AccessOptions({
         </button>
       </div>
       <div role="tabpanel">
-        {mode === "invite" ? <InviteForm onGranted={onGranted} /> : <RequestForm record={record} onSubmit={onRequested} />}
+        {mode === "invite" ? <InviteForm onGranted={onGranted} /> : <RequestForm record={record} onSubmit={onRequested} resubmit={resubmit} />}
       </div>
     </>
   );
@@ -460,19 +717,18 @@ function InviteForm({ onGranted }: { onGranted: () => void }) {
   );
 }
 
-function RequestForm({ record, onSubmit }: { record: AccessRecord; onSubmit: (request: AccessRequest) => void }) {
+function RequestForm({ record, onSubmit, resubmit }: { record: AccessRecord; onSubmit: (request: AccessRequest) => void; resubmit?: boolean }) {
   const id = useId();
   const previous = record.request;
   const [name, setName] = useState(previous?.name ?? [record.profile.firstName, record.profile.lastName].filter(Boolean).join(" "));
   const [country, setCountry] = useState(previous?.country ?? "");
   const [background, setBackground] = useState<TradingBackground>(previous?.background ?? "independent");
-  const [strategies, setStrategies] = useState<StrategyType[]>(previous?.strategies ?? []);
   const [contactMethod, setContactMethod] = useState<ContactMethod>(previous?.contactMethod ?? "email");
   const [contact, setContact] = useState(previous?.contact ?? record.profile.contactEmail);
   const [plan, setPlan] = useState(previous?.plan ?? "");
   const [submitted, setSubmitted] = useState(false);
 
-  const draft = { name, country, background, strategies, contactMethod, contact, plan };
+  const draft = { name, country, background, contactMethod, contact, plan };
   const errors = submitted ? requestErrors(draft) : {};
   const method = contactMethods.find((m) => m.id === contactMethod)!;
   const fieldId = (field: RequestField) => `${id}-${field}`;
@@ -526,28 +782,6 @@ function RequestForm({ record, onSubmit }: { record: AccessRecord; onSubmit: (re
         </div>
       </fieldset>
 
-      <fieldset className={`access-fieldset ${errors.strategies ? "invalid" : ""}`} aria-describedby={describedBy("strategies")}>
-        <legend>What do you want to launch?</legend>
-        <div className="access-chips">
-          {strategyOptions.map((option, index) => {
-            const on = strategies.includes(option.id);
-            return (
-              <label key={option.id} className={`access-chip ${on ? "selected" : ""}`}>
-                <input
-                  id={index === 0 ? fieldId("strategies") : undefined}
-                  type="checkbox"
-                  checked={on}
-                  onChange={() => setStrategies(on ? strategies.filter((s) => s !== option.id) : [...strategies, option.id])}
-                />
-                {on && <CheckCircle size={14} weight="fill" />}
-                {option.label}
-              </label>
-            );
-          })}
-        </div>
-        {errors.strategies && <p className="access-error" id={`${fieldId("strategies")}-error`}><WarningCircle size={13} /> {errors.strategies}</p>}
-      </fieldset>
-
       <Field
         label="Tell us about the strategy"
         htmlFor={fieldId("plan")}
@@ -591,35 +825,8 @@ function RequestForm({ record, onSubmit }: { record: AccessRecord; onSubmit: (re
 
       <div className="access-actions split">
         <p>We only use these details to review your request. Background is self-reported.</p>
-        <button className="button primary" type="submit">Submit request <ArrowRight size={15} /></button>
+        <button className="button primary" type="submit">{resubmit ? "Resubmit request" : "Submit request"} <ArrowRight size={15} /></button>
       </div>
     </form>
-  );
-}
-
-function RequestSummary({ request, onEdit, onWithdraw }: { request: AccessRequest; onEdit: () => void; onWithdraw: () => void }) {
-  const background = tradingBackgrounds.find((b) => b.id === request.background)?.label;
-  const method = contactMethods.find((m) => m.id === request.contactMethod)?.label;
-  return (
-    <div className="access-review">
-      <div className="access-result pending">
-        <Clock size={22} weight="fill" />
-        <div>
-          <strong>Request under review</strong>
-          <p>Submitted {formatDate(request.submittedAt)}</p>
-        </div>
-      </div>
-      <dl className="access-summary">
-        <div><dt>Background</dt><dd>{background}</dd></div>
-        <div><dt>Strategy types</dt><dd>{request.strategies.map((s) => s.charAt(0) + s.slice(1).toLowerCase()).join(", ")}</dd></div>
-        <div><dt>Contact</dt><dd>{request.contact}</dd></div>
-        <div><dt>Plan</dt><dd>{request.plan}</dd></div>
-      </dl>
-      <p className="access-demo-note">We&apos;ll review your request and reply {request.contactMethod === "email" ? "by email" : `on ${method}`}.</p>
-      <div className="access-actions">
-        <button className="button" onClick={onEdit}><PencilSimple size={15} /> Edit request</button>
-        <button className="button ghost-danger" onClick={onWithdraw}>Withdraw</button>
-      </div>
-    </div>
   );
 }

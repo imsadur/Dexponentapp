@@ -675,9 +675,9 @@ export function Wizard({ farmId }: { farmId?: string }) {
                 <ReadyItem
                   done={readiness.signedIn && access === "granted"}
                   action={
-                    access === "granted" && readiness.signedIn ? undefined : access === "requested" ? (
+                    access === "granted" && readiness.signedIn ? undefined : access === "requested" || access === "rejected" ? (
                       <Link className="text-link ready-action" href={accessRequestHref(draftHref, readiness.signedIn)}>
-                        View request
+                        {access === "rejected" ? "View details" : "View request"}
                       </Link>
                     ) : (
                       <Link className="text-link ready-action" href={accessRequestHref(draftHref, readiness.signedIn)}>
@@ -686,7 +686,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
                     )
                   }
                 >
-                  {access === "granted" && readiness.signedIn ? "DTF access approved" : underReview ? `DTF access under review${requestedOn ? ` · submitted ${requestedOn}` : ""}` : "DTF access needed"}
+                  {access === "granted" && readiness.signedIn ? "DTF access approved" : underReview ? `DTF access under review${requestedOn ? ` · submitted ${requestedOn}` : ""}` : readiness.signedIn && access === "rejected" ? "DTF access not approved" : "DTF access needed"}
                 </ReadyItem>
               </ul>
             )}

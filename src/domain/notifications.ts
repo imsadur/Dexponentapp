@@ -3,7 +3,8 @@
  * user's own LP transactions and LP flows into DTFs they manage. Pure functions only.
  */
 
-export type AccessStatus = "none" | "requested" | "granted";
+export type { AccessStatus } from "./access";
+import type { AccessStatus } from "./access";
 
 export type Nudge = {
   id: string;
@@ -41,6 +42,15 @@ export function nudgesFor(input: NudgeInput): Nudge[] {
   if (!input.signedIn) return [];
   if (input.access === "requested")
     return [{ id: "access-review", title: "Access request in review", body: "We'll email you once it's approved." }];
+  if (input.access === "rejected")
+    return [
+      {
+        id: "access-rejected",
+        title: "Access request not approved",
+        body: "See the reviewer's note and resubmit when you're ready.",
+        cta: { label: "View", href: "/app/access/" },
+      },
+    ];
   if (input.access !== "granted" || input.managedLive > 0) return [];
   return [
     input.drafts > 0

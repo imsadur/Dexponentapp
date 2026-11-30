@@ -57,6 +57,8 @@ export type Farm = {
   updatedAt: string;
   source: "demo" | "local";
   events: string[];
+  /** Manager actions with timestamps (see manager-activity.ts). */
+  activity?: import("./manager-activity").ManagerActivity[];
   icon?: string;
   /** `id` keys the file in browser storage; older drafts have metadata only. */
   documents?: { id?: string; name: string; size: number; type: string; category?: string }[];
@@ -729,6 +731,17 @@ export const farmSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   events: z.array(z.string()),
+  activity: z
+    .array(
+      z.object({
+        id: z.string(),
+        at: z.string(),
+        kind: z.enum(["deploy", "rebalance", "liquidate", "trade", "bridge", "order", "limit"]),
+        title: z.string(),
+        detail: z.string().optional(),
+      }),
+    )
+    .optional(),
   icon: z.string().optional(),
   owner: z.string().optional(),
   documents: z

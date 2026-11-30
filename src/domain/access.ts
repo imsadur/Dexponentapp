@@ -33,18 +33,25 @@ export type AccessRequest = {
   name: string;
   country: string;
   background: TradingBackground;
-  strategies: StrategyType[];
+  /** Older requests only; the form no longer asks. Approved managers can launch any type. */
+  strategies?: StrategyType[];
   contactMethod: ContactMethod;
   contact: string;
   plan: string;
   submittedAt: string;
 };
 
+export type AccessStatus = "none" | "requested" | "granted" | "rejected";
+
+/** Dexponent's decision on a request. `reason` is written by the reviewer and shown to the manager. */
+export type AccessDecision = { at: string; reason?: string };
+
 export type AccessRecord = {
   profile: ManagerProfile;
-  status: "none" | "requested" | "granted";
-  grantedVia?: "invitation";
+  status: AccessStatus;
+  grantedVia?: "invitation" | "review";
   request?: AccessRequest;
+  decision?: AccessDecision;
 };
 
 export const PLAN_MIN = 20;
@@ -61,11 +68,11 @@ export const accessKey = (identifier: string) => `fm:dtf-access:${identifier.toL
 export const ACCESS_CHANGE_EVENT = "fm:access-change";
 
 /** Deployment access status from a stored record. Anything unreadable counts as "none". */
-export function parseAccessStatus(raw: string | null): AccessRecord["status"] {
+export function parseAccessStatus(raw: string | null): AccessStatus {
   if (!raw) return "none";
   try {
     const status = (JSON.parse(raw) as Partial<AccessRecord>).status;
-    return status === "granted" || status === "requested" ? status : "none";
+    return status === "granted" || status === "requested" || status === "rejected" ? status : "none";
   } catch {
     return "none";
   }
@@ -114,13 +121,12 @@ export function redeemInvite(code: string): { ok: true } | { ok: false; error: s
   return { ok: true };
 }
 
-export type RequestField = "name" | "country" | "strategies" | "contact" | "plan";
+export type RequestField = "name" | "country" | "contact" | "plan";
 
 export function requestErrors(request: Omit<AccessRequest, "submittedAt">) {
   const errors: Partial<Record<RequestField, string>> = {};
   if (request.name.trim().length < 2) errors.name = "Enter your name.";
   if (request.country.trim().length < 2) errors.country = "Enter your country or region.";
-  if (!request.strategies.length) errors.strategies = "Choose at least one strategy type.";
   const contact = request.contact.trim();
   if (request.contactMethod === "email" && !isValidEmail(contact)) errors.contact = "Enter a valid email address.";
   if (request.contactMethod === "telegram" && !TELEGRAM.test(contact)) errors.contact = "Telegram handles are 5–32 letters, numbers, or underscores.";
@@ -136,4 +142,56 @@ export function safeReturnPath(raw: string | null | undefined) {
   if (!raw) return null;
   if (!raw.startsWith("/app/") || raw.includes("//") || raw.includes("\\") || raw.includes(":")) return null;
   return raw;
+}
+
+/** Reviews take up to this many business days. */
+export const REVIEW_BUSINESS_DAYS = 3;
+
+/** Adds business days (Mon–Fri) to a date, in UTC. */
+export function addBusinessDays(from: string | number, days: number): Date {
+  const d = new Date(from);
+  let left = days;
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.getUTCDay();
+    if (day !== 0 && day !== 6) left -= 1;
+  }
+  return d;
+}
+
+/** States the preview environment can switch to from /app/access/?state=… */
+export type PreviewAccessState = "new" | "review" | "approved" | "rejected";
+export const PREVIEW_ACCESS_STATES: { id: PreviewAccessState; label: string }[] = [
+  { id: "new", label: "First time" },
+  { id: "review", label: "Under review" },
+  { id: "approved", label: "Approved" },
+  { id: "rejected", label: "Rejected" },
+];
+export const isPreviewAccessState = (v: unknown): v is PreviewAccessState =>
+  PREVIEW_ACCESS_STATES.some((s) => s.id === v);
+
+export const PREVIEW_REJECTION_REASON =
+  "We couldn't verify your trading track record from the details provided. Add a link to past performance (a public wallet, fund factsheet or exchange statement) and resubmit.";
+
+/**
+ * Preview only: builds the record for a given state so every screen can be checked without a
+ * review service. Keeps the manager's profile and any request they already wrote.
+ */
+export function previewRecord(record: AccessRecord, state: PreviewAccessState, now = Date.now()): AccessRecord {
+  const day = 86_400_000;
+  const request: AccessRequest = record.request ?? {
+    name: [record.profile.firstName, record.profile.lastName].filter(Boolean).join(" ") || "Preview Manager",
+    country: "United Kingdom",
+    background: "independent",
+    contactMethod: "email",
+    contact: record.profile.contactEmail || "preview@dexponent.app",
+    plan: "A delta-neutral ETH and BTC strategy capturing perp funding, max 3x leverage.",
+    submittedAt: new Date(now - 2 * day).toISOString(),
+  };
+  const base = { profile: record.profile };
+  if (state === "new") return { ...base, status: "none" };
+  if (state === "review") return { ...base, status: "requested", request };
+  if (state === "approved")
+    return { ...base, status: "granted", grantedVia: "review", request, decision: { at: new Date(now).toISOString() } };
+  return { ...base, status: "rejected", request, decision: { at: new Date(now).toISOString(), reason: PREVIEW_REJECTION_REASON } };
 }

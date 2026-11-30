@@ -14,6 +14,8 @@ const staticRoutes = [
   ["farms", "demo-1"],
   ["farms", "demo-2"],
   ["trade"],
+  ["swap"],
+  ["bridge"],
   ["positions"],
   ["strategies"],
   ["strategies", "view"],

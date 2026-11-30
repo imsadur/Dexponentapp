@@ -21,6 +21,16 @@ export function farmTradeHref(id: string, market?: string) {
   return `/app/trade/?farm=${encodeURIComponent(id)}${pair}`;
 }
 
+/** Spot DTF swap page. */
+export function farmSwapHref(id: string) {
+  return `/app/swap/?farm=${encodeURIComponent(id)}`;
+}
+
+/** Perpetual DTF collateral bridge page. */
+export function farmBridgeHref(id: string) {
+  return `/app/bridge/?farm=${encodeURIComponent(id)}`;
+}
+
 export function strategyHref(id: string) {
   return `/app/strategies/view/?dtf=${encodeURIComponent(id)}`;
 }

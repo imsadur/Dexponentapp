@@ -7,6 +7,17 @@ const numberValue = (farm: Farm, key: string, fallback = 0) => {
   return Number.isFinite(value) ? value : fallback;
 };
 
+/**
+ * Where a Perpetual DTF's collateral sits. Margin on the venue trades; a buffer stays on the DTF's
+ * network for pending withdrawals; the rest is available to bridge to the venue.
+ */
+export function perpBalances(farm: Farm) {
+  const total = Math.max(0, farm.tvl);
+  const onVenue = Math.min(total, Math.max(0, numberValue(farm, "venueBalance", numberValue(farm, "margin"))));
+  const buffer = Math.min(total - onVenue, Math.max(0, numberValue(farm, "lockedUsd")));
+  return { total, onVenue, buffer, available: Math.max(0, total - onVenue - buffer) };
+}
+
 export function farmLpPositions(farm: Farm): LpPosition[] {
   if (farm.lpPositions?.length) return farm.lpPositions;
   const count = Math.max(0, Math.round(numberValue(farm, "activeLps")));
@@ -112,9 +123,31 @@ export function indexWeights(farm: Farm) {
   });
 }
 
+/** Spot balances in USD by asset, once the manager has swapped (stored as JSON on the DTF). */
+export function storedSpotBalances(farm: Farm): Record<string, number> | null {
+  const raw = farm.values.spotBalances;
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function spotComposition(farm: Farm) {
   const primary = String(farm.values.asset || "USDC");
   const paired = primary === "USDC" ? "USDT" : "USDC";
+  const stored = storedSpotBalances(farm);
+  const storedTotal = stored ? Object.values(stored).reduce((sum, v) => sum + Math.max(0, v), 0) : 0;
+  if (stored && storedTotal > 0)
+    return {
+      impermanentLoss: numberValue(farm, "impermanentLossPct", -0.34),
+      assets: Object.entries(stored)
+        .filter(([, v]) => v > 0.005)
+        .sort((a, b) => b[1] - a[1])
+        .map(([asset, v]) => ({ asset, weight: (v / storedTotal) * 100 })),
+    };
   return {
     impermanentLoss: numberValue(farm, "impermanentLossPct", -0.34),
     assets: [
