@@ -1,9 +1,9 @@
 "use client";
-import { ArrowClockwise, ArrowRight, CaretRight, Compass, MagnifyingGlass, Plus, Stack, Wallet, WarningCircle } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowRight, CaretRight, MagnifyingGlass, Plus, Stack, Wallet, WarningCircle } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { dtfDirectory, filterDtfs, sortDtfs, type PublicDtf } from "@/domain/dtf";
+import { dtfDirectory, filterDtfs, type PublicDtf } from "@/domain/dtf";
 import {
   formatCount,
   formatDate,
@@ -143,7 +143,7 @@ export function Positions({ network }: { network: string }) {
         action={
           role === "lp" ? (
             <Link className="button primary" href="/app/strategies/">
-              <Compass size={16} /> Explore DTFs
+              Explore DTFs
             </Link>
           ) : (
             <Link className="button primary" href="/app/farms/new/">
@@ -392,7 +392,7 @@ function LpView({
         </EmptyTable>
       ) : empty ? (
         <EmptyTable columns={LP_COLUMNS}>
-          <DepositNudge directory={directory} now={now} connected={connected} />
+          <DepositNudge connected={connected} />
         </EmptyTable>
       ) : !shown.length ? (
         <div className="empty-state positions-nomatch">
@@ -567,56 +567,24 @@ function EmptyTable({ columns, children }: { columns: string[]; children: ReactN
 }
 
 /** Empty LP state: same page structure, with a nudge toward any DTF (not only ones you manage). */
-function DepositNudge({ directory, now, connected }: { directory: PublicDtf[]; now: number; connected: boolean }) {
-  // Suggest DTFs from other managers.
-  const picks = useMemo(() => sortDtfs(directory.filter((d) => !d.farmId), "trending", now).slice(0, 3), [directory, now]);
-  // Depositing needs only a wallet, which the DTF page can connect.
-  const href = (id: string) => positionsDetailHref(id, "position", "&action=deposit");
-  if (!connected)
-    return (
-      <ConnectEmpty
-        icon={<Wallet size={20} />}
-        title="Your positions will show up here"
-        body="Connect the wallet you invest with to see live value, P&L and what you can withdraw. No sign-in needed."
-      >
-        <Link className="button" href="/app/strategies/">
+function DepositNudge({ connected }: { connected: boolean }) {
+  return (
+    <div className="connect-empty">
+      <span className="connect-empty-icon" aria-hidden="true">
+        <Wallet size={20} />
+      </span>
+      <h3>{connected ? "Make your first deposit" : "Your positions will show up here"}</h3>
+      <p>
+        {connected
+          ? "Explore DTFs and deposit USDC to start earning. Your value, P&L and return show up here."
+          : "Connect the wallet you invest with to see live value, P&L and what you can withdraw. No sign-in needed."}
+      </p>
+      <div className="connect-empty-actions">
+        {!connected && <ConnectWalletButton />}
+        <Link className={`button ${connected ? "primary" : ""}`} href="/app/strategies/">
           Explore DTFs
         </Link>
-      </ConnectEmpty>
-    );
-  return (
-    <div className="positions-nudge">
-      <div className="positions-nudge-copy">
-        <h3>Make your first deposit</h3>
-        <p>Explore DTFs and deposit USDC to start earning. Your value, P&amp;L and return show up here.</p>
-        <div className="positions-nudge-actions">
-          <Link className="button primary" href="/app/strategies/">
-            Explore DTFs <ArrowRight size={15} />
-          </Link>
-        </div>
       </div>
-      {picks.length > 0 && (
-        <ul className="positions-nudge-picks" aria-label="Popular DTFs">
-          {picks.map((dtf) => (
-            <li key={dtf.id}>
-              <Link href={href(dtf.id)}>
-                <DtfLogo dtf={dtf} size="sm" />
-                <span>
-                  <strong>{dtf.name}</strong>
-                  <small>
-                    ${dtf.symbol} · {typeLabel[dtf.type]}
-                  </small>
-                </span>
-                <span className="positions-preview-stat">
-                  <small>Target APR</small>
-                  <strong>{formatPct(dtf.targetApr)}</strong>
-                </span>
-                <span className="button small">Deposit</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

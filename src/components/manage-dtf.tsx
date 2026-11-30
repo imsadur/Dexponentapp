@@ -9,14 +9,11 @@ import {
   ArrowsLeftRight,
   Bell,
   Bridge,
-  Check,
   Copy,
   CurrencyCircleDollar,
   DownloadSimple,
-  Info,
   MagnifyingGlass,
   RocketLaunch,
-  ShareNetwork,
   Shield,
   SlidersHorizontal,
   Warning,
@@ -25,16 +22,14 @@ import {
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Farm } from "@/domain/strategy";
-import { cleanTicker, demoAddress, dtfFromFarm, dtfHistory, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
+import { cleanTicker, demoAddress, dtfFromFarm, dtfHistory, dtfStats, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
 import { formatCount, formatSignedPct, formatSignedUsd, formatUsdCompact, MISSING, toneOf } from "@/domain/format";
 import { indexWeights, spotComposition } from "@/domain/metrics";
-import { farmBridgeHref, farmSwapHref, farmTradeHref, strategyHref } from "@/domain/routes";
-import { findPerpetualMarket, marketPair, perpetualPair, placeDemoOrder, searchPerpetualMarkets } from "@/domain/trading";
-import { linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
+import { farmSwapHref, farmTradeHref, strategyHref } from "@/domain/routes";
+import { findPerpetualMarket, marketPair, placeDemoOrder } from "@/domain/trading";
+import { linkLabel, parseLinks, parseMarkets, parseNetworks, venueByName } from "@/domain/venues";
 import {
   activityFeed,
-  attentionItems,
-  capitalSplit,
   dayLabel,
   dtfHeadline,
   dtfLedger,
@@ -47,9 +42,11 @@ import {
   type PerpPosition,
 } from "@/domain/dtf-workspace";
 import { DocIcon, docExt } from "./doc-icons";
+import { ContractLink, ShareMenu } from "./dtf-detail";
+import { AssetStack, DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
 import { TradingViewPerformanceChart } from "./tradingview-performance-chart";
-import { AssetIcon, Badge, EmptyState, Modal, money, NetworkIcon, StrategyIcon } from "./ui";
+import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon } from "./ui";
 
 /**
  * The manager's workspace for one DTF: header, headline stats and the Overview, Details, Assets,
@@ -78,56 +75,63 @@ function useCopy() {
 /* ------------------------------- Header ------------------------------- */
 
 export function DtfHeader({ farm, status, actions }: { farm: Farm; status: ReactNode; actions: ReactNode }) {
-  const copy = useCopy();
+  const app = useApp();
+  const [now] = useState(() => Date.now());
+  const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
+  const nav = useMemo(() => (farm.source === "local" ? null : dtfStats(dtf, now).nav), [farm.source, dtf, now]);
   const networks = parseNetworks(farm.values.launchNetworks, farm.network);
   const local = farm.source === "local";
-  const contract = demoAddress(farm.network, `${farm.id}:contract`);
-  const explorer = explorerUrl(farm.network, contract);
+  const base = String(farm.values.asset || "USDC");
   return (
-    <header className="dtfw-head">
-      <nav className="dtfw-crumbs" aria-label="Breadcrumb">
-        <Link href="/app/farms/">My DTFs</Link>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page">{farm.name || "Untitled DTF"}</span>
-      </nav>
-      <div className="dtfw-identity">
-        <span className={`dtfw-logo ${farm.type.toLowerCase()}`}>{farm.icon ? <img src={farm.icon} alt="" /> : <StrategyIcon type={farm.type} size={26} />}</span>
-        <div className="dtfw-title">
-          <h1>
-            {farm.name || "Untitled DTF"} <small>${ticker(farm)}</small>
-          </h1>
-          <div className="dtfw-chips">
-            {status}
-            <span className={`dtfw-chip type ${farm.type.toLowerCase()}`}>{typeName[farm.type]}</span>
+    <header className="dtfd-head dtfw-head">
+      <div className="dtfd-title">
+        <DtfLogo dtf={dtf} size="lg" />
+        <div>
+          <h1>{farm.name || "Untitled DTF"}</h1>
+          <div className="dtfd-tags">
+            <span className="dtf-ticker">${ticker(farm)}</span>
+            <span className={`dtf-type ${farm.type.toLowerCase()}`}>{typeName[farm.type]}</span>
             {networks.map((n) => (
-              <span className="dtfw-chip" key={n}>
-                <NetworkIcon network={n} size={14} /> {n}
+              <span key={n} className="dtfd-network" title={n} role="img" aria-label={`Network: ${n}`}>
+                <NetworkIcon network={n} size={18} />
               </span>
             ))}
-            {!local && (
-              <span className="dtfw-chip mono">
-                CA {short(contract)}
-                <button type="button" aria-label="Copy contract address" onClick={() => copy(contract, "Contract address")}>
-                  <Copy size={13} />
-                </button>
-                {explorer && (
-                  <a href={explorer} target="_blank" rel="noreferrer" aria-label="Open contract in explorer">
-                    <ArrowSquareOut size={13} />
-                  </a>
-                )}
-              </span>
-            )}
+            {status}
           </div>
         </div>
         <div className="dtfw-actions">
-          {!local && (
-            <button type="button" className="button" onClick={() => copy(`${window.location.origin}${strategyHref(farm.id)}`, "Share link")}>
-              <ShareNetwork size={16} /> Share
-            </button>
-          )}
           {actions}
+          {!local && <ShareMenu title={farm.name || "DTF"} href={strategyHref(farm.id)} />}
         </div>
       </div>
+      {!local && (
+        <dl className="dtfd-meta">
+          <div>
+            <dt>CA:</dt>
+            <dd>
+              <ContractLink network={farm.network} address={demoAddress(farm.network, `${farm.id}:contract`)} />
+            </dd>
+          </div>
+          <div>
+            <dt>Deposit</dt>
+            <dd>
+              <AssetIcon symbol={base} size={16} /> {base}
+            </dd>
+          </div>
+          <div>
+            <dt>Holds</dt>
+            <dd>
+              <AssetStack assets={dtf.assets} max={4} size={16} /> {formatCount(dtf.assets.length)} token{dtf.assets.length === 1 ? "" : "s"}
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <LabelTip label="NAV">Value of one ${ticker(farm)} share in USD. Started at $1.00 at launch.</LabelTip>
+            </dt>
+            <dd className="dtfd-nav">{nav === null ? MISSING : `$${nav.toFixed(4)}`}</dd>
+          </div>
+        </dl>
+      )}
     </header>
   );
 }
@@ -142,16 +146,15 @@ export function DtfStats({ farm }: { farm: Farm }) {
       <div>
         <span className="dtfw-stat-label">TVL</span>
         <strong>{local ? MISSING : formatUsdCompact(h.tvl)}</strong>
-        {h.capacityPct !== null && !local && (
-          <>
-            <span className={`dtfw-cap ${h.capacityPct >= 85 ? "near" : ""}`} aria-hidden="true">
-              <i style={{ width: `${h.capacityPct}%` }} />
-            </span>
-            <small>
-              {Math.round(h.capacityPct)}% of {formatUsdCompact(h.capacity)} capacity
-            </small>
-          </>
-        )}
+        <small>
+          {h.tvlChange24h === null ? (
+            "24h change unavailable"
+          ) : (
+            <>
+              <span className={toneOf(h.tvlChange24h) ?? ""}>{formatSignedPct(h.tvlChange24h)}</span> 24h
+            </>
+          )}
+        </small>
       </div>
       <div>
         <span className="dtfw-stat-label">30D return</span>
@@ -159,11 +162,9 @@ export function DtfStats({ farm }: { farm: Farm }) {
         <small>After fees · simulated</small>
       </div>
       <div>
-        <span className="dtfw-stat-label">Net flows · 7D</span>
-        <strong className={local ? "" : toneOf(h.netFlows7d) ?? ""}>{local ? MISSING : formatSignedUsd(h.netFlows7d, true)}</strong>
-        <small>
-          {h.deposits7d} deposits · {h.withdrawals7d} withdrawals
-        </small>
+        <span className="dtfw-stat-label">Yield</span>
+        <strong className={h.yieldGenerated === null ? "" : toneOf(h.yieldGenerated) ?? ""}>{h.yieldGenerated === null ? MISSING : formatSignedUsd(h.yieldGenerated, true)}</strong>
+        <small>Generated for LPs since launch · simulated</small>
       </div>
       <div>
         <span className="dtfw-stat-label">LPs</span>
@@ -181,74 +182,43 @@ export function DtfStats({ farm }: { farm: Farm }) {
 
 /* ------------------------------ Overview ------------------------------ */
 
-const attentionIcon = { danger: <Warning size={17} />, warning: <Warning size={17} />, info: <Info size={17} /> };
-
 export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (kind: AttentionAction, market?: string) => void; onTab: (tab: DtfTab, filter?: LedgerKind) => void }) {
   const [now] = useState(() => Date.now());
-  const items = useMemo(() => attentionItems(farm, now), [farm, now]);
   const feed = useMemo(() => activityFeed(farm, now).slice(0, 5), [farm, now]);
   if (farm.source === "local")
     return <EmptyState title="Performance begins after deployment" description="This DTF isn't deployed yet, so it holds no assets and has no activity." />;
   return (
     <div className="dtfw-overview">
-      <section className="dtfw-section">
-        <div className="dtfw-section-head">
-          <h2>Needs attention</h2>
-          <span className="dtfw-count">{items.length ? `${items.length} item${items.length === 1 ? "" : "s"}` : "All clear"}</span>
-        </div>
-        {items.length ? (
-          <div className="panel dtfw-list">
-            {items.map((item) => (
-              <div className={`dtfw-attention ${item.tone}`} key={item.id}>
-                <span className="dtfw-attention-icon" aria-hidden="true">
-                  {attentionIcon[item.tone]}
-                </span>
-                <div>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                </div>
-                {item.action && (
-                  <button type="button" className={`button small ${item.tone === "danger" ? "primary" : ""}`} onClick={() => onAction(item.action!.kind, item.action!.market)}>
-                    {item.action.label}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="panel dtfw-clear">
-            <Check size={16} /> Nothing needs your attention. Positions, flows and limits are within range.
-          </div>
-        )}
-      </section>
-
       {farm.type === "PERPETUAL" ? <PerpPositions farm={farm} /> : farm.type === "INDEX" ? <IndexAllocationSummary farm={farm} onRebalance={() => onAction("rebalance")} /> : <SpotHoldingsSummary farm={farm} />}
+
+      {farm.type === "PERPETUAL" && <DtfPairs farm={farm} />}
 
       <div className="dtfw-split">
         <NavPanel farm={farm} />
-        <CapitalPanel farm={farm} onAction={onAction} />
-      </div>
-
-      <section className="dtfw-section">
-        <div className="dtfw-section-head">
-          <h2>Recent activity</h2>
-          <button type="button" className="text-link" onClick={() => onTab("Activity")}>
-            View all <ArrowRight size={13} />
-          </button>
-        </div>
-        <div className="panel dtfw-list">
-          {feed.map((item) => (
-            <div className="dtfw-recent" key={item.id}>
-              <FeedIcon item={item} />
-              <span>
-                <strong>{item.title}</strong>
-                {item.detail && <small>{item.detail}</small>}
-              </span>
-              <time dateTime={item.at}>{timeAgo(item.at, now)}</time>
+        <section className="panel dtfw-activity-panel">
+          <div className="dtfw-panel-head">
+            <div>
+              <h3>Activity</h3>
+              <p>Your actions, alerts and LP flows</p>
             </div>
-          ))}
-        </div>
-      </section>
+            <button type="button" className="text-link" onClick={() => onTab("Activity")}>
+              View all <ArrowRight size={13} />
+            </button>
+          </div>
+          <div className="dtfw-list">
+            {feed.map((item) => (
+              <div className="dtfw-recent" key={item.id}>
+                <FeedIcon item={item} />
+                <span>
+                  <strong>{item.title}</strong>
+                  {item.detail && <small>{item.detail}</small>}
+                </span>
+                <time dateTime={item.at}>{timeAgo(item.at, now)}</time>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
@@ -554,54 +524,6 @@ function NavPanel({ farm }: { farm: Farm }) {
   );
 }
 
-function CapitalPanel({ farm, onAction }: { farm: Farm; onAction: (kind: AttentionAction) => void }) {
-  const c = capitalSplit(farm);
-  const rows = c.rows;
-  return (
-    <section className="panel dtfw-capital">
-      <div className="dtfw-panel-head">
-        <div>
-          <h3>Capital</h3>
-          <p>Where LP funds sit now</p>
-        </div>
-      </div>
-      <div className="dtfw-capital-rows">
-        {rows.map((r) => (
-          <div key={r.label}>
-            <span>
-              {r.label}
-              <strong className="mono">{formatUsdCompact(r.value)}</strong>
-            </span>
-            <span className={`dtfw-bar ${r.tone}`}>
-              <i style={{ width: `${c.total ? Math.min(100, (r.value / c.total) * 100) : 0}%` }} />
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="dtfw-capital-actions">
-        {farm.type === "INDEX" && (
-          <button type="button" className="button small" onClick={() => onAction("rebalance")}>
-            <ArrowsClockwise size={14} /> Rebalance
-          </button>
-        )}
-        {farm.type === "PERPETUAL" && (
-          <button type="button" className="button small" onClick={() => onAction("bridge")}>
-            <Bridge size={14} /> Bridge assets
-          </button>
-        )}
-        {farm.type === "SPOT" && (
-          <button type="button" className="button small" onClick={() => onAction("trade")}>
-            <ArrowsLeftRight size={14} /> Trade
-          </button>
-        )}
-        <button type="button" className="button small" onClick={() => onAction("view-withdrawals")}>
-          Withdrawals
-        </button>
-      </div>
-    </section>
-  );
-}
-
 /* ------------------------------- Details ------------------------------ */
 
 export function DetailsTab({ farm }: { farm: Farm }) {
@@ -784,9 +706,6 @@ const LEDGER_FILTERS: { id: "all" | LedgerKind; label: string }[] = [
   { id: "all", label: "All" },
   { id: "deposit", label: "Deposits" },
   { id: "withdrawal", label: "Withdrawals" },
-  { id: "trade", label: "Trades" },
-  { id: "funding", label: "Funding" },
-  { id: "fee", label: "Fees" },
 ];
 const kindLabel: Record<LedgerKind, string> = { deposit: "Deposit", withdrawal: "Withdrawal", trade: "Trade", funding: "Funding", fee: "Fee" };
 
@@ -794,14 +713,14 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
   const app = useApp();
   const copy = useCopy();
   const [now] = useState(() => Date.now());
-  const ledger = useMemo(() => dtfLedger(farm, now), [farm, now]);
+  // LP capital only: deposits and withdrawals.
+  const ledger = useMemo(() => dtfLedger(farm, now).filter((r) => r.kind === "deposit" || r.kind === "withdrawal"), [farm, now]);
   const [filter, setFilter] = useState<"all" | LedgerKind>(initialFilter);
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(10);
   const q = query.trim().toLowerCase();
   const rows = ledger.filter((r) => (filter === "all" || r.kind === filter) && (!q || r.hash.toLowerCase().includes(q) || (r.address ?? "").toLowerCase().includes(q) || r.detail.toLowerCase().includes(q)));
   const visible = rows.slice(0, shown);
-  const filters = LEDGER_FILTERS.filter((f) => f.id !== "funding" || farm.type === "PERPETUAL");
 
   function exportCsv() {
     const csv = [
@@ -819,12 +738,12 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
     app.toast(`${rows.length} transactions exported.`);
   }
 
-  if (!ledger.length) return <EmptyState title="No transactions yet" description="Deposits, withdrawals, trades and fees appear here once the DTF is live." />;
+  if (!ledger.length) return <EmptyState title="No LP transactions yet" description="LP deposits and withdrawals appear here once the DTF is live." />;
   return (
     <div className="dtfw-tx">
       <div className="dtfw-toolbar">
         <div className="dtfw-filter" role="group" aria-label="Transaction type">
-          {filters.map((f) => (
+          {LEDGER_FILTERS.map((f) => (
             <button
               key={f.id}
               type="button"
@@ -856,7 +775,7 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
           <thead>
             <tr>
               <th>Type</th>
-              <th>Details</th>
+              <th>LP wallet</th>
               <th>Amount</th>
               <th>Network</th>
               <th>Tx hash</th>
@@ -1026,9 +945,100 @@ export function ActivityTab({ farm }: { farm: Farm }) {
 
 /* -------------------------------- Assets ------------------------------- */
 
+/**
+ * The pairs this Perpetual DTF trades, as set at creation (market and leverage cap), with live
+ * market figures, the DTF's open position in each, and a Trade action per pair.
+ */
+function DtfPairs({ farm }: { farm: Farm }) {
+  const picks = parseMarkets(farm.values.markets, farm.values);
+  const position = perpPosition(farm);
+  const venue = String(farm.values.venue || "Hyperliquid");
+  const quote = String(farm.values.quoteAsset || "USDC");
+  const venueMax = (symbol: string) => venueByName(venue)?.markets.find((m) => m.symbol === symbol)?.venueMax;
+  return (
+    <section className="dtfw-section">
+      <div className="dtfw-section-head">
+        <div>
+          <h2>Pairs in this DTF</h2>
+          <p>
+            Set at launch on {venue}. The DTF trades only these pairs, up to each leverage cap.
+          </p>
+        </div>
+      </div>
+      <div className="panel dtfw-table-wrap">
+        <table className="dtfw-table">
+          <thead>
+            <tr>
+              <th>Pair</th>
+              <th>Mark price</th>
+              <th>24h change</th>
+              <th>Funding 8h</th>
+              <th>Leverage cap</th>
+              <th>Open position</th>
+              <th>
+                <span className="sr-only">Action</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {picks.map((m) => {
+              const pair = `${m.symbol}/${quote}`;
+              const market = findPerpetualMarket(pair) ?? findPerpetualMarket(`${m.symbol}/USDC`);
+              const open = position && position.pair.split("/")[0] === m.symbol ? position : null;
+              const max = venueMax(m.symbol);
+              return (
+                <tr key={m.symbol}>
+                  <td>
+                    <span className="dtfw-market">
+                      <span className="pair-icons">
+                        <AssetIcon symbol={m.symbol} size={24} />
+                        <AssetIcon symbol={quote} size={18} />
+                      </span>
+                      <span className="dtfw-pair">
+                        <strong>{pair}</strong>
+                        <small>Perpetual · {venue}</small>
+                      </span>
+                    </span>
+                  </td>
+                  <td className="mono">{market ? market.price.toLocaleString("en-US") : MISSING}</td>
+                  <td className={`mono ${market ? toneOf(market.change) ?? "" : ""}`}>{market ? formatSignedPct(market.change) : MISSING}</td>
+                  <td className={`mono ${market ? toneOf(market.funding) ?? "" : ""}`}>{market ? formatSignedPct(market.funding, 4) : MISSING}</td>
+                  <td>
+                    <span className="mono">{m.max}×</span>
+                    {max ? <small className="muted"> / venue {max}×</small> : null}
+                  </td>
+                  <td>
+                    {open ? (
+                      <span className="dtfw-pair">
+                        <strong className={open.side === "Long" ? "positive" : "negative"}>
+                          {open.side} {formatUsdCompact(open.size)}
+                        </strong>
+                        <small>
+                          {open.leverage}× · PnL <span className={toneOf(open.pnl) ?? ""}>{formatSignedUsd(open.pnl, true)}</span>
+                        </small>
+                      </span>
+                    ) : (
+                      <span className="muted">None</span>
+                    )}
+                  </td>
+                  <td>
+                    <Link className="button small" href={farmTradeHref(farm.id, market ? marketPair(market) : pair)}>
+                      Trade
+                    </Link>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function AssetsTab({ farm }: { farm: Farm }) {
   if (farm.type === "INDEX") return <IndexAllocationPanel weights={indexWeights(farm)} tvl={farm.tvl} />;
-  if (farm.type === "PERPETUAL") return <FarmPerpMarkets farm={farm} />;
+  if (farm.type === "PERPETUAL") return <DtfPairs farm={farm} />;
   return <SpotHoldingsSummary farm={farm} />;
 }
 
@@ -1057,67 +1067,6 @@ function IndexAllocationPanel({ weights, tvl }: { weights: ReturnType<typeof ind
           </div>
         ))}
       </div>
-    </section>
-  );
-}
-
-function FarmPerpMarkets({ farm }: { farm: Farm }) {
-  const [search, setSearch] = useState("");
-  const markets = searchPerpetualMarkets(search);
-  const configuredPair = perpetualPair(farm);
-  const local = farm.source === "local";
-  return (
-    <section className="panel farm-perp-markets">
-      <div className="farm-perp-markets-head">
-        <div>
-          <h2>Perp markets</h2>
-          <p>Perpetual markets on {String(farm.values.venue || "the configured venue")}.</p>
-        </div>
-        <div className="farm-perp-market-actions">
-          <div className="farm-margin-chip"><span>DTF margin</span><strong>{Number(farm.values.margin).toLocaleString()} {String(farm.values.asset)}</strong></div>
-          <label className="market-search farm-market-search">
-            <MagnifyingGlass size={16} />
-            <input aria-label="Search Perp markets" placeholder="Search market" value={search} onChange={(event) => setSearch(event.target.value)} />
-            {search && <button aria-label="Clear Perp market search" onClick={() => setSearch("")}><X size={13} /></button>}
-          </label>
-        </div>
-      </div>
-      {markets.length ? (
-        <div className="farm-perp-table-wrap">
-          <table className="farm-perp-table">
-            <thead><tr><th>Market</th><th>Mark price</th><th>24h change</th><th>24h volume</th><th>Funding / 8h</th><th>Max leverage</th><th><span className="sr-only">Action</span></th></tr></thead>
-            <tbody>
-              {markets.map((market) => {
-                const pair = marketPair(market);
-                const configured = pair === configuredPair;
-                const marketPrecision = market.price > 10_000 ? 0 : market.price < 1 ? 3 : 2;
-                return (
-                  <tr key={pair}>
-                    <td data-label="Market">
-                      <span className="farm-market-identity">
-                        <span className="pair-icons"><AssetIcon symbol={market.base} size={27} /><AssetIcon symbol={market.quote} size={21} /></span>
-                        <span><strong>{pair}</strong><small>{configured ? "Configured pair" : `${market.group} market`}</small></span>
-                      </span>
-                    </td>
-                    <td data-label="Mark price"><strong>{market.price.toLocaleString(undefined, { minimumFractionDigits: marketPrecision, maximumFractionDigits: marketPrecision })}</strong> <small>{market.quote}</small></td>
-                    <td data-label="24h change"><strong className={market.change >= 0 ? "positive" : "warning-text"}>{market.change >= 0 ? "+" : ""}{market.change}%</strong></td>
-                    <td data-label="24h volume">{market.volume}</td>
-                    <td data-label="Funding / 8h"><span className={market.funding >= 0 ? "positive" : "warning-text"}>{market.funding}%</span></td>
-                    <td data-label="Max leverage">{market.maxLeverage}×</td>
-                    <td>
-                      {!local ? (
-                        <Link className="button small farm-market-trade" href={farmTradeHref(farm.id, pair)}>Trade <ArrowUpRight size={14} /></Link>
-                      ) : <span className="muted">Deploy to trade</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="market-empty"><MagnifyingGlass size={20} /><strong>No matching market</strong><span>Try a token symbol such as BTC, ETH, or USDC.</span></div>
-      )}
     </section>
   );
 }

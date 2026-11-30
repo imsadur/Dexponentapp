@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Briefcase, Compass, Plus, Stack } from "@phosphor-icons/react";
+import { ArrowLeft, Briefcase, Plus, Stack } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
@@ -119,7 +119,7 @@ export function NotFoundView({ inApp = false, path: forcedPath }: { inApp?: bool
             <ArrowLeft size={15} /> Back to Overview
           </Link>
           <Link className="button" href="/app/strategies/">
-            <Compass size={15} /> Explore DTFs
+            Explore DTFs
           </Link>
         </div>
         <nav className="nf-links" aria-label="Popular pages">

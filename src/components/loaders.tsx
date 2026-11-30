@@ -84,7 +84,50 @@ function SkeletonChart() {
   );
 }
 
-export type SkeletonVariant = "dashboard" | "table" | "detail" | "form" | "trade" | "swap";
+/** Explore grid: cards shaped like DTF cards (logo, name, return, target, rows). */
+export function DtfGridSkeleton({ count = 6 }: { count?: number }) {
+  return (
+    <div className="dtf-grid sk-dtf-grid" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <div className="sk-card sk-dtf-card" key={i}>
+          <div className="sk-cell-main">
+            <Shimmer w={40} h={40} r={12} />
+            <span className="sk-stack sk-grow">
+              <Shimmer w="70%" h={14} />
+              <span className="sk-chips">
+                <Shimmer w={52} h={18} r={6} />
+                <Shimmer w={64} h={18} r={6} />
+              </span>
+            </span>
+          </div>
+          <div className="sk-row-between">
+            <span className="sk-stack">
+              <Shimmer w={50} h={10} />
+              <Shimmer w={96} h={26} r={7} />
+            </span>
+            <span className="sk-stack">
+              <Shimmer w={64} h={10} />
+              <Shimmer w={70} h={26} r={7} />
+            </span>
+          </div>
+          {[0, 1, 2].map((r) => (
+            <div className="sk-row-between" key={r}>
+              <Shimmer w={44} h={11} />
+              <Shimmer w={60} h={11} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Explore list: a table of DTF rows. */
+export function DtfListSkeleton({ rows = 6 }: { rows?: number }) {
+  return <SkeletonTable rows={rows} columns={7} />;
+}
+
+export type SkeletonVariant = "dashboard" | "table" | "cards" | "detail" | "form" | "trade" | "swap";
 
 /** A page-shaped loading state: blank cards with shimmer, laid out like the page that's coming. */
 export function PageSkeleton({ variant = "table", label = "Loading" }: { variant?: SkeletonVariant; label?: string }) {
@@ -122,6 +165,20 @@ export function PageSkeleton({ variant = "table", label = "Loading" }: { variant
             </span>
           </div>
           <SkeletonTable />
+        </>
+      )}
+      {variant === "cards" && (
+        <>
+          <SkeletonHeading action={false} />
+          <div className="sk-toolbar">
+            <span className="sk-chips">
+              {[48, 64, 56, 84].map((w, i) => (
+                <Shimmer key={i} w={w} h={32} r={999} />
+              ))}
+            </span>
+            <Shimmer w={300} h={40} r={10} />
+          </div>
+          <DtfGridSkeleton />
         </>
       )}
       {variant === "detail" && (

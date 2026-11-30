@@ -23,9 +23,11 @@ import { DtfLogo, DtfAge, ReturnFigure, typeLabel } from "./dtf-shared";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { EmptyState, LabelTip, Metric, NetworkIcon, PageHeading } from "./ui";
+import { DtfGridSkeleton, DtfListSkeleton } from "./loaders";
 
 const typeFilters: (StrategyType | "ALL")[] = ["ALL", "INDEX", "SPOT", "PERPETUAL"];
-const VIEW_KEY = "fm:strategies-view";
+/** Stored Explore layout ("grid" or "list"). Read by the page skeleton too. */
+export const VIEW_KEY = "fm:strategies-view";
 
 type Holding = { value: number; earned: number };
 type Perf = { ret: ReturnMetric; change24h: number };
@@ -61,8 +63,17 @@ export function DtfStrategies({ network }: { network: string }) {
       /* storage unavailable: keep grid */
     }
   }, []);
+  // Switching layout shows that layout's shimmer briefly, so the change reads as a reload of the list.
+  const [switching, setSwitching] = useState(false);
+  useEffect(() => {
+    if (!switching) return;
+    const t = setTimeout(() => setSwitching(false), 350);
+    return () => clearTimeout(t);
+  }, [switching]);
   function changeView(next: "grid" | "list") {
+    if (next === view) return;
     setView(next);
+    setSwitching(true);
     try {
       localStorage.setItem(VIEW_KEY, next);
     } catch {
@@ -174,7 +185,11 @@ export function DtfStrategies({ network }: { network: string }) {
           </label>
         </div>
       </div>
-      {shown.length ? (
+      {switching ? (
+        <div role="status" aria-busy="true" aria-label="Loading DTFs">
+          {view === "grid" ? <DtfGridSkeleton /> : <DtfListSkeleton />}
+        </div>
+      ) : shown.length ? (
         view === "grid" ? (
           <div className="dtf-grid">
             {shown.map((dtf) => <DtfCard key={dtf.id} dtf={dtf} perf={perf.get(dtf.id)!} now={now} holding={holdings.get(dtf.id)} />)}

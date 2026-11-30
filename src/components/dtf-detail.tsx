@@ -121,7 +121,8 @@ function useCopy() {
   };
 }
 
-function ShareMenu({ title }: { title: string }) {
+/** Share menu. `href` overrides the shared link (defaults to this page), e.g. the public profile. */
+export function ShareMenu({ title, href }: { title: string; href?: string }) {
   const copy = useCopy();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -139,7 +140,7 @@ function ShareMenu({ title }: { title: string }) {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const url = () => window.location.href;
+  const url = () => (href ? new URL(href, window.location.origin).toString() : window.location.href);
   const text = `${title} on Dexponent`;
   function openWindow(href: string) {
     window.open(href, "_blank", "noopener,noreferrer");
@@ -501,7 +502,7 @@ function UtilizationSummary({ dtf }: { dtf: PublicDtf }) {
 
 const docSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-function ContractLink({ network, address, start = 6, end = 4 }: { network: string; address: string; start?: number; end?: number }) {
+export function ContractLink({ network, address, start = 6, end = 4 }: { network: string; address: string; start?: number; end?: number }) {
   const href = explorerUrl(network, address);
   const text = shortHash(address, start, end);
   if (!href) return <code className="dtfd-ca">{text}</code>;

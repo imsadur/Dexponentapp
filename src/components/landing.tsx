@@ -64,7 +64,7 @@ export function Landing({ release = "v2" }: { release?: string }) {
               Create a DTF <ArrowRight size={17} />
             </Link>
             <a className="text-link" href="#strategies">
-              Explore DTFs <ArrowRight size={16} />
+              Explore DTFs
             </a>
           </div>
         </div>

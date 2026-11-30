@@ -103,7 +103,7 @@ function SignedOutAccess() {
         <li><span>3</span><div><strong>Deployment access</strong><small>Redeem an invitation or request access</small></div></li>
       </ol>
       <p className="access-lp-note">
-        LPs only need a connected wallet. <Link href="/app/strategies">Explore DTFs <ArrowRight size={13} /></Link>
+        LPs only need a connected wallet. <Link href="/app/strategies">Explore DTFs</Link>
       </p>
     </>
   );

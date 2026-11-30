@@ -105,7 +105,7 @@ import { SupportCenter, type SupportTarget } from "./support-center";
 import { NotificationsPanel, useNotifications } from "./notifications-panel";
 import { ConnectWalletButton, EmptyPanel, ManagerNudge, WalletGate, signInHref } from "./sign-in-gate";
 import { articleById, articlesIn, helpCategories, popularIssues, supportMailto } from "@/domain/help";
-import { DtfStrategies } from "./dtf-strategies";
+import { DtfStrategies, VIEW_KEY as EXPLORE_VIEW_KEY } from "./dtf-strategies";
 import { typeLabel } from "./dtf-shared";
 import { TemplateDetail } from "./template-detail";
 import { Positions } from "./positions";
@@ -171,6 +171,15 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const router = useRouter();
   const app = useApp();
   const [menu, setMenu] = useState(false);
+  // Explore's saved layout, so its loading shimmer matches (read after mount to keep hydration stable).
+  const [exploreLayout, setExploreLayout] = useState<"grid" | "list">("grid");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(EXPLORE_VIEW_KEY) === "list") setExploreLayout("list");
+    } catch {
+      /* storage blocked: grid */
+    }
+  }, []);
   const [modal, setModal] = useState("");
   const [supportOpen, setSupportOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -314,7 +323,9 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           ? "dashboard"
           : isFarmDetail || isStrategyView || section === "dtf"
             ? "detail"
-            : "table";
+            : section === "strategies" || section === "explore"
+              ? exploreLayout === "list" ? "table" : "cards"
+              : "table";
   // Preview: ?preview=loading|brand|not-found|load-failed|error|offline shows that state for this page.
   const pagePreview = searchParams.get("preview");
   if (isPagePreview(pagePreview))
@@ -943,12 +954,10 @@ function axisLabel(time: number, withYear: boolean) {
 /** Banner under the Overview heading when there's nothing to show yet: what's missing and the next step. */
 function OverviewBanner({ title, body, note, children }: { title: string; body: string; note?: string; children: ReactNode }) {
   return (
-    <section className="overview-banner" aria-label={title}>
-      <div>
-        <h2>{title}</h2>
-        <p>{body}</p>
-        {note && <small>{note}</small>}
-      </div>
+    <section className="overview-banner centered" aria-label={title}>
+      <h2>{title}</h2>
+      <p>{body}</p>
+      {note && <small>{note}</small>}
       <div className="connect-empty-actions">{children}</div>
     </section>
   );
@@ -1756,7 +1765,7 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
   ) : (
     <>
       <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge assets</Link>
-      <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade on {String(farm.values.venue || "Hyperliquid")}</Link>
+      <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade</Link>
     </>
   );
   return (

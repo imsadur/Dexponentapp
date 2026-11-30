@@ -180,6 +180,10 @@ export function dtfHeadline(farm: Farm, managerName: string, now = Date.now()) {
     capacity,
     capacityPct: capacity > 0 ? Math.min(100, (farm.tvl / capacity) * 100) : null,
     return30d: stats?.return30dPct ?? null,
+    /** TVL change over the last 24 hours, in percent. Null without a day of history. */
+    tvlChange24h: stats && stats.tvl24hAgo > 0 ? (stats.tvl / stats.tvl24hAgo - 1) * 100 : null,
+    /** Yield the strategy generated for LPs since launch (simulated history). */
+    yieldGenerated: stats?.yieldGenerated ?? null,
     nav: stats?.nav ?? null,
     netFlows7d: netFlows,
     deposits7d: deposits.length,
