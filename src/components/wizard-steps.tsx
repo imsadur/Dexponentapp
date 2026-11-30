@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
+import { setWeight } from "@/domain/allocation";
 import { type Farm, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
 import {
   DTF_MAX_LEVERAGE,
@@ -79,8 +80,11 @@ const LAID_OUT = new Set([
   "allocationMethod",
   "rebalance",
 ]);
-/** Template fields shown under Advanced settings on the Details step. */
-export const advancedFields = (t: StrategyTemplate) => t.fields.filter((f) => !LAID_OUT.has(f.key));
+/** Fields the creation flow doesn't ask for: they keep the template's defaults. */
+export const NOT_ASKED = new Set(["direction", "margin", "managementFee", "capacity"]);
+/** Keys the Details step doesn't show, so their template defaults apply as they are. */
+export const hiddenDetailKeys = (t: StrategyTemplate) =>
+  new Set(t.fields.filter((f) => !LAID_OUT.has(f.key) || NOT_ASKED.has(f.key)).map((f) => f.key));
 
 /** Identity checks: what LPs see first must be filled in and readable. */
 export function identityErrors(values: Values): Record<string, string> {
@@ -451,9 +455,7 @@ export function DetailsStep({
   allocations,
   errors,
   change,
-  showAdvanced,
-  setShowAdvanced,
-}: StepProps & { showAdvanced: boolean; setShowAdvanced: (open: boolean) => void }) {
+}: StepProps) {
   const isPerp = farm.type === "PERPETUAL";
   const networks = parseNetworks(values.launchNetworks, farm.network);
   const set = (patch: Values, extra: Partial<Farm> = {}) => change({ values: { ...values, ...patch }, ...extra });
@@ -564,43 +566,6 @@ export function DetailsStep({
           <SpotPosition values={values} set={set} errors={errors} t={t} />
         )}
 
-        {isPerp && (
-          <div className="ws-grid-2">
-            <div className="ws-field">
-              <Label>Direction</Label>
-              <div className="segmented ws-segmented" role="radiogroup" aria-label="Direction">
-                {(t.fields.find((f) => f.key === "direction")?.options ?? []).map((d) => (
-                  <button key={d} type="button" role="radio" aria-checked={values.direction === d} className={values.direction === d ? "active" : ""} onClick={() => set({ direction: d })}>
-                    {d}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="ws-field">
-              <Label htmlFor="ws-margin">Margin</Label>
-              <div className="ws-affix" data-invalid={!!errors.margin}>
-                <input id="ws-margin" type="number" min={100} aria-invalid={!!errors.margin} value={values.margin ?? ""} onChange={(e) => set({ margin: e.target.value === "" ? "" : Number(e.target.value) })} />
-                <span>{String(values.quoteAsset ?? "USDC")}</span>
-              </div>
-              <ErrorText>{errors.margin}</ErrorText>
-            </div>
-          </div>
-        )}
-
-        {advancedFields(t).length > 0 && (
-          <details className="ws-advanced" open={showAdvanced} onToggle={(e) => setShowAdvanced(e.currentTarget.open)}>
-            <summary>
-              <span>Advanced settings</span>
-              <small>{advancedFields(t).length} template defaults</small>
-              <CaretDown size={14} />
-            </summary>
-            <div className="fields-grid">
-              {advancedFields(t).map((f) => (
-                <ParameterField key={f.key} field={f} value={values[f.key]} error={errors[f.key]} onChange={(v) => set({ [f.key]: v })} />
-              ))}
-            </div>
-          </details>
-        )}
       </Section>
 
       <Section eyebrow="Economics" title="Deposits and fees" sub="How LPs deposit and how you get paid.">
@@ -637,24 +602,6 @@ export function DetailsStep({
 
         <PerformanceFee values={values} set={set} error={errors.performanceFee} t={t} />
 
-        <div className="ws-grid-2">
-          <div className="ws-field">
-            <Label htmlFor="ws-mgmt">Management fee</Label>
-            <div className="ws-affix" data-invalid={!!errors.managementFee}>
-              <input id="ws-mgmt" type="number" min={0} max={10} step={0.1} aria-invalid={!!errors.managementFee} value={values.managementFee ?? ""} onChange={(e) => set({ managementFee: e.target.value === "" ? "" : Number(e.target.value) })} />
-              <span>% / yr</span>
-            </div>
-            {errors.managementFee ? <ErrorText>{errors.managementFee}</ErrorText> : <Help>Charged on assets under management, 0–10%.</Help>}
-          </div>
-          <div className="ws-field">
-            <Label htmlFor="ws-capacity">TVL capacity</Label>
-            <div className="ws-affix" data-invalid={!!errors.capacity}>
-              <span>$</span>
-              <input id="ws-capacity" type="number" min={100} aria-invalid={!!errors.capacity} value={values.capacity ?? ""} onChange={(e) => set({ capacity: e.target.value === "" ? "" : Number(e.target.value) })} />
-            </div>
-            {errors.capacity ? <ErrorText>{errors.capacity}</ErrorText> : <Help>Deposits stop once this is reached.</Help>}
-          </div>
-        </div>
       </Section>
 
       <Section eyebrow="Visibility" title="Who can find it">
@@ -836,7 +783,7 @@ function IndexAssets({
             <thead>
               <tr>
                 <th scope="col">Asset</th>
-                <th scope="col">Target weight</th>
+                <th scope="col">Target weight <span className="ws-muted">· slide to set, others rebalance to 100%</span></th>
                 <th scope="col">
                   <span className="sr-only">Remove</span>
                 </th>
@@ -852,18 +799,7 @@ function IndexAssets({
                     </span>
                   </td>
                   <td>
-                    <span className="ws-affix ws-affix-sm">
-                      <input
-                        aria-label={`${a.asset} weight`}
-                        type="number"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        value={a.weight}
-                        onChange={(e) => change({ allocations: allocations.map((item, j) => (j === i ? { ...item, weight: e.target.value === "" ? 0 : Number(e.target.value) } : item)) })}
-                      />
-                      <span>%</span>
-                    </span>
+                    <WeightSlider label={a.asset} value={a.weight} onChange={(w) => change({ allocations: setWeight(allocations, i, w) })} />
                   </td>
                   <td>
                     <button type="button" className="icon-button ws-icon-btn" aria-label={`Remove ${a.asset}`} disabled={allocations.length <= 1} onClick={() => change({ allocations: allocations.filter((_, j) => j !== i) })}>
@@ -915,9 +851,11 @@ function IndexAssets({
 }
 
 function SpotPosition({ values, set, errors, t }: { values: Values; set: (p: Values) => void; errors: Record<string, string>; t: StrategyTemplate }) {
+  const allocation = t.fields.find((x) => x.key === "allocation");
   return (
+    <>
     <div className="ws-grid-2">
-      {["pool", "strategy", "allocation"].map((key) => {
+      {["pool", "strategy"].map((key) => {
         const f = t.fields.find((x) => x.key === key);
         return f ? (
           <ParameterField
@@ -935,6 +873,38 @@ function SpotPosition({ values, set, errors, t }: { values: Values; set: (p: Val
         ) : null;
       })}
     </div>
+    {allocation && (
+      <div className="ws-field">
+        <Label aside={`${Number(values.allocation) || 0}% of deposits`}>{allocation.label}</Label>
+        <WeightSlider label={allocation.label} value={Number(values.allocation) || 0} min={allocation.min ?? 1} onChange={(v) => set({ allocation: v })} />
+        {errors.allocation ? <ErrorText>{errors.allocation}</ErrorText> : <Help>Share of deposits put to work in this position. The rest stays in {String(values.asset || "USDC")} for withdrawals.</Help>}
+      </div>
+    )}
+    </>
+  );
+}
+
+/** A percent slider with a matching number box. */
+function WeightSlider({ label, value, onChange, min = 0, max = 100 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number }) {
+  const pct = ((value - min) / (max - min)) * 100;
+  return (
+    <span className="ws-weight">
+      <input
+        className="ws-range"
+        type="range"
+        min={min}
+        max={max}
+        step={0.5}
+        value={value}
+        aria-label={`${label} weight slider`}
+        style={{ ["--fill" as string]: `${Math.min(100, Math.max(0, pct))}%` }}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <span className="ws-affix ws-affix-sm">
+        <input aria-label={`${label} weight`} type="number" min={min} max={max} step={0.1} value={value} onChange={(e) => onChange(e.target.value === "" ? 0 : Number(e.target.value))} />
+        <span>%</span>
+      </span>
+    </span>
   );
 }
 

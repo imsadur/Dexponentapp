@@ -109,7 +109,7 @@ export function ManagerNudge({ connected }: { connected: boolean }) {
   const state = (i: number): StepState => (done[i] ? "done" : i === current ? "current" : "todo");
   const steps = [
     { title: "Connect your wallet", body: connected && app.wallet ? `Connected · ${app.wallet.slice(0, 6)}…${app.wallet.slice(-4)}` : "The wallet you'll manage DTFs from." },
-    { title: "Build from a template", body: drafts ? `${drafts} draft${drafts === 1 ? "" : "s"} in progress` : "Index, Spot or Perpetual, mostly preconfigured." },
+    { title: "Build your DTF", body: drafts ? `${drafts} draft${drafts === 1 ? "" : "s"} in progress` : "Index, Spot or Perpetual, with sensible defaults." },
     { title: "Launch", body: cleared ? "You're cleared to launch." : "Sign in and get DTF access when you launch." },
   ];
 
@@ -117,7 +117,7 @@ export function ManagerNudge({ connected }: { connected: boolean }) {
     ? { title: "Your DTFs will show here", body: "Connect the wallet you manage DTFs from to see their TVL, flows and fees in one place." }
     : drafts
       ? { title: "Finish your first DTF", body: `You have ${drafts} draft${drafts === 1 ? "" : "s"} in progress. Pick up where you left off and go live.` }
-      : { title: "Launch your first DTF", body: "Start from a template, set your fees and terms, and go live. Most of the setup is done for you." };
+      : { title: "Launch your first DTF", body: "Pick a strategy type, set your fees and terms, and go live. Most of the setup is done for you." };
 
   return (
     <section className="manager-empty" aria-label="Get started managing DTFs">
@@ -136,9 +136,11 @@ export function ManagerNudge({ connected }: { connected: boolean }) {
               Create DTF <ArrowRight size={15} />
             </Link>
           )}
-          <Link className="button" href={drafts ? "/app/farms/new/" : "/app/templates/"}>
-            {drafts ? "Start a new DTF" : "Browse templates"}
-          </Link>
+          {drafts > 0 && (
+            <Link className="button" href="/app/farms/new/">
+              Start a new DTF
+            </Link>
+          )}
         </div>
       </div>
       <ol className="manager-steps" aria-label="Path to your first DTF">

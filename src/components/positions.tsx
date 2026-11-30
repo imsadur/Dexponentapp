@@ -24,6 +24,8 @@ import { DtfLogo, typeLabel } from "./dtf-shared";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { ConnectWalletButton, ManagerNudge } from "./sign-in-gate";
+import { PreviewScenarioBar } from "./preview-scenarios";
+import { PageSkeleton } from "./loaders";
 import { LabelTip, Metric, NetworkIcon, PageHeading, Tip } from "./ui";
 
 type TypeFilter = StrategyType | "ALL";
@@ -134,6 +136,7 @@ export function Positions({ network }: { network: string }) {
 
   return (
     <div className="positions-page">
+      <PreviewScenarioBar />
       <PageHeading
         title="Positions"
         description={role === "lp" ? "DTFs you've invested in" : "Yield and fees for DTFs you manage"}
@@ -184,15 +187,7 @@ export function Positions({ network }: { network: string }) {
 /* --------------------------------- States --------------------------------- */
 
 function PositionsSkeleton() {
-  return (
-    <div className="positions-page" aria-busy="true" aria-label="Loading positions">
-      <PageHeading title="Positions" />
-      <div className="positions-skeleton">
-        <div className="skeleton positions-skeleton-cards" />
-        <div className="skeleton positions-skeleton-table" />
-      </div>
-    </div>
-  );
+  return <PageSkeleton variant="table" label="Loading positions" />;
 }
 
 function PricesUpdated({ at, onRefresh }: { at: number; onRefresh: () => void }) {

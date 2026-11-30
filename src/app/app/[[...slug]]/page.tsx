@@ -1,6 +1,7 @@
 import { Workspace } from "@/components/workspace";
 import { templates } from "@/domain/strategy";
 import { Suspense } from "react";
+import { BrandLoader } from "@/components/loaders";
 
 const staticRoutes = [
   ["dashboard"],
@@ -40,7 +41,7 @@ export function generateStaticParams() {
 export default async function Page({ params }: { params: Promise<{ slug?: string[] }> }) {
   const { slug = [] } = await params;
   return (
-    <Suspense fallback={<div className="loading-shell"><div className="skeleton" /></div>}>
+    <Suspense fallback={<BrandLoader />}>
       <Workspace routeSegments={["app", ...slug]} />
     </Suspense>
   );

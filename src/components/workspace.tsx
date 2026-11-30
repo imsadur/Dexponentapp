@@ -4,7 +4,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ChartLineUp as Activity,
-  ArrowDown,
   ArrowsLeftRight,
   Bridge,
   CurrencyCircleDollar,
@@ -17,19 +16,13 @@ import {
   BookOpen,
   Briefcase,
   Buildings,
-  CalendarBlank,
   Check,
   CaretDown as ChevronDown,
   CaretRight,
-  DotsThree,
   Question as CircleHelp,
-  Clock as Clock3,
   Compass,
   Pulse,
-  Copy,
   DiscordLogo,
-  Drop as Droplets,
-  ArrowSquareOut as ExternalLink,
   FileText,
   Stack,
   Lifebuoy,
@@ -44,7 +37,6 @@ import {
   Plus,
   MagnifyingGlass as Search,
   GearSix as Settings,
-  Shield,
   ShieldCheck,
   SignOut,
   Sun,
@@ -86,10 +78,7 @@ import {
   type PerpetualMarket,
 } from "@/domain/trading";
 import {
-  farmFinancialMetrics,
   indexWeights,
-  perpetualHealth,
-  spotComposition,
 } from "@/domain/metrics";
 import {
   Brand,
@@ -123,9 +112,9 @@ import { Positions } from "./positions";
 import { DtfDetail } from "./dtf-detail";
 import { DtfAccess } from "./dtf-access";
 import { PriceTicker } from "./price-ticker";
-import { DocIcon, docExt } from "./doc-icons";
+
 import { DtfMarket } from "./dtf-market";
-import { TradingViewPerformanceChart } from "./tradingview-performance-chart";
+
 import {
   formatCount,
   formatDate,
@@ -136,13 +125,18 @@ import {
   MISSING,
   toneOf,
 } from "@/domain/format";
-import { dtfFromFarm, dtfHistory, dtfStats } from "@/domain/dtf";
+import { dtfHistory, dtfStats } from "@/domain/dtf";
 import { managerRows, type ManagerRow } from "@/domain/positions";
 import { managerSummary } from "@/domain/position-metrics";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
-import { FarmHoldings, FarmManagerActivity, LiquidateForm } from "./manager-actions";
-import { PerpBalanceStrip, PerpBridge, SpotSwap } from "./swap-pages";
+import { FarmHoldings, LiquidateForm } from "./manager-actions";
+import { PerpBridge, SpotSwap } from "./swap-pages";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
+import { venueOf } from "@/domain/swap";
+import { PreviewScenarioBar } from "./preview-scenarios";
+import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, OverviewTab, TransactionsTab, type DtfTab } from "./manage-dtf";
+import type { AttentionAction, LedgerKind } from "@/domain/dtf-workspace";
+import { BrandLoader, OfflineBanner, PagePreviewBar, PageSkeleton, StatusPage, isPagePreview, type SkeletonVariant } from "./loaders";
 import { logActivity, type ManagerActivity } from "@/domain/manager-activity";
 
 const legacyNav = [
@@ -288,7 +282,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           <WalletGate
             title="Connect your wallet to see analytics"
             body="Yield, flows and fees for the DTFs you manage."
-            secondary={{ label: "Explore templates", href: "/app/templates/" }}
+            secondary={{ label: "Explore DTFs", href: "/app/strategies/" }}
           />
         </>
       );
@@ -309,6 +303,33 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
         />
       );
   }
+  // Loading skeleton shaped like the page that's coming.
+  const skeleton: SkeletonVariant = isWizard
+    ? "form"
+    : isTrade
+      ? "trade"
+      : section === "swap" || section === "bridge"
+        ? "swap"
+        : section === "dashboard" || section === "analytics"
+          ? "dashboard"
+          : isFarmDetail || isStrategyView || section === "dtf"
+            ? "detail"
+            : "table";
+  // Preview: ?preview=loading|brand|not-found|load-failed|error|offline shows that state for this page.
+  const pagePreview = searchParams.get("preview");
+  if (isPagePreview(pagePreview))
+    content = (
+      <>
+        <PagePreviewBar current={pagePreview} />
+        {pagePreview === "loading" ? (
+          <PageSkeleton variant={skeleton} />
+        ) : pagePreview === "brand" ? (
+          <BrandLoader />
+        ) : (
+          <StatusPage kind={pagePreview} simulated onRetry={() => router.replace(path)} />
+        )}
+      </>
+    );
   return (
     <div className={`app-shell ${isTrade || isWizard ? "trade-shell" : ""} ${isWizard ? "wizard-shell" : ""}`}>
       <a className="skip-link" href="#main">
@@ -695,15 +716,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
               <Link href="/app/settings/security">Open settings</Link>
             </Notice>
           )}
-          {!app.ready ? (
-            <div className="loading-shell">
-              <div className="skeleton" />
-              <div className="skeleton" />
-              <div className="skeleton" />
-            </div>
-          ) : (
-            content
-          )}
+          <OfflineBanner />
+          {!app.ready && !isPagePreview(pagePreview) ? <PageSkeleton variant={skeleton} /> : content}
         </main>
         <footer className="app-footer">
           <span>
@@ -973,6 +987,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
   const managed = app.myFarms.filter((farm) => rows.some((row) => row.farm.id === farm.id));
   return (
     <div className="overview-page">
+      <PreviewScenarioBar />
       <PageHeading
         title="Overview"
         description="Monitor managed liquidity, capital flows, performance and risk across every active DTF."
@@ -991,13 +1006,26 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       ) : investedCount > 0 && !app.myFarms.length ? (
         <OverviewBanner
           title={`You're invested in ${formatCount(investedCount)} DTF${investedCount === 1 ? "" : "s"}. Ready to run your own?`}
-          body="Build a DTF from a template. Once it's live, its performance tracks here."
+          body="Pick a strategy and build your DTF. Once it's live, its performance tracks here."
         >
           <Link className="button primary" href="/app/farms/new/">
             <Plus size={15} /> Create DTF
           </Link>
           <Link className="button" href="/app/positions/">
             View my positions
+          </Link>
+        </OverviewBanner>
+      ) : !live.length && drafts.length ? (
+        <OverviewBanner
+          title="Finish your first DTF"
+          body={`You have ${formatCount(drafts.length)} draft${drafts.length === 1 ? "" : "s"} in progress. Once a DTF is live, its capital, yield and LPs show here.`}
+          note="You can build now and request access before deploying."
+        >
+          <Link className="button primary" href={drafts.length === 1 ? `/app/farms/new/?draft=${drafts[0].id}` : "/app/farms/drafts/"}>
+            <FileText size={15} /> Continue draft
+          </Link>
+          <Link className="button" href="/app/farms/new/">
+            <Plus size={15} /> Create DTF
           </Link>
         </OverviewBanner>
       ) : !live.length ? (
@@ -1008,9 +1036,6 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
         >
           <Link className="button primary" href="/app/farms/new/">
             <Plus size={15} /> Create DTF
-          </Link>
-          <Link className="button" href="/app/templates/">
-            Explore templates
           </Link>
         </OverviewBanner>
       ) : null}
@@ -1213,15 +1238,6 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
               </tbody>
             </table>
           </div>
-          <section className="template-prompt" aria-labelledby="template-prompt-title">
-            <div>
-              <h3 id="template-prompt-title">Your next strategy starts here</h3>
-              <p>A curated template. A few thoughtful decisions. Your next DTF.</p>
-            </div>
-            <Link className="button" href="/app/templates/">
-              Explore templates
-            </Link>
-          </section>
         </>
       )}
     </div>
@@ -1342,7 +1358,12 @@ function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
         f.name.toLowerCase().includes(query.trim().toLowerCase()),
     )
     .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || b.tvl - a.tvl);
-  const heading = <PageHeading title={drafts ? "Drafts" : "My DTFs"} description="Create, monitor and fine-tune your DTFs." action={<CreateButton />} />;
+  const heading = (
+    <>
+      <PreviewScenarioBar />
+      <PageHeading title={drafts ? "Drafts" : "My DTFs"} description="Create, monitor and fine-tune your DTFs." action={<CreateButton />} />
+    </>
+  );
   const allDrafts = farms.filter(isDraft);
   const hasLive = farms.some((f) => !isDraft(f));
 
@@ -1357,9 +1378,6 @@ function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
           body="Connect the wallet you manage DTFs with to see your DTFs and drafts, or start your first one."
         >
           <ConnectWalletButton />
-          <Link className="button" href="/app/templates/">
-            Explore templates
-          </Link>
         </EmptyPanel>
       </>
     );
@@ -1371,14 +1389,11 @@ function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
         <EmptyPanel
           icon={<Stack size={20} />}
           title="Create your first DTF"
-          body="This wallet isn't managing any DTFs yet. Pick a template, set your strategy and go live in a few guided steps."
+          body="This wallet isn't managing any DTFs yet. Pick a strategy, set your terms and go live in a few guided steps."
           note="You can build now and request access before deploying."
         >
           <Link className="button primary" href="/app/farms/new/">
             <Plus size={15} /> Create DTF
-          </Link>
-          <Link className="button" href="/app/templates/">
-            Explore templates
           </Link>
         </EmptyPanel>
       </>
@@ -1653,199 +1668,20 @@ function TemplateLibrary({
     </>
   );
 }
-type FarmTransaction = {
-  hash: string;
-  wallet: string;
-  type: "Deposit" | "Withdrawal";
-  amount: number;
-  status: "Confirmed" | "Pending" | "Reverted";
-  timestamp: string;
-  failureReason?: string;
-};
-
-function demoHex(seed: string, length: number) {
-  let state = 2166136261;
-  let output = "";
-  for (let index = 0; index < seed.length; index += 1) {
-    state ^= seed.charCodeAt(index);
-    state = Math.imul(state, 16777619) >>> 0;
-  }
-  for (let index = 0; output.length < length; index += 1) {
-    state ^= index + 0x9e3779b9;
-    state = Math.imul(state, 2246822519) >>> 0;
-    output += state.toString(16).padStart(8, "0");
-  }
-  return output.slice(0, length);
-}
-
-function farmTransactions(farm: Farm): FarmTransaction[] {
-  if (farm.source === "local" && farm.tvl === 0) return [];
-  // Newest entry lands just before the current hour, so the ledger always reads as recent.
-  const base = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 30 * 60_000;
-  const amounts = [25_000, 8_500, 42_000, 12_750, 6_200, 31_400, 18_000, 9_600, 14_250, 5_800, 21_750, 11_400];
-  return Array.from({ length: 42 }, (_, index) => ({
-    hash: `0x${demoHex(`${farm.id}:transaction:${index}`, 64)}`,
-    wallet: `0x${demoHex(`${farm.id}:wallet:${index % 11}`, 40)}`,
-    type: index % 4 === 3 || index % 9 === 6 ? "Withdrawal" as const : "Deposit" as const,
-    amount: amounts[index % amounts.length] + Math.floor(index / amounts.length) * 650,
-    status: index === 0 || index === 17
-      ? "Pending" as const
-      : index === 4 || index === 29
-        ? "Reverted" as const
-        : "Confirmed" as const,
-    timestamp: new Date(base - index * 7_980_000).toISOString(),
-    ...(index === 4 || index === 29 ? { failureReason: index === 4 ? "LP allowance changed before execution" : "Transaction exceeded its gas limit" } : {}),
-  }));
-}
-
 function shortAddress(value: string, start = 6, end = 4) {
   return `${value.slice(0, start)}…${value.slice(-end)}`;
 }
 
-function FarmTransactionLedger({ farm, transactions }: { farm: Farm; transactions: FarmTransaction[] }) {
+type DetailAction = "" | "Rebalance index" | "Liquidate";
+
+function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }) {
   const app = useApp();
-  const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"All" | FarmTransaction["type"]>("All");
-  const [statusFilter, setStatusFilter] = useState<"All" | FarmTransaction["status"]>("All");
-  const [range, setRange] = useState<"7" | "30" | "all">("7");
-  const [page, setPage] = useState(1);
-  const [failedTransaction, setFailedTransaction] = useState<FarmTransaction | null>(null);
-  const pageSize = 5;
-  const asset = String(farm.values.asset || "USDC");
-  const newestTimestamp = transactions.length ? Math.max(...transactions.map((transaction) => Date.parse(transaction.timestamp))) : Date.now();
-  const rangeStart = range === "all" ? 0 : newestTimestamp - Number(range) * 86_400_000;
-  const sevenDayStart = newestTimestamp - 7 * 86_400_000;
-  const sevenDayConfirmed = transactions.filter((transaction) => transaction.status === "Confirmed" && Date.parse(transaction.timestamp) >= sevenDayStart);
-  const inflows = sevenDayConfirmed.filter((transaction) => transaction.type === "Deposit").reduce((sum, transaction) => sum + transaction.amount, 0);
-  const outflows = sevenDayConfirmed.filter((transaction) => transaction.type === "Withdrawal").reduce((sum, transaction) => sum + transaction.amount, 0);
-  const activeWallets = new Set(sevenDayConfirmed.map((transaction) => transaction.wallet)).size;
-  const normalizedQuery = query.trim().toLowerCase();
-  const filtered = transactions.filter((transaction) =>
-    (!normalizedQuery || transaction.hash.toLowerCase().includes(normalizedQuery) || transaction.wallet.toLowerCase().includes(normalizedQuery))
-    && (typeFilter === "All" || transaction.type === typeFilter)
-    && (statusFilter === "All" || transaction.status === statusFilter)
-    && Date.parse(transaction.timestamp) >= rangeStart,
-  );
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  useEffect(() => setPage(1), [query, typeFilter, statusFilter, range]);
-
-  async function copyValue(value: string, label: string) {
-    await navigator.clipboard.writeText(value);
-    app.toast(`${label} copied.`);
-  }
-
-  function exportCsv() {
-    const rows = [
-      ["Transaction hash", "LP wallet", "Type", "Amount", "Asset", "Status", "Timestamp UTC", "Failure reason"],
-      ...filtered.map((transaction) => [transaction.hash, transaction.wallet, transaction.type, transaction.amount, asset, transaction.status, transaction.timestamp, transaction.failureReason || ""]),
-    ];
-    const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${farm.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-transactions.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    app.toast(`${filtered.length} transactions exported.`);
-  }
-
-  return (
-    <section className="panel transaction-ledger">
-      <div className="transaction-ledger-head">
-        <div><span className="eyebrow">LP CAPITAL ACTIVITY</span><h3>DTF transactions</h3><p>Deposits and withdrawals for this DTF.</p></div>
-        <button className="button transaction-export" onClick={exportCsv} disabled={!filtered.length}><ArrowDownToLine size={17} />Export CSV</button>
-      </div>
-      {transactions.length ? (
-        <>
-          <div className="transaction-summary" aria-label="Seven day capital activity summary">
-            <div><span>Total inflows (7d)</span><strong className="positive">+{money(inflows)}</strong></div>
-            <div><span>Total outflows (7d)</span><strong>−{money(outflows)}</strong></div>
-            <div><span>Net flow (7d)</span><strong className={inflows - outflows >= 0 ? "positive" : "negative"}>{inflows - outflows >= 0 ? "+" : "−"}{money(Math.abs(inflows - outflows))}</strong></div>
-            <div><span>Unique LPs active</span><strong>{activeWallets}</strong></div>
-          </div>
-          <div className="transaction-toolbar">
-            <label className="transaction-search"><Search size={18} /><input aria-label="Search wallet or transaction hash" placeholder="Search wallet or tx hash…" value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button aria-label="Clear transaction search" onClick={() => setQuery("")}><X size={14} /></button>}</label>
-            <div className="transaction-filters">
-              <label><span className="sr-only">Transaction type</span><select aria-label="Transaction type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as typeof typeFilter)}><option value="All">All types</option><option>Deposit</option><option>Withdrawal</option></select><ChevronDown size={13} /></label>
-              <label><span className="sr-only">Transaction status</span><select aria-label="Transaction status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="All">All statuses</option><option>Confirmed</option><option>Pending</option><option>Reverted</option></select><ChevronDown size={13} /></label>
-              <label className="date-filter"><CalendarBlank size={16} /><span className="sr-only">Transaction date range</span><select aria-label="Transaction date range" value={range} onChange={(event) => setRange(event.target.value as typeof range)}><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select><ChevronDown size={13} /></label>
-            </div>
-          </div>
-          <div className="transaction-table-wrap">
-            <table className="transaction-table">
-              <thead><tr><th>Transaction hash</th><th>LP wallet</th><th>Type</th><th>Amount</th><th>Status</th><th>Date &amp; time · UTC</th></tr></thead>
-              <tbody>{visible.map((transaction) => (
-                <tr key={transaction.hash}>
-                  <td><span className="transaction-copy-value"><span className="mono transaction-hash" title={transaction.hash}>{shortAddress(transaction.hash, 10, 6)}</span><button aria-label={`Copy transaction hash ${shortAddress(transaction.hash)}`} onClick={() => copyValue(transaction.hash, "Transaction hash")}><Copy size={14} /></button></span></td>
-                  <td><span className="transaction-copy-value"><span className="mono" title={transaction.wallet}>{shortAddress(transaction.wallet)}</span><button aria-label={`Copy LP wallet ${shortAddress(transaction.wallet)}`} onClick={() => copyValue(transaction.wallet, "LP wallet")}><Copy size={14} /></button></span></td>
-                  <td><span className={`transaction-type ${transaction.type.toLowerCase()}`}>{transaction.type}</span></td>
-                  <td><strong className={transaction.status === "Reverted" ? "muted" : transaction.type === "Deposit" ? "positive" : ""}>{transaction.type === "Withdrawal" ? "−" : "+"}{transaction.amount.toLocaleString()} {asset}</strong></td>
-                  <td><span className={`transaction-status ${transaction.status.toLowerCase()}`}><i />{transaction.status}</span>{transaction.failureReason && <button className="transaction-error" onClick={() => setFailedTransaction(transaction)}>View error</button>}</td>
-                  <td><time dateTime={transaction.timestamp}>{new Intl.DateTimeFormat("en", { month: "short", day: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(new Date(transaction.timestamp))}</time></td>
-                </tr>
-              ))}</tbody>
-            </table>
-            {!visible.length && <div className="transaction-empty"><Search size={20} /><strong>No matching transactions</strong><span>Clear a filter or search for another wallet.</span></div>}
-          </div>
-          <div className="transaction-footer"><span>Showing {visible.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filtered.length)} of {filtered.length} transactions</span><div><button className="button" disabled={page === 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</button><span>Page {page} of {totalPages}</span><button className="button" disabled={page === totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>Next</button></div></div>
-        </>
-      ) : <EmptyState title="No LP transactions yet" description="Deposits and withdrawals will appear here after this DTF receives capital." />}
-      {failedTransaction && (
-        <Modal title="Transaction reverted" onClose={() => setFailedTransaction(null)}>
-          <div className="stack">
-            <Notice tone="warning">
-              <strong>{failedTransaction.failureReason}</strong>
-              <p>The LP deposit or withdrawal was not completed and no DTF balance changed.</p>
-            </Notice>
-            <div className="review-list">
-              <div><span>Transaction</span><strong className="mono">{shortAddress(failedTransaction.hash, 10, 6)}</strong></div>
-              <div><span>LP wallet</span><strong className="mono">{shortAddress(failedTransaction.wallet)}</strong></div>
-              <div><span>Attempted amount</span><strong>{failedTransaction.type === "Withdrawal" ? "−" : "+"}{failedTransaction.amount.toLocaleString()} {asset}</strong></div>
-              <div><span>Status</span><strong className="negative">Reverted</strong></div>
-            </div>
-            <div className="modal-actions">
-              <button className="button" onClick={() => copyValue(failedTransaction.hash, "Transaction hash")}><Copy size={15} />Copy transaction hash</button>
-              <button className="button primary" onClick={() => setFailedTransaction(null)}>Close</button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </section>
-  );
-}
-
-const DETAIL_PERIODS = [7, 30, 90] as const;
-type DetailAction = "" | "Rebalance index" | "Liquidate" | "View contract";
-
-function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced: boolean }) {
-  const app = useApp();
+  const router = useRouter();
   const farm = app.farms.find((f) => f.id === id);
-  const [activeTab, setActiveTab] = useState(
-    tab === "analytics" ? "Performance" : "Overview",
-  );
+  const [activeTab, setActiveTab] = useState<DtfTab>(() => (DTF_TABS.find((t) => t.toLowerCase() === tab) ?? "Overview"));
+  const [ledgerFilter, setLedgerFilter] = useState<"all" | LedgerKind>("all");
   const [action, setAction] = useState<DetailAction>("");
-  const [period, setPeriod] = useState<(typeof DETAIL_PERIODS)[number]>(30);
   const [actionError, setActionError] = useState("");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [now] = useState(() => Date.now());
-  const tvlHistory = useMemo(
-    () => (farm && farm.source !== "local" ? dtfHistory(dtfFromFarm(farm, app.profile.name), now) : []),
-    [farm, app.profile.name, now],
-  );
-  useEffect(() => {
-    if (!moreOpen) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target as Element).closest?.(".farm-more")) setMoreOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [moreOpen]);
   if (!farm)
     return (
       <EmptyState
@@ -1855,62 +1691,36 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
         label="View My DTFs"
       />
     );
-  const t = templateById(farm.templateId)!;
   const local = farm.source === "local";
   const live = farm.status === "ACTIVE" || farm.status === "PAUSED";
-  const description = String(farm.values.shortDescription || farm.values.description || "");
-  const tvlPoints: number[] = [];
-  for (let back = period * 24; back >= 0; back -= 24) {
-    const point = tvlHistory[tvlHistory.length - 1 - back];
-    if (point?.live) tvlPoints.push(point.tvl);
-  }
-  const configuredPair = perpetualPair(farm);
-  const financial = farmFinancialMetrics(farm);
-  const perpHealth = farm.type === "PERPETUAL" ? perpetualHealth(farm) : null;
   const currentIndexWeights = farm.type === "INDEX" ? indexWeights(farm) : [];
-  const spotHealth = farm.type === "SPOT" ? spotComposition(farm) : null;
-  const transactions = farmTransactions(farm);
-  const farmAgeDays = Math.max(0, Math.floor((now - Date.parse(farm.createdAt)) / 86_400_000));
-  const farmAgeMonths = Math.floor(farmAgeDays / 30.4375);
-  const farmAge = farmAgeDays < 1
-    ? "New"
-    : farmAgeDays < 30
-      ? `${farmAgeDays} day${farmAgeDays === 1 ? "" : "s"}`
-      : farmAgeMonths < 12
-        ? `${farmAgeMonths} month${farmAgeMonths === 1 ? "" : "s"}`
-        : `${Math.floor(farmAgeMonths / 12)}y ${farmAgeMonths % 12}m`;
   const driftedAssets = currentIndexWeights.filter((weight) => weight.flagged);
-  const tabs = ["Overview", "Holdings", "Your activity", "Strategy", "Documents", "Transactions"];
   function closeAction() {
     setAction("");
     setActionError("");
   }
-  function confirmAction() {
+  function confirmRebalance() {
     if (!farm) return;
     try {
-      if (action === "Rebalance index") {
-        const values: Farm["values"] = currentIndexWeights.reduce(
-          (next, weight) => ({ ...next, [`currentWeight_${weight.asset}`]: weight.weight }),
-          { ...farm.values },
-        );
-        delete values.liquidatedAt;
-        app.saveFarm(
-          logActivity(
-            { ...farm, values },
-            {
-              kind: "rebalance",
-              title: "Rebalanced to target weights",
-              detail: driftedAssets.length ? driftedAssets.map((w) => `${w.asset} ${w.current.toFixed(1)}% → ${w.weight}%`).join(", ") : "Weights already on target",
-            },
-          ),
-        );
-        app.toast("Rebalance recorded. Weights now match targets.");
-      } else return;
+      const values: Farm["values"] = currentIndexWeights.reduce(
+        (next, weight) => ({ ...next, [`currentWeight_${weight.asset}`]: weight.weight }),
+        { ...farm.values },
+      );
+      delete values.liquidatedAt;
+      app.saveFarm(
+        logActivity(
+          { ...farm, values },
+          {
+            kind: "rebalance",
+            title: "Rebalanced to target weights",
+            detail: driftedAssets.length ? driftedAssets.map((w) => `${w.asset} ${w.current.toFixed(1)}% → ${w.weight}%`).join(", ") : "Weights already on target",
+          },
+        ),
+      );
+      app.toast("Rebalance recorded. Weights now match targets.");
       closeAction();
     } catch (error) {
-      setActionError(
-        error instanceof Error ? error.message : "Unable to update this DTF. Try again.",
-      );
+      setActionError(error instanceof Error ? error.message : "Unable to update this DTF. Try again.");
     }
   }
   /** Liquidate: recorded in activity only (preview). */
@@ -1922,270 +1732,55 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
     app.toast("Recorded in preview. No transaction was sent.");
     closeAction();
   }
-  function openAction(next: DetailAction) {
-    setMoreOpen(false);
-    setActionError("");
-    setAction(next);
+  function openTab(next: DtfTab, filter: "all" | LedgerKind = "all") {
+    setLedgerFilter(filter);
+    setActiveTab(next);
   }
-  return (
+  function onAttention(kind: AttentionAction, market?: string) {
+    if (!farm) return;
+    if (kind === "rebalance") setAction("Rebalance index");
+    else if (kind === "bridge") router.push(farmBridgeHref(farm.id));
+    else if (kind === "trade") router.push(farmSwapHref(farm.id));
+    else if (kind === "reduce" || kind === "review-market") router.push(farmTradeHref(farm.id, market));
+    else if (kind === "view-withdrawals") openTab("Transactions", "withdrawal");
+  }
+  const actions = local ? (
+    <Link className="button primary" href={`/app/farms/new?draft=${id}`}>Continue setup <ArrowRight size={15} /></Link>
+  ) : !live ? null : farm.type === "INDEX" ? (
     <>
-      <section className="farm-detail-hero">
-        <div className={`farm-detail-mark ${farm.type.toLowerCase()}`}>
-          {farm.icon ? <img src={farm.icon} alt="" /> : <StrategyIcon type={farm.type} />}
-        </div>
-        <div className="farm-detail-identity">
-          <div className="farm-detail-tags">
-            <span className={`strategy-tag ${farm.type.toLowerCase()}`}>{farm.type.charAt(0) + farm.type.slice(1).toLowerCase()}</span>
-            <span className="farm-network-tag"><NetworkIcon network={farm.network} size={16} />{farm.network}</span>
-            <Badge tone={statusTone[farm.status] ?? "amber"}>{statusLabel(farm.status)}</Badge>
-          </div>
-          <h1>{farm.name || "Untitled DTF"}</h1>
-        </div>
-        <div className="heading-actions farm-detail-actions">
-          {local ? (
-            <Link className="button primary" href={`/app/farms/new?draft=${id}`}>Continue setup <ArrowRight size={15} /></Link>
-          ) : (
-            <>
-              {/* A deployed DTF's configuration is fixed: no edit, pause or archive. Managers operate inside it. */}
-              <div className="farm-more">
-                <button
-                  className="icon-button farm-more-trigger"
-                  aria-label="More actions"
-                  aria-haspopup="menu"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((open) => !open)}
-                >
-                  <DotsThree size={20} weight="bold" />
-                </button>
-                {moreOpen && (
-                  <div className="farm-more-menu" role="menu">
-                    <button role="menuitem" onClick={() => openAction("View contract")}><ExternalLink size={16} /> View contract</button>
-                  </div>
-                )}
-              </div>
-              {live && farm.type === "INDEX" && (
-                <>
-                  <button className="button" onClick={() => openAction("Liquidate")}><CurrencyCircleDollar size={16} /> Liquidate</button>
-                  <button className="button primary" onClick={() => openAction("Rebalance index")}><ArrowsClockwise size={16} /> Rebalance</button>
-                </>
-              )}
-              {live && farm.type === "SPOT" && (
-                <Link className="button primary" href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Trade</Link>
-              )}
-              {live && farm.type === "PERPETUAL" && (
-                <>
-                  <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge assets</Link>
-                  <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade on {String(farm.values.venue || "Hyperliquid")}</Link>
-                </>
-              )}
-            </>
-          )}
-        </div>
-        <div className="farm-detail-facts">
-          <span><AssetIcon symbol={String(farm.values.asset || "USDC")} size={26} /><small>Base token</small><strong>{String(farm.values.asset || "USDC")}</strong></span>
-          <span><small>Strategy</small><strong>{farm.type === "INDEX" ? String(farm.values.allocationMethod || t.name) : farm.type === "SPOT" ? String(farm.values.strategy || t.name) : String(farm.values.direction || t.name)}</strong></span>
-          <span><small>DTF age</small><strong>{farmAge}</strong></span>
-          <span><small>TVL</small><strong>{local ? MISSING : formatUsdCompact(farm.tvl)}</strong></span>
-          <span><small>APY</small><strong className="positive">{local ? MISSING : formatPct(financial.currentApy)}</strong></span>
-        </div>
-        {farm.type === "INDEX" && driftedAssets.length > 0 && (
-          <div className="farm-rebalance-alert"><Shield size={17} />Rebalance due · {driftedAssets.map((weight) => `${weight.asset} drifted ${weight.drift >= 0 ? "+" : ""}${weight.drift.toFixed(1)}pp`).join(", ")}</div>
-        )}
-      </section>
-      <div className="tabs detail-tabs" role="tablist" aria-label="DTF sections">
-        {tabs.map((s) => (
-          <button
-            key={s}
-            role="tab"
-            aria-selected={activeTab === s}
-            className={activeTab === s ? "active" : ""}
-            onClick={() => setActiveTab(s)}
-          >
+      <button className="button" onClick={() => setAction("Liquidate")}><CurrencyCircleDollar size={16} /> Liquidate</button>
+      <button className="button primary" onClick={() => setAction("Rebalance index")}><ArrowsClockwise size={16} /> Rebalance</button>
+    </>
+  ) : farm.type === "SPOT" ? (
+    <Link className="button primary" href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Trade</Link>
+  ) : (
+    <>
+      <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge assets</Link>
+      <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade on {String(farm.values.venue || "Hyperliquid")}</Link>
+    </>
+  );
+  return (
+    <div className="dtfw">
+      {/* A deployed DTF's configuration is fixed: no edit, pause or archive. Managers operate inside it. */}
+      <DtfHeader farm={farm} status={<Badge tone={statusTone[farm.status] ?? "amber"}>{statusLabel(farm.status)}</Badge>} actions={actions} />
+      <DtfStats farm={farm} />
+      {local && <Notice>This DTF is not deployed yet. It holds no assets and has no performance.</Notice>}
+      <div className="tabs detail-tabs dtfw-tabs" role="tablist" aria-label="DTF sections">
+        {DTF_TABS.map((s) => (
+          <button key={s} role="tab" aria-selected={activeTab === s} className={activeTab === s ? "active" : ""} onClick={() => openTab(s)}>
             {s}
           </button>
         ))}
       </div>
-      {farm.type === "PERPETUAL" && activeTab === "Overview" && (
-        <section className="panel perp-market-card">
-          <div className="perp-pair-identity">
-            <span className="pair-icons">
-              <AssetIcon symbol={String(farm.values.underlying || "ETH")} size={34} />
-              <AssetIcon symbol={String(farm.values.quoteAsset || "USDC")} size={28} />
-            </span>
-            <div>
-              <span className="eyebrow">MARKET PAIR</span>
-              <h2>{configuredPair}</h2>
-              <small>Execution venue · {String(farm.values.venue || "Hyperliquid")}</small>
-            </div>
-          </div>
-          <div className="perp-market-facts">
-            <div><span>Direction</span><strong>{String(farm.values.direction)}</strong></div>
-            <div><span>Leverage</span><strong>{farm.values.leverage}×</strong></div>
-            <div><span>Margin</span><strong>{Number(farm.values.margin).toLocaleString()} {String(farm.values.asset)}</strong></div>
-            <div><span>Funding trigger</span><strong>{farm.values.fundingThreshold}% / 8h</strong></div>
-          </div>
-        </section>
-      )}
-      {local && (
-        <Notice>
-          This DTF is not deployed yet. It holds no assets and has no performance.
-        </Notice>
-      )}
-      {activeTab === "Overview" && (
-        <>
-          <div className="overview-metrics farm-health-metrics">
-            <Metric label="TVL" value={local ? MISSING : formatUsdCompact(farm.tvl)} />
-            <Metric
-              label={<LabelTip label="APY">Trailing 30-day yield, annualised, after fees.</LabelTip>}
-              value={local ? MISSING : formatPct(financial.currentApy)}
-            />
-            {farm.type === "PERPETUAL" && perpHealth ? <>
-              <Metric
-                label={<LabelTip label="Margin health">Share of margin left before liquidation. Higher is safer.</LabelTip>}
-                value={formatPct(perpHealth.marginHealth, 0)}
-                tone={perpHealth.marginHealth >= 70 ? "positive" : perpHealth.marginHealth >= 40 ? undefined : "negative"}
-              />
-              <Metric
-                label="Funding rate · 8h"
-                value={formatSignedPct(perpHealth.fundingRate, 4)}
-                caption={perpHealth.fundingRate >= 0 ? "Received" : "Paid"}
-              />
-            </> : <>
-              <Metric
-                label="Return · 30D"
-                value={local ? MISSING : formatSignedPct(farm.performance)}
-                tone={local ? undefined : toneOf(farm.performance)}
-              />
-              {farm.type === "SPOT" && spotHealth ? (
-                <Metric
-                  label={<LabelTip label="Impermanent loss">Value lost versus simply holding the pool tokens.</LabelTip>}
-                  value={formatSignedPct(spotHealth.impermanentLoss)}
-                />
-              ) : (
-                <Metric
-                  label="LPs"
-                  value={local ? MISSING : formatCount(financial.activeLps)}
-                  caption={local ? undefined : `Largest ${formatPct(financial.topHolderPct, 1)} of TVL`}
-                />
-              )}
-            </>}
-          </div>
-          {farm.type === "PERPETUAL" && !local && <PerpBalanceStrip farm={farm} action />}
-          {farm.type === "PERPETUAL" && <FarmPerpMarkets farm={farm} />}
-          {enhanced && farm.type === "SPOT" && spotHealth && <section className="panel spot-composition-panel"><div className="panel-heading"><div><h3>Asset composition</h3><p>Current token weights in the pool position.</p></div></div><div className="composition-track">{spotHealth.assets.map((asset) => <i key={asset.asset} style={{ width: `${asset.weight}%` }} title={`${asset.asset} ${asset.weight}%`} />)}</div><div className="composition-assets">{spotHealth.assets.map((asset) => <span key={asset.asset}><AssetIcon symbol={asset.asset} size={22} /><strong>{asset.asset}</strong><small>{asset.weight}%</small></span>)}</div></section>}
-          {!local ? (
-            <div className="farm-overview-story">
-              <section className="panel farm-performance-panel">
-                <div className="panel-heading">
-                  <h3>TVL</h3>
-                  <div className="segmented" role="group" aria-label="Chart range">
-                    {DETAIL_PERIODS.map((d) => (
-                      <button
-                        className={period === d ? "active" : ""}
-                        aria-pressed={period === d}
-                        key={d}
-                        onClick={() => setPeriod(d)}
-                      >
-                        {d}D
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {tvlPoints.length > 1 ? (
-                  <TradingViewPerformanceChart points={tvlPoints} days={period} label="TVL" endTime={tvlHistory.at(-1)?.time} />
-                ) : (
-                  <EmptyState title="Not enough history" description="The chart fills in after the first full day live." />
-                )}
-              </section>
-              <FarmActivityCard farm={farm} transactions={transactions} onViewAll={() => setActiveTab("Transactions")} />
-            </div>
-          ) : (
-            <EmptyState
-              title="Performance begins after deployment"
-              description="Scenario results are available in the creation flow."
-            />
-          )}
-          {activeTab === "Overview" && farm.type === "INDEX" && (
-            <IndexAllocationPanel weights={currentIndexWeights} tvl={farm.tvl} />
-          )}
-        </>
-      )}
-      {activeTab === "Strategy" && (
-        <div className="strategy-workspace-grid">
-          <section className="panel strategy-about-card">
-            <div className="panel-heading">
-              <div><span className="eyebrow">STRATEGY DETAILS</span><h3>How {farm.name || "this DTF"} works</h3></div>
-            </div>
-            <p>{description || t.description}</p>
-          </section>
-          <section className="panel strategy-configuration-card">
-            <div className="panel-heading">
-              <div><span className="eyebrow">CONFIGURATION</span><h3>Strategy controls</h3></div>
-              <Badge>{farm.type}</Badge>
-            </div>
-            <div className="review-values">
-              {t.fields.filter((field) => !["name", "description", "asset", "capacity", "risk", "assumedApr", "managementFee", "performanceFee"].includes(field.key)).slice(0, 8).map((f) => (
-                <div key={f.key}>
-                  <span>{f.label}</span>
-                  <strong>
-                    {farm.values[f.key]} {f.unit}
-                  </strong>
-                </div>
-              ))}
-            </div>
-          </section>
-          <section className="panel strategy-risk-card">
-            <div className="panel-heading">
-              <div><span className="eyebrow">RISK &amp; SAFEGUARDS</span><h3>Manager guardrails</h3></div>
-            </div>
-            <div className="health-row"><Shield size={16} />Market risk · asset prices can fall</div>
-            <div className="health-row"><Shield size={16} />Liquidity risk · exits may be delayed</div>
-            <div className="health-row warning-text"><Shield size={16} />Contract verification unavailable</div>
-            {farm.type === "PERPETUAL" && <div className="health-row warning-text"><Shield size={16} />Leverage and liquidation risk · {farm.values.leverage}× configured</div>}
-            <Notice>A risk level is a guide. It does not mean capital is safe.</Notice>
-          </section>
-          <section className="panel strategy-capital-card">
-            <div className="panel-heading"><div><span className="eyebrow">CAPITAL RULES</span><h3>Liquidity &amp; fees</h3></div><Droplets size={18} /></div>
-            <div className="review-values">
-              <div><span>Base token</span><strong className="token-line"><AssetIcon symbol={String(farm.values.asset)} size={20} />{String(farm.values.asset)}</strong></div>
-              <div><span>Available capacity</span><strong>{formatUsdCompact(Math.max(0, Number(farm.values.capacity) - farm.tvl))}</strong></div>
-              <div><span>Withdrawal window</span><strong>24 hours</strong></div>
-              <div><span>Management fee</span><strong>{farm.values.managementFee}% / year</strong></div>
-              <div><span>Performance fee</span><strong>{farm.values.performanceFee}% of gains</strong></div>
-              <div><span>LP concentration</span><strong>Largest {formatPct(financial.topHolderPct, 1)}</strong></div>
-            </div>
-          </section>
-          <section className="panel strategy-operations-card">
-            <div className="panel-heading"><div><span className="eyebrow">ONCHAIN OPERATIONS</span><h3>Contract &amp; execution</h3></div><Network size={18} /></div>
-            <div className="health-row"><Check size={16} />Configuration saved</div>
-            <div className="health-row muted"><Clock3 size={16} />Last rebalance: {local ? "Not deployed" : farm.events.some((event) => /rebalanc/i.test(event)) ? formatDate(farm.updatedAt) : "None recorded"}</div>
-            <button className="button full" onClick={() => setAction("View contract")}>View contract <ExternalLink size={14} /></button>
-          </section>
-        </div>
-      )}
+      {activeTab === "Overview" && <OverviewTab farm={farm} onAction={onAttention} onTab={openTab} />}
+      {activeTab === "Details" && <DetailsTab farm={farm} />}
+      {activeTab === "Assets" && <AssetsTab farm={farm} />}
+      {activeTab === "Transactions" && <TransactionsTab key={ledgerFilter} farm={farm} initialFilter={ledgerFilter} />}
+      {activeTab === "Activity" && <ActivityTab farm={farm} />}
       {activeTab === "Holdings" && <FarmHoldings farm={farm} />}
-      {activeTab === "Your activity" && <FarmManagerActivity farm={farm} />}
-      {activeTab === "Documents" && (
-        <section className="panel">
-          <div className="panel-heading"><div><h3>DTF documents</h3><p>Methodology and disclosures from the Manager.</p></div><FileText size={18} /></div>
-          {(farm.documents || []).length ? farm.documents?.map((document) => (
-            <div className="document-row" key={document.id ?? document.name}><DocIcon type={docExt(document.name, document.type)} size={17} /><div><strong>{document.name}</strong><small>{formatCount(Math.max(1, Math.round(document.size / 1024)))} KB</small></div><Badge>{docExt(document.name, document.type)}</Badge></div>
-          )) : (
-            <EmptyState title="No documents published" description="The Manager has not attached a factsheet or methodology document yet." />
-          )}
-        </section>
-      )}
-      {activeTab === "Transactions" && (
-        <FarmTransactionLedger farm={farm} transactions={transactions} />
-      )}
       {action && (
-        <Modal title={action === "Rebalance index" ? "Rebalance" : action === "Liquidate" ? `Liquidate ${farm.name}` : action} onClose={closeAction}>
-          {action === "View contract" ? (
-            <>
-              <p>A contract address is not available for this DTF yet.</p>
-              <div className="modal-actions"><button className="button primary" onClick={closeAction}>Close</button></div>
-            </>
-          ) : action === "Liquidate" ? (
+        <Modal title={action === "Rebalance index" ? "Rebalance" : `Liquidate ${farm.name}`} onClose={closeAction}>
+          {action === "Liquidate" ? (
             <LiquidateForm farm={farm} onCancel={closeAction} onConfirm={recordAction} />
           ) : (
             <div className="rebalance-preview">
@@ -2204,155 +1799,12 @@ function FarmDetail({ id, tab, enhanced }: { id: string; tab?: string; enhanced:
               </div>
               <div className="rebalance-estimates"><span>Est. price impact <strong>0.04%</strong></span><span>Est. network fee <strong>$1.82</strong></span><span>Drift after rebalance <strong>0.0pp</strong></span></div>
               {actionError && <p className="field-error" role="alert">{actionError}</p>}
-              <div className="modal-actions"><button className="button" onClick={closeAction}>Cancel</button><button className="button primary" onClick={confirmAction}><ArrowsClockwise size={16} /> Confirm rebalance</button></div>
+              <div className="modal-actions"><button className="button" onClick={closeAction}>Cancel</button><button className="button primary" onClick={confirmRebalance}><ArrowsClockwise size={16} /> Confirm rebalance</button></div>
             </div>
           )}
         </Modal>
       )}
-    </>
-  );
-}
-
-function FarmPerpMarkets({ farm }: { farm: Farm }) {
-  const [search, setSearch] = useState("");
-  const markets = searchPerpetualMarkets(search);
-  const configuredPair = perpetualPair(farm);
-  const local = farm.source === "local";
-  return (
-    <section className="panel farm-perp-markets">
-      <div className="farm-perp-markets-head">
-        <div>
-          <h2>Perp markets</h2>
-          <p>Perpetual markets on {String(farm.values.venue || "the configured venue")}.</p>
-        </div>
-        <div className="farm-perp-market-actions">
-          <div className="farm-margin-chip"><span>DTF margin</span><strong>{Number(farm.values.margin).toLocaleString()} {String(farm.values.asset)}</strong></div>
-          <label className="market-search farm-market-search">
-            <Search size={16} />
-            <input aria-label="Search Perp markets" placeholder="Search market" value={search} onChange={(event) => setSearch(event.target.value)} />
-            {search && <button aria-label="Clear Perp market search" onClick={() => setSearch("")}><X size={13} /></button>}
-          </label>
-        </div>
-      </div>
-      {markets.length ? (
-        <div className="farm-perp-table-wrap">
-          <table className="farm-perp-table">
-            <thead><tr><th>Market</th><th>Mark price</th><th>24h change</th><th>24h volume</th><th>Funding / 8h</th><th>Max leverage</th><th><span className="sr-only">Action</span></th></tr></thead>
-            <tbody>
-              {markets.map((market) => {
-                const pair = marketPair(market);
-                const configured = pair === configuredPair;
-                const marketPrecision = market.price > 10_000 ? 0 : market.price < 1 ? 3 : 2;
-                return (
-                  <tr key={pair}>
-                    <td data-label="Market">
-                      <span className="farm-market-identity">
-                        <span className="pair-icons"><AssetIcon symbol={market.base} size={27} /><AssetIcon symbol={market.quote} size={21} /></span>
-                        <span><strong>{pair}</strong><small>{configured ? "Configured pair" : `${market.group} market`}</small></span>
-                      </span>
-                    </td>
-                    <td data-label="Mark price"><strong>{market.price.toLocaleString(undefined, { minimumFractionDigits: marketPrecision, maximumFractionDigits: marketPrecision })}</strong> <small>{market.quote}</small></td>
-                    <td data-label="24h change"><strong className={market.change >= 0 ? "positive" : "warning-text"}>{market.change >= 0 ? "+" : ""}{market.change}%</strong></td>
-                    <td data-label="24h volume">{market.volume}</td>
-                    <td data-label="Funding / 8h"><span className={market.funding >= 0 ? "positive" : "warning-text"}>{market.funding}%</span></td>
-                    <td data-label="Max leverage">{market.maxLeverage}×</td>
-                    <td>
-                      {!local ? (
-                        <Link className="button small farm-market-trade" href={farmTradeHref(farm.id, pair)}>Trade <ArrowUpRight size={14} /></Link>
-                      ) : <span className="muted">Deploy to trade</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="market-empty"><Search size={20} /><strong>No matching market</strong><span>Try a token symbol such as BTC, ETH, or USDC.</span></div>
-      )}
-    </section>
-  );
-}
-
-function FarmActivityCard({ farm, transactions, onViewAll }: { farm: Farm; transactions: FarmTransaction[]; onViewAll: () => void }) {
-  const managerActions = farm.events
-    .filter((event) => /rebalance|deploy|pause|update/i.test(event))
-    .slice(-2)
-    .reverse()
-    .map((event, index) => ({
-      id: `manager-${index}-${event}`,
-      role: "Manager",
-      title: /rebalance/i.test(event) ? "Portfolio rebalanced" : /deploy/i.test(event) ? "DTF deployed" : "DTF configuration updated",
-      detail: /rebalance/i.test(event) ? "Target weights restored" : event.split(" · ")[0],
-      time: index === 0 ? "Just now" : "2h ago",
-      kind: "manager" as const,
-    }));
-  const fallbackManager = {
-    id: "manager-review",
-    role: "Manager",
-    title: farm.type === "INDEX" ? "Allocation reviewed" : farm.type === "SPOT" ? "Yield route reviewed" : "Margin health reviewed",
-    detail: farm.type === "INDEX" ? "No execution submitted" : "Strategy remains within guardrails",
-    time: "2h ago",
-    kind: "manager" as const,
-  };
-  const lpActions = transactions.slice(0, 4).map((transaction) => ({
-    id: transaction.hash,
-    role: "LP",
-    title: transaction.type === "Deposit" ? "Capital deposited" : "Capital withdrawn",
-    detail: `${transaction.type === "Deposit" ? "+" : "−"}${transaction.amount.toLocaleString()} ${String(farm.values.asset || "USDC")} · ${shortAddress(transaction.wallet)}`,
-    time: new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(
-      Math.max(-30, Math.round((Date.parse(transaction.timestamp) - Date.now()) / 3_600_000)),
-      "hour",
-    ),
-    kind: transaction.type === "Deposit" ? "deposit" as const : "withdrawal" as const,
-  }));
-  const items = [...(managerActions.length ? managerActions : [fallbackManager]), ...lpActions].slice(0, 5);
-
-  return (
-    <section className="panel farm-activity-card">
-      <div className="panel-heading">
-        <div><h3>Activity</h3><p>Manager and LP actions in this DTF.</p></div>
-      </div>
-      <div className="farm-activity-list">
-        {items.map((item) => (
-          <div className={`farm-activity-item ${item.kind}`} key={item.id}>
-            <span className="activity-icon">{item.kind === "manager" ? <ArrowsClockwise size={16} /> : item.kind === "deposit" ? <ArrowDown size={16} /> : <ArrowUpRight size={16} />}</span>
-            <span><small>{item.role}</small><strong>{item.title}</strong><em>{item.detail}</em></span>
-            <time>{item.time}</time>
-          </div>
-        ))}
-      </div>
-      <button className="text-link activity-view-all" onClick={onViewAll}>View LP transactions <ArrowRight size={14} /></button>
-    </section>
-  );
-}
-
-function IndexAllocationPanel({ weights, tvl }: { weights: ReturnType<typeof indexWeights>; tvl: number }) {
-  const colors = ["#f5a524", "#818cf8", "#f472b6", "#5fd0ae", "#61a5fa"];
-  const flagged = weights.filter((weight) => weight.flagged);
-  return (
-    <section className="panel index-allocation-panel">
-      <div className="panel-heading">
-        <div><span className="eyebrow">PORTFOLIO CONTROL</span><h3>Asset weights vs. target</h3><p>Current allocation against the Manager&apos;s targets.</p></div>
-        {flagged.length ? <span className="allocation-alert"><Shield size={15} />{flagged.length} asset{flagged.length === 1 ? "" : "s"} over threshold</span> : <Badge tone="mint">ON TARGET</Badge>}
-      </div>
-      <div className="allocation-comparison">
-        <div><span><i className="current-dot" />Current allocation</span><strong>100%</strong></div>
-        <div className="allocation-segments current">{weights.map((weight, index) => <i key={weight.asset} style={{ width: `${weight.current}%`, background: colors[index % colors.length] }}><span>{weight.weight >= 12 ? `${weight.asset} ${weight.current.toFixed(0)}%` : ""}</span></i>)}</div>
-        <div><span><i className="target-dot" />Target model</span><strong>100%</strong></div>
-        <div className="allocation-segments target">{weights.map((weight, index) => <i key={weight.asset} style={{ width: `${weight.weight}%`, background: colors[index % colors.length] }}><span>{weight.weight >= 12 ? `${weight.weight.toFixed(0)}%` : ""}</span></i>)}</div>
-      </div>
-      <div className="allocation-assets">
-        {weights.map((weight, index) => (
-          <div className={weight.flagged ? "flagged" : ""} key={weight.asset}>
-            <span className="allocation-asset-name"><AssetIcon symbol={weight.asset} size={24} /><span><strong>{weight.asset}</strong><small>{money((weight.current / 100) * tvl, true)}</small></span></span>
-            <span><small>Current</small><strong>{weight.current.toFixed(1)}%</strong></span>
-            <span><small>Target</small><strong>{weight.weight.toFixed(1)}%</strong></span>
-            <b style={{ color: weight.flagged ? "var(--warning)" : colors[index % colors.length] }}>{weight.drift >= 0 ? "+" : ""}{weight.drift.toFixed(1)}pp</b>
-          </div>
-        ))}
-      </div>
-    </section>
+    </div>
   );
 }
 
@@ -2378,6 +1830,10 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
   const [leverage, setLeverage] = useState(2);
   const [timeframe, setTimeframe] = useState("1H");
   const [limitPrice, setLimitPrice] = useState("");
+  const [timeInForce, setTimeInForce] = useState<"GTC" | "IOC" | "ALO">("GTC");
+  const [tpslOpen, setTpslOpen] = useState(false);
+  const [takeProfit, setTakeProfit] = useState("");
+  const [stopLoss, setStopLoss] = useState("");
   const [orderError, setOrderError] = useState("");
   const [marketQuery, setMarketQuery] = useState("");
   const [marketGroup, setMarketGroup] = useState<"All" | "Major" | "Alt">("All");
@@ -2435,8 +1891,7 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
     return () => window.clearInterval(timer);
   }, []);
 
-  if (!app.ready)
-    return <div className="loading-shell"><div className="skeleton" /></div>;
+  if (!app.ready) return <PageSkeleton variant="trade" />;
   if (!farm || farm.type !== "PERPETUAL")
     return (
       <EmptyState
@@ -2530,6 +1985,12 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
   const liquidationMove = Math.max(2.5, 92 / leverage);
   const liquidationReference = Number.isFinite(executionPrice) && executionPrice > 0 ? executionPrice : market.price;
   const liquidationPrice = liquidationReference * (side === "Long" ? 1 - liquidationMove / 100 : 1 + liquidationMove / 100);
+  // Account summary for the DTF's venue account. Preview: derived from the DTF's demo margin.
+  const portfolioValue = Math.max(0, configuredMargin + pnl);
+  const maintenanceMargin = positionSize / (2 * Math.max(1, positionMarket.maxLeverage));
+  const accountLeverage = portfolioValue > 0 ? positionSize / portfolioValue : 0;
+  const orderExposure = portfolioValue > 0 ? orderNotional / portfolioValue : 0;
+  const venue = venueOf(farm);
   const displayedSize = sizeUnit === "base"
     ? size
     : size && Number.isFinite(executionPrice) && executionPrice > 0
@@ -2595,6 +2056,29 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
       setOrderError("Enter a valid limit price.");
       return;
     }
+    if (orderType === "Limit") {
+      const crosses = requestedSide === "Long" ? executionPrice >= market.price : executionPrice <= market.price;
+      if (timeInForce === "ALO" && crosses) {
+        setOrderError("A post-only (ALO) order can't match right away. Move the limit price away from the market.");
+        return;
+      }
+      if (timeInForce === "IOC" && !crosses) {
+        setOrderError("An IOC order cancels if it can't fill now. Set the limit price at or through the market.");
+        return;
+      }
+    }
+    const tp = Number(takeProfit);
+    const sl = Number(stopLoss);
+    if (tpslOpen && !reduceOnly) {
+      if (takeProfit && !(tp > 0 && (requestedSide === "Long" ? tp > executionPrice : tp < executionPrice))) {
+        setOrderError(`Take profit must be ${requestedSide === "Long" ? "above" : "below"} the entry price.`);
+        return;
+      }
+      if (stopLoss && !(sl > 0 && (requestedSide === "Long" ? sl < executionPrice : sl > executionPrice))) {
+        setOrderError(`Stop loss must be ${requestedSide === "Long" ? "below" : "above"} the entry price.`);
+        return;
+      }
+    }
     setOrderError("");
     setIsSubmittingOrder(true);
     const order = {
@@ -2620,6 +2104,9 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
         quantity: numericSize,
         reduceOnly,
       });
+        if (tpslOpen && !reduceOnly) {
+          updated.values = { ...updated.values, demoTakeProfit: takeProfit ? tp : "", demoStopLoss: stopLoss ? sl : "" };
+        }
         app.saveFarm(updated);
         app.orderToast.update(toastId, {
           status: "filled",
@@ -2627,6 +2114,8 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
           remaining: Number(updated.values.demoTradeQuantity || 0),
         });
         setSize("");
+        setTakeProfit("");
+        setStopLoss("");
         setOrderError("");
       } catch (error) {
         app.orderToast.update(toastId, { status: "rejected", rawError: error });
@@ -2758,10 +2247,10 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
                 <div><span>Current position</span><button type="button" className="position-value-toggle" aria-label={`Show current position in ${positionDisplay === "base" ? quote : base}`} onClick={() => setPositionDisplay((value) => value === "base" ? "quote" : "base")}><strong>{positionDisplay === "base" ? `${(positionMatchesMarket ? positionQuantity : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, market.quantityPrecision) })} ${base}` : `${(positionMatchesMarket ? positionSize : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`}</strong><ArrowsDownUp size={12} /></button></div>
               </div>
               {orderType === "Limit" && (
-                <label className="field"><span>Limit price</span><div className="input-wrap"><input aria-label="Limit price" type="number" min="0" placeholder={formattedPrice} value={limitPrice} onChange={(event) => {
-                  const next = event.target.value;
-                  setLimitPrice(next);
-                }} /><small>{quote}</small></div></label>
+                <div className="limit-price-row">
+                  <label className="field"><span>Limit price ({quote})</span><div className="input-wrap"><input aria-label="Limit price" type="number" min="0" placeholder={formattedPrice} value={limitPrice} onChange={(event) => setLimitPrice(event.target.value)} /><button type="button" className="limit-mid" onClick={() => setLimitPrice(String(market.price))}>Mid</button></div></label>
+                  <label className="field limit-tif"><span>Time in force</span><div className="limit-tif-wrap"><select aria-label="Time in force" value={timeInForce} onChange={(event) => setTimeInForce(event.target.value as "GTC" | "IOC" | "ALO")}><option value="GTC">GTC</option><option value="IOC">IOC</option><option value="ALO">ALO</option></select><ChevronDown size={12} /></div></label>
+                </div>
               )}
               <label className="field size-field"><div className="input-wrap size-input-wrap"><span className="size-input-label">Size</span><input aria-label="Size" type="number" min="0" step={sizeUnit === "base" ? 10 ** -market.quantityPrecision : .01} placeholder="0" value={displayedSize} onChange={(event) => setOrderSizeInput(event.target.value)} /><span className="size-unit-control"><span>{sizeUnit === "base" ? base : quote}</span><button type="button" className="size-unit-toggle" aria-label={`Enter size in ${sizeUnit === "base" ? quote : base}`} onClick={() => setSizeUnit((value) => value === "base" ? "quote" : "base")}><ArrowsDownUp size={12} /></button></span></div></label>
               <PositionSizeSlider value={sizePercentage} onChange={setSizeFromPercentage} disabled={maxSize <= 0 || (orderType === "Limit" && (!Number.isFinite(executionPrice) || executionPrice <= 0))} />
@@ -2774,14 +2263,19 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
                 }} />
                 <span>Reduce only</span>
               </label>
-              <div className="trade-order-summary compact pre-submit-metrics">
-                <TradeMetricRow label="Liquidation price" value={numericSize > 0 ? `${liquidationPrice.toLocaleString(undefined, { maximumFractionDigits: precision })} ${quote}` : "—"} help="Estimated price where the position could be liquidated based on the selected side and leverage." />
-                <TradeMetricRow label="Order value" value={`${orderNotional.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`} help="Total notional value of this order at its expected execution price." />
-                <TradeMetricRow label="Margin required" value={`${estimatedMargin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`} help="Collateral reserved for this order after applying the selected leverage." />
-                <TradeMetricRow label="Slippage" value={`Est ${estimatedSlippage.toFixed(2)}% / Max ${maximumSlippage.toFixed(2)}%`} help="Expected price movement on execution, and the most this order allows." />
-                <TradeMetricRow label="Fees (maker/taker)" value="0.0150% / 0.0350%" help="Maker fees apply when an order adds liquidity. Taker fees apply when it executes against resting liquidity." />
-                <TradeMetricRow label="Network fee" value={MISSING} help="Orders are placed on the execution venue and do not need a wallet transaction, so there is no network fee." />
-              </div>
+              <label className={`reduce-only-checkbox ${reduceOnly ? "disabled" : ""}`}>
+                <input type="checkbox" checked={tpslOpen && !reduceOnly} disabled={reduceOnly} onChange={(event) => setTpslOpen(event.target.checked)} />
+                <span>Take profit / Stop loss</span>
+              </label>
+              {tpslOpen && !reduceOnly && (
+                <div className="tpsl-fields">
+                  <label className="field"><span>Take profit</span><div className="input-wrap"><input aria-label="Take profit price" type="number" min="0" placeholder="Price" value={takeProfit} onChange={(event) => setTakeProfit(event.target.value)} /><small>{quote}</small></div></label>
+                  <label className="field"><span>Stop loss</span><div className="input-wrap"><input aria-label="Stop loss price" type="number" min="0" placeholder="Price" value={stopLoss} onChange={(event) => setStopLoss(event.target.value)} /><small>{quote}</small></div></label>
+                </div>
+              )}
+              {configuredMargin <= 0 && (
+                <Notice tone="warning">Trading opens once {venue} has collateral. <Link href={farmBridgeHref(farm.id)}>Bridge assets to {venue}</Link> first.</Notice>
+              )}
               {orderError && <p className="field-error" role="alert">{orderError}</p>}
               <div className="trade-submit-grid">
                 <button className="button trade-submit long" disabled={isSubmittingOrder || (reduceOnly && positionSide !== "Short")} onClick={() => { setSide("Long"); placeOrder("Long"); }}>
@@ -2791,6 +2285,26 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
                   {isSubmittingOrder && side === "Short" ? "Placing…" : `Short ${base}`}
                 </button>
               </div>
+              <div className="trade-order-summary compact pre-submit-metrics">
+                <TradeMetricRow label="Liquidation price" value={numericSize > 0 ? `${liquidationPrice.toLocaleString(undefined, { maximumFractionDigits: precision })} ${quote}` : "—"} help="Estimated price where the position could be liquidated based on the selected side and leverage." />
+                <TradeMetricRow label="Order value" value={`${orderNotional.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`} help="Total notional value of this order at its expected execution price." />
+                <TradeMetricRow label="Margin required" value={`${estimatedMargin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`} help="Collateral reserved for this order after applying the selected leverage." />
+                <TradeMetricRow label="Order exposure" value={orderExposure > 0 ? `${orderExposure.toFixed(2)}×` : "—"} tone={orderExposure > market.maxLeverage ? "warning-text" : undefined} help="Order value as a multiple of the account's portfolio value." />
+                <TradeMetricRow label="Max leverage" value={`${market.maxLeverage}×`} help={`The most leverage ${venue} allows on ${pair}.`} />
+                <TradeMetricRow label="Slippage" value={orderType === "Market" ? `Est ${estimatedSlippage.toFixed(2)}% / Max ${maximumSlippage.toFixed(2)}%` : "Limit price"} help="Expected price movement on execution, and the most this order allows. Limit orders fill at your price or better." />
+                <TradeMetricRow label="Fees (maker/taker)" value="0.0150% / 0.0350%" help="Maker fees apply when an order adds liquidity. Taker fees apply when it executes against resting liquidity." />
+                <TradeMetricRow label="Trading limit" value="No limit" help="No per-order cap is set for this DTF beyond available margin." />
+                <TradeMetricRow label="Network fee" value={MISSING} help="Orders are placed on the execution venue and do not need a wallet transaction, so there is no network fee." />
+              </div>
+              <section className="trade-account-summary" aria-labelledby="trade-account-title">
+                <h3 id="trade-account-title">Account summary <Badge tone="neutral">Preview</Badge></h3>
+                <div className="trade-order-summary compact">
+                  <TradeMetricRow label="Portfolio value" value={`$${portfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} help={`Collateral on ${venue} plus unrealized PnL.`} />
+                  <TradeMetricRow label="Unrealized PnL" value={`${pnl >= 0 ? "+" : "-"}$${Math.abs(pnl).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} tone={pnl > 0 ? "positive" : pnl < 0 ? "warning-text" : undefined} help="Profit or loss on open positions at the current mark price." />
+                  <TradeMetricRow label="Maintenance margin" value={`$${maintenanceMargin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} help="The margin open positions need to avoid liquidation." />
+                  <TradeMetricRow label="Account leverage" value={`${accountLeverage.toFixed(2)}×`} help="Open position value divided by portfolio value." />
+                </div>
+              </section>
           </div>
         </aside>
       </div>
@@ -2808,8 +2322,8 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
         <div className="trading-activity-table-wrap">
           {activityTab === "positions" && (
             <table className="trading-activity-table positions-activity-table">
-              <thead><tr><th>Market</th><th>Side</th><th>Size</th><th>Entry price</th><th>Mark price</th><th>Leverage</th><th>Unrealized PnL</th></tr></thead>
-              <tbody>{positionSize ? <tr><td><strong>{positionPair}</strong></td><td className={positionSide === "Long" ? "positive" : "warning-text"}>{positionSide}</td><td>{positionQuantity.toLocaleString(undefined, { maximumFractionDigits: positionMarket.quantityPrecision })} {positionMarket.base}<small>{positionSize.toLocaleString(undefined, { maximumFractionDigits: 2 })} {positionQuote}</small></td><td>{entryPrice.toLocaleString()}</td><td>{positionMarket.price.toLocaleString()}</td><td>{positionLeverage}×</td><td className={pnl >= 0 ? "positive" : "warning-text"}>{pnl >= 0 ? "+" : ""}{pnl.toFixed(2)} {positionQuote}</td></tr> : <tr className="activity-empty-row"><td colSpan={7}>No open position.</td></tr>}</tbody>
+              <thead><tr><th>Market</th><th>Side</th><th>Size</th><th>Entry price</th><th>Mark price</th><th>Leverage</th><th>Unrealized PnL</th><th>TP / SL</th></tr></thead>
+              <tbody>{positionSize ? <tr><td><strong>{positionPair}</strong></td><td className={positionSide === "Long" ? "positive" : "warning-text"}>{positionSide}</td><td>{positionQuantity.toLocaleString(undefined, { maximumFractionDigits: positionMarket.quantityPrecision })} {positionMarket.base}<small>{positionSize.toLocaleString(undefined, { maximumFractionDigits: 2 })} {positionQuote}</small></td><td>{entryPrice.toLocaleString()}</td><td>{positionMarket.price.toLocaleString()}</td><td>{positionLeverage}×</td><td className={pnl >= 0 ? "positive" : "warning-text"}>{pnl >= 0 ? "+" : ""}{pnl.toFixed(2)} {positionQuote}</td><td>{Number(farm.values.demoTakeProfit) ? Number(farm.values.demoTakeProfit).toLocaleString() : "—"} / {Number(farm.values.demoStopLoss) ? Number(farm.values.demoStopLoss).toLocaleString() : "—"}</td></tr> : <tr className="activity-empty-row"><td colSpan={8}>No open position.</td></tr>}</tbody>
             </table>
           )}
           {activityTab === "open" && (
@@ -2910,14 +2424,14 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
   );
 }
 
-function TradeMetricRow({ label, value, help }: { label: string; value: string; help: string }) {
+function TradeMetricRow({ label, value, help, tone }: { label: string; value: string; help: string; tone?: string }) {
   return (
     <div>
       <span className="trade-metric-help" tabIndex={0} aria-label={`${label}. ${help}`}>
         {label}
         <span role="tooltip">{help}</span>
       </span>
-      <strong>{value}</strong>
+      <strong className={tone}>{value}</strong>
     </div>
   );
 }

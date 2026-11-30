@@ -2,8 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,7 +9,6 @@ import {
   CheckCircle as CheckCircle2,
   Clock,
   FileDoc as FileCheck2,
-  Plus,
   FloppyDisk as Save,
   Info,
   X,
@@ -36,9 +33,10 @@ import { accessRequestHref, LaunchGate, readyToLaunch } from "./launch-gate";
 import { cleanTicker, demoAddress, demoTxId, tickerFromName } from "@/domain/dtf";
 import { DeployStatus, type DeployRun } from "./deploy-status";
 import { linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
-import { advancedFields, detailsErrors, DetailsStep, IDENTITY_KEYS, identityErrors, IdentityStep } from "./wizard-steps";
+import { detailsErrors, DetailsStep, hiddenDetailKeys, NOT_ASKED, IDENTITY_KEYS, identityErrors, IdentityStep } from "./wizard-steps";
 import { accessKey, type AccessRecord } from "@/domain/access";
 import { useAccessStatus } from "./notifications-panel";
+import { PageSkeleton } from "./loaders";
 
 import {
   Badge,
@@ -51,8 +49,6 @@ import {
   StrategyIcon,
   TemplateIcon,
 } from "./ui";
-
-gsap.registerPlugin(useGSAP);
 
 /**
  * Three visible stages. Internal step indices (persisted on drafts as `farm.step`) keep the
@@ -76,13 +72,11 @@ export function Wizard({ farmId }: { farmId?: string }) {
   const [type, setType] = useState<StrategyType | null>(null);
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [success, setSuccess] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [saveLabel, setSaveLabel] = useState("Not saved yet");
   const heading = useRef<HTMLHeadingElement>(null);
-  const selectionStage = useRef<HTMLDivElement>(null);
   const saveRef = useRef(app.saveFarm);
   saveRef.current = app.saveFarm;
   // Anyone can build a DTF. Sign-in, a wallet and DTF access are checked only at launch.
@@ -134,37 +128,6 @@ export function Wizard({ farmId }: { farmId?: string }) {
     }
     setInitialized(true);
   }, [app.ready, app.farms, editingExisting, farmId, initialized]);
-  useGSAP(
-    () => {
-      if (!type || step !== 0) return;
-      const reduceMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      if (reduceMotion) return;
-      gsap.fromTo(
-        ".template-reveal",
-        { autoAlpha: 0, y: 46 },
-        { autoAlpha: 1, y: 0, duration: 0.72, ease: "power3.out" },
-      );
-      gsap.fromTo(
-        ".template-reveal .template-card",
-        { autoAlpha: 0, y: 24 },
-        {
-          autoAlpha: 1,
-          y: 0,
-          duration: 0.48,
-          stagger: 0.045,
-          ease: "power2.out",
-          delay: 0.12,
-        },
-      );
-    },
-    {
-      dependencies: [type, step],
-      scope: selectionStage,
-      revertOnUpdate: true,
-    },
-  );
   useEffect(() => {
     if (!farm || success) return;
     setSaveLabel("Saving…");
@@ -242,12 +205,12 @@ export function Wizard({ farmId }: { farmId?: string }) {
         step === 1
           ? identityErrors(values)
           : {
-              ...Object.fromEntries(Object.entries(all).filter(([key]) => !IDENTITY_KEYS.has(key))),
+              // Fields not asked for in the flow keep template defaults, so they can't block it here.
+              ...Object.fromEntries(Object.entries(all).filter(([key]) => !IDENTITY_KEYS.has(key) && !hiddenDetailKeys(t).has(key))),
               ...detailsErrors(farm, values),
             };
       setErrors(e);
       if (Object.keys(e).length) {
-        if (step === 2 && advancedFields(t).some((f) => e[f.key])) setShowAdvanced(true);
         requestAnimationFrame(() =>
           document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
         );
@@ -256,12 +219,22 @@ export function Wizard({ farmId }: { farmId?: string }) {
     }
     go(stages[Math.min(stageOf(step) + 1, stages.length - 1)].step);
   }
-  function selectTemplate(id: string) {
-    const selected = templateById(id)!;
-    const created = makeFarm(selected, farm?.id || crypto.randomUUID());
-    setFarm(created);
-    setType(selected.type);
+  /** Picks a strategy type and goes straight to Identity, starting from that type's defaults. */
+  function chooseType(next: StrategyType) {
+    let base = farm && farm.type === next ? farm : null;
+    if (!base) {
+      base = makeFarm(templates.find((item) => item.type === next)!, farm?.id || crypto.randomUUID());
+      base.name = "";
+      base.values.name = "";
+      base.values.tokenName = "";
+    }
+    setType(next);
     setAccepted(false);
+    setErrors({});
+    setFarm({ ...base, step: 1, updatedAt: new Date().toISOString() });
+    setStep(1);
+    requestAnimationFrame(() => heading.current?.focus());
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
   /**
    * Walks the deployment through wallet → submit → confirm, then marks the DTF live. Preview only:
@@ -352,12 +325,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
     }
   }
   if (!app.ready || !initialized)
-    return (
-      <div className="loading-shell">
-        <div className="skeleton" />
-        <div className="skeleton" />
-      </div>
-    );
+    return <PageSkeleton variant="form" label="Loading DTF builder" />;
   if (farmId && !app.farms.some((f) => f.id === farmId))
     return (
       <EmptyState
@@ -423,9 +391,9 @@ export function Wizard({ farmId }: { farmId?: string }) {
     editingExisting ? "Review & save" : "Review & deploy",
   ];
   const descriptions = [
-    "Pick a strategy type, then start from a template. You can change the details next.",
+    "Pick a strategy type. You can change the details next.",
     "Name and brand it. This is what LPs see first.",
-    "Pick its markets and set your fees. Everything else comes from the template.",
+    "Pick its markets and set your fees. Everything else starts from sensible defaults.",
     editingExisting
       ? "Check everything once, then save your changes."
       : "Check everything once. You can edit any section before deploying.",
@@ -456,7 +424,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
             <X size={15} />
           </Link>
           <strong>{editingExisting ? "Edit DTF" : "New DTF"}</strong>
-          {t && farm && <span>· {t.name}</span>}
+          {farm && <span>· {typeName[farm.type]}</span>}
         </div>
         <div className="wizard-bar-actions">
           <span className="save-status">
@@ -492,32 +460,14 @@ export function Wizard({ farmId }: { farmId?: string }) {
         <p>{descriptions[stage]}</p>
       </div>
       {step === 0 && (
-        <div
-          ref={selectionStage}
-          className={`strategy-selection-stage ${type ? "has-selection" : ""}`}
-        >
-          <div className="selection-section-heading">
-            <div>
-              <span>Strategy</span>
-              <strong>
-                {type ? "Strategy selected" : "Choose a strategy"}
-              </strong>
-            </div>
-            {type && <small>Switch strategy to compare templates.</small>}
-          </div>
-          <div className="family-grid creation-families compactable-families">
+        <div className={`strategy-selection-stage ${type ? "has-selection" : ""}`}>
+          <div className="family-grid creation-families">
             {families.map((f) => (
               <button
                 key={f.type}
                 aria-pressed={type === f.type}
                 className={`family-card ${f.type.toLowerCase()} ${type === f.type ? "selected" : ""}`}
-                onClick={() => {
-                  if (type !== f.type) {
-                    setFarm(null);
-                    setAccepted(false);
-                  }
-                  setType(f.type);
-                }}
+                onClick={() => chooseType(f.type)}
               >
                 <div className="card-top">
                   <span className="icon-tile">
@@ -536,83 +486,6 @@ export function Wizard({ farmId }: { farmId?: string }) {
               </button>
             ))}
           </div>
-          {type && (
-            <section className="template-reveal" aria-live="polite">
-              <div className="selection-section-heading template-heading">
-                <div>
-                  <span>Template</span>
-                  <strong>Choose a template</strong>
-                </div>
-                <small>
-                  {templates.filter((item) => item.type === type).length} templates
-                </small>
-              </div>
-              <div className="template-grid creation-template-grid">
-                {templates
-                  .filter((item) => item.type === type)
-                  .map((item, index) => {
-                    const picked = farm?.templateId === item.id && Boolean(farm?.values.name);
-                    return (
-                    <button
-                      key={item.id}
-                      className={`template-card ${picked ? "selected" : ""}`}
-                      aria-pressed={picked}
-                      onClick={() => selectTemplate(item.id)}
-                    >
-                      <div className="card-top">
-                        <span className={`icon-tile ${item.type.toLowerCase()}`}>
-                          <TemplateIcon id={item.id} type={item.type} />
-                        </span>
-                        {picked ? (
-                          <span className="selection-dot"><Check size={13} /></span>
-                        ) : index === 0 ? (
-                          <span className="tag">RECOMMENDED</span>
-                        ) : null}
-                      </div>
-                      <h3>{item.name}</h3>
-                      <p>{item.description}</p>
-                      <div className="template-meta">
-                        <span>{item.complexity}</span>
-                      </div>
-                      <div className="template-bottom">
-                        <span className="template-assets">
-                          <AssetList symbols={item.assets} size={17} />
-                          <span>/ {item.protocols[0]}</span>
-                        </span>
-                      </div>
-                    </button>
-                    );
-                  })}
-                <button
-                  className="template-card scratch-card"
-                  onClick={() => {
-                    const selected = templates.find((item) => item.type === type)!;
-                    const created = makeFarm(selected, crypto.randomUUID());
-                    created.name = "";
-                    created.values.name = "";
-                    setFarm({ ...created, step: 1 });
-                    setStep(1);
-                    window.scrollTo({ top: 0 });
-                  }}
-                >
-                  <div className="card-top">
-                    <span className="icon-tile scratch">
-                      <Plus size={22} />
-                    </span>
-                  </div>
-                  <h3>Start from scratch</h3>
-                  <p>Begin with the required fields only and set everything yourself.</p>
-                  <div className="template-meta">
-                    <span>Custom</span>
-                  </div>
-                  <div className="template-bottom">
-                    <span className="template-assets">Required fields only</span>
-                    <ArrowRight size={17} />
-                  </div>
-                </button>
-              </div>
-            </section>
-          )}
         </div>
       )}
       {stage === 3 && farm && t && (
@@ -723,8 +596,6 @@ export function Wizard({ farmId }: { farmId?: string }) {
                 errors={errors}
                 change={change}
                 setErrors={setErrors}
-                showAdvanced={showAdvanced}
-                setShowAdvanced={setShowAdvanced}
               />
             )}
           </div>
@@ -783,8 +654,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
                 {farm.type === "INDEX" && (
                   <div><dt>Assets</dt><dd><AssetList symbols={allocations.map((a) => a.asset)} size={16} /></dd></div>
                 )}
-                <div><dt>TVL capacity</dt><dd>{money(Number(values.capacity), true)}</dd></div>
-                <div><dt>Fees</dt><dd>{`${values.managementFee}% · ${values.performanceFee}%`}</dd></div>
+                <div><dt>Performance fee</dt><dd>{`${values.performanceFee}%`}</dd></div>
                 <div><dt>Visibility</dt><dd>{values.visibility === "Private" ? "Private" : "Public"}</dd></div>
               </dl>
             </article>
@@ -896,7 +766,9 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
     return f?.unit ? `${n} ${f.unit}` : String(n);
   };
   const has = (key: string) => Boolean(field(key)) && v[key] !== undefined;
-  const pick = (pairs: [string, string][]) => pairs.filter(([, key]) => has(key)).map(([label, key]) => [label, fmt(key)] as [string, React.ReactNode]);
+  // Values the flow doesn't ask for come from the template; label them so the manager knows.
+  const pick = (pairs: [string, string][]) =>
+    pairs.filter(([, key]) => has(key)).map(([label, key]) => [label, NOT_ASKED.has(key) ? `${fmt(key)} · default` : fmt(key)] as [string, React.ReactNode]);
   const description = String(v.description || "").trim();
   const docs = farm.documents?.length ?? 0;
   const links = parseLinks(v.links);

@@ -84,6 +84,7 @@ import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { Missing, Pct } from "./positions";
 import { AssetIcon, EmptyState, LabelTip, NetworkIcon, Tip } from "./ui";
+import { PageSkeleton } from "./loaders";
 
 const withdrawHelp = (dtf: PublicDtf) =>
   `${dtf.lockupDays > 0 ? `Each deposit unlocks ${dtf.lockupDays} days after it is made; a new deposit restarts the lock. ` : ""}Paid from the ${dtf.bufferPct}% buffer. Larger requests are paid as the manager unwinds positions.`;
@@ -95,7 +96,7 @@ export function DtfDetail({ id }: { id: string }) {
   const app = useApp();
   const dtfs = useMemo(() => dtfDirectory(app.farms, app.profile.name), [app.farms, app.profile.name]);
   const dtf = dtfs.find((d) => d.id === id);
-  if (!app.ready) return <div className="dtfd-loading" aria-busy="true"><div className="skeleton" /></div>;
+  if (!app.ready) return <PageSkeleton variant="detail" label="Loading DTF" />;
   if (!dtf)
     return (
       <EmptyState

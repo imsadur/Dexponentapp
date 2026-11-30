@@ -4,7 +4,7 @@ import { logActivity } from "./manager-activity";
 import { tokenPrice } from "./trading";
 
 /**
- * Spot swaps and perp collateral bridging for a manager's DTF. Preview only: quotes use reference
+ * Spot market trades (buy, sell, swap) and perp collateral bridging for a manager's DTF. Preview only: quotes use reference
  * prices and fixed fee estimates, and results are recorded on the DTF locally. Nothing is sent.
  */
 
@@ -46,8 +46,10 @@ export function quoteSwap(from: string, to: string, amountIn: number): SwapQuote
   return { usdIn, amountOut: usdOut / pOut, usdOut, rate: pIn / pOut, priceImpact, fee };
 }
 
-/** Executes a market swap on the DTF's balances. Throws with a user-facing message if it can't. */
-export function applySwap(farm: Farm, from: string, to: string, amountIn: number, now = new Date()): Farm {
+export type TradeSide = "buy" | "sell" | "swap";
+
+/** Executes a market trade on the DTF's balances. Throws with a user-facing message if it can't. */
+export function applySwap(farm: Farm, from: string, to: string, amountIn: number, now = new Date(), side: TradeSide = "swap"): Farm {
   const quote = quoteSwap(from, to, amountIn);
   if (!quote) throw new Error("Enter an amount and choose two different tokens.");
   const balances = spotBalancesUsd(farm);
@@ -60,61 +62,11 @@ export function applySwap(farm: Farm, from: string, to: string, amountIn: number
     next,
     {
       kind: "trade",
-      title: `Swapped ${from} → ${to}`,
+      title: side === "buy" ? `Bought ${to}` : side === "sell" ? `Sold ${from}` : `Swapped ${from} → ${to}`,
       detail: `${fmtUnits(amountIn)} ${from} for ${fmtUnits(quote.amountOut)} ${to}`,
     },
     now,
   );
-}
-
-export type LimitOrder = {
-  id: string;
-  from: string;
-  to: string;
-  amountIn: number;
-  /** USD price of `from` at which the order sells. */
-  target: number;
-  createdAt: string;
-  expiresAt: string;
-};
-
-export const EXPIRY_OPTIONS = [
-  { id: "1H", label: "1H", ms: 3_600_000 },
-  { id: "1D", label: "1D", ms: 86_400_000 },
-  { id: "1W", label: "1W", ms: 7 * 86_400_000 },
-  { id: "30D", label: "30D", ms: 30 * 86_400_000 },
-] as const;
-
-export function limitOrders(farm: Farm): LimitOrder[] {
-  const raw = farm.values.spotLimitOrders;
-  if (typeof raw !== "string" || !raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function placeLimitOrder(farm: Farm, order: Omit<LimitOrder, "id" | "createdAt">, now = new Date()): Farm {
-  if (!(order.amountIn > 0)) throw new Error("Enter an amount.");
-  if (!(order.target > 0)) throw new Error("Enter a target price.");
-  if (order.from === order.to) throw new Error("Choose two different tokens.");
-  if (spotBalanceUnits(farm, order.from) + 1e-9 < order.amountIn) throw new Error(`Insufficient ${order.from} in this DTF.`);
-  const full: LimitOrder = { ...order, id: `lo-${now.getTime()}`, createdAt: now.toISOString() };
-  const next: Farm = { ...farm, values: { ...farm.values, spotLimitOrders: JSON.stringify([...limitOrders(farm), full]) } };
-  return logActivity(
-    next,
-    { kind: "limit", title: `Limit order: sell ${order.from} for ${order.to}`, detail: `${fmtUnits(order.amountIn)} ${order.from} at $${fmtPrice(order.target)}` },
-    now,
-  );
-}
-
-export function cancelLimitOrder(farm: Farm, id: string, now = new Date()): Farm {
-  const order = limitOrders(farm).find((o) => o.id === id);
-  if (!order) return farm;
-  const next: Farm = { ...farm, values: { ...farm.values, spotLimitOrders: JSON.stringify(limitOrders(farm).filter((o) => o.id !== id)) } };
-  return logActivity(next, { kind: "limit", title: "Limit order cancelled", detail: `${fmtUnits(order.amountIn)} ${order.from} at $${fmtPrice(order.target)}` }, now);
 }
 
 export type BridgeDirection = "in" | "out";

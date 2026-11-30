@@ -21,6 +21,7 @@ import {
 import { ownsFarm, type Farm, type User } from "@/domain/strategy";
 import { localDataAdapter, seedFarms } from "@/adapters/data";
 import { SESSION_KEY, type Session } from "@/adapters/auth";
+import { EMPTY_PREVIEW_WALLET, EMPTY_WALLET_FLAG } from "@/domain/preview-scenarios";
 import {
   mapOrderEvent,
   type OrderToastAction,
@@ -80,9 +81,9 @@ type Context = {
 export type Notice = { id: string; kind: "success" | "error"; title: string; body?: string; meta?: string };
 /** Preview wallet address. Nothing is ever signed with it. */
 const DEMO_WALLET = "0x7a3F9c21B4e8D05a6C1f2E9b8D3c4A5e6F7b8C9d";
-const DEMO_WALLET_KEY = "fm:demo-wallet";
+export const DEMO_WALLET_KEY = "fm:demo-wallet";
 /** Set after the user connects a browser wallet, so a reload can restore it without a prompt. */
-const BROWSER_WALLET_KEY = "fm:wallet-connected";
+export const BROWSER_WALLET_KEY = "fm:wallet-connected";
 type OrderToastRecord = { id: string; order: OrderToastOrder; event: OrderToastEvent; view: OrderToastView };
 const AppContext = createContext<Context | null>(null);
 export function useApp() {
@@ -127,8 +128,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (typeof p.name === "string" && typeof p.workspace === "string")
           setProfile(p);
       }
-      if (localStorage.getItem(DEMO_WALLET_KEY) === "1") {
-        setWallet(DEMO_WALLET);
+      const previewWallet = localStorage.getItem(DEMO_WALLET_KEY);
+      if (previewWallet === "1" || previewWallet === EMPTY_WALLET_FLAG) {
+        setWallet(previewWallet === "1" ? DEMO_WALLET : EMPTY_PREVIEW_WALLET);
         setWalletChain("Base");
       }
       const rawSession = localStorage.getItem(SESSION_KEY);
@@ -304,7 +306,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (event.rawError) console.error("Order submission failed", event.rawError);
     setOrderToasts((items) => items.map((item) => item.id === id ? { ...item, event, view: mapOrderEvent(item.order, event) } : item));
   }, []);
-  const myFarms = useMemo(() => farms.filter((farm) => ownsFarm(farm, wallet, DEMO_WALLET)), [farms, wallet]);
+  // The empty preview wallet (preview scenarios) manages only DTFs recorded under it.
+  const myFarms = useMemo(
+    () =>
+      farms.filter((farm) =>
+        wallet === EMPTY_PREVIEW_WALLET ? farm.owner === EMPTY_PREVIEW_WALLET : ownsFarm(farm, wallet, DEMO_WALLET),
+      ),
+    [farms, wallet],
+  );
   return (
     <AppContext.Provider
       value={{

@@ -6,9 +6,6 @@ import { holdingsFor } from "../src/domain/manager-activity";
 import {
   applyBridge,
   applySwap,
-  cancelLimitOrder,
-  limitOrders,
-  placeLimitOrder,
   quoteSwap,
   spotBalanceUnits,
   spotBalancesUsd,
@@ -33,12 +30,11 @@ test("a swap moves value between assets and shows up in holdings", () => {
   assert.throws(() => applySwap(spot, "ETH", "USDC", 1), /Insufficient ETH/);
 });
 
-test("limit orders are stored, validated and cancellable", () => {
-  const placed = placeLimitOrder(spot, { from: "USDC", to: "USDT", amountIn: 1000, target: 1.01, expiresAt: "2026-12-06T00:00:00Z" });
-  const [order] = limitOrders(placed);
-  assert.equal(order.amountIn, 1000);
-  assert.deepEqual(limitOrders(cancelLimitOrder(placed, order.id)), []);
-  assert.throws(() => placeLimitOrder(spot, { from: "USDC", to: "USDT", amountIn: 1e12, target: 1, expiresAt: "" }), /Insufficient/);
+test("buy and sell trades are logged with their side", () => {
+  const bought = applySwap(spot, "USDC", "ETH", 1000, new Date("2026-11-29T10:00:00Z"), "buy");
+  assert.equal(bought.activity?.at(-1)?.title, "Bought ETH");
+  const sold = applySwap(bought, "ETH", "USDC", 0.1, new Date("2026-11-29T10:05:00Z"), "sell");
+  assert.equal(sold.activity?.at(-1)?.title, "Sold ETH");
 });
 
 test("perp balances add up and bridging moves collateral", () => {

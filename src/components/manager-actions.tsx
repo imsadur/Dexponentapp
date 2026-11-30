@@ -1,8 +1,8 @@
 "use client";
-import { ArrowDown, ArrowsClockwise, ArrowsLeftRight, Bridge, CurrencyCircleDollar, Info, RocketLaunch, Target, TrendUp, Warning } from "@phosphor-icons/react";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowDown, Info, Warning } from "@phosphor-icons/react";
+import { useState, type CSSProperties } from "react";
 import type { Farm } from "@/domain/strategy";
-import { holdingsFor, managerActivity, type ManagerActionKind, type ManagerActivity } from "@/domain/manager-activity";
+import { holdingsFor, type ManagerActivity } from "@/domain/manager-activity";
 import { formatUsdCompact } from "@/domain/format";
 import { AssetIcon } from "./ui";
 
@@ -116,54 +116,4 @@ export function FarmHoldings({ farm }: { farm: Farm }) {
       </div>
     </section>
   );
-}
-
-const ACTIVITY_ICONS: Record<ManagerActionKind, ReactNode> = {
-  deploy: <RocketLaunch size={16} />,
-  rebalance: <ArrowsClockwise size={16} />,
-  liquidate: <CurrencyCircleDollar size={16} />,
-  trade: <ArrowsLeftRight size={16} />,
-  bridge: <Bridge size={16} />,
-  order: <TrendUp size={16} />,
-  limit: <Target size={16} />,
-};
-
-/** Your activity tab: every action the manager has taken in this DTF, newest first. */
-export function FarmManagerActivity({ farm }: { farm: Farm }) {
-  const items = managerActivity(farm);
-  return (
-    <section className="panel mgr-panel">
-      <div className="mgr-panel-head">
-        <div>
-          <h3>Your activity</h3>
-          <p>Actions you&apos;ve taken in this DTF. LPs see these in the DTF&apos;s public activity.</p>
-        </div>
-      </div>
-      {items.length ? (
-        <ol className="mgr-activity">
-          {items.map((item) => (
-            <li key={item.id} className={item.kind}>
-              <span className="mgr-activity-icon" aria-hidden="true">{ACTIVITY_ICONS[item.kind]}</span>
-              <div>
-                <strong>{item.title}</strong>
-                {item.detail && <small>{item.detail}</small>}
-              </div>
-              <time dateTime={item.at}>{formatWhen(item.at)}</time>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <div className="mgr-empty">
-          <strong>No actions yet</strong>
-          <span>Rebalances, trades and bridges you make will show here.</span>
-        </div>
-      )}
-      <p className="mgr-note"><Info size={14} aria-hidden="true" /> Preview environment: actions are recorded locally. No transactions are sent.</p>
-    </section>
-  );
-}
-
-function formatWhen(iso: string) {
-  const d = new Date(iso);
-  return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

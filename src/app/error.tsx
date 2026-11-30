@@ -1,12 +1,14 @@
 "use client";
-export default function ErrorPage({ reset }: { reset: () => void }) {
+import { useEffect } from "react";
+import { StatusPage } from "@/components/loaders";
+
+export default function ErrorPage({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
   return (
-    <main className="empty-state">
-      <h1>Something didn’t load</h1>
-      <p>Your saved drafts remain in this browser.</p>
-      <button className="button primary" onClick={reset}>
-        Try again
-      </button>
+    <main className="status-shell">
+      <StatusPage kind={typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "error"} onRetry={retry} errorDigest={error.digest} />
     </main>
   );
 }
