@@ -97,6 +97,7 @@ import {
   PerformanceChart,
   StrategyIcon,
   TemplateIcon,
+  Tip,
 } from "./ui";
 import { useApp } from "./provider";
 import { Wizard, draftProgress } from "./wizard";
@@ -2298,9 +2299,22 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
                   setOrderType(item);
                 }}>{item}</button>)}
               </div>
-              <div className="trade-balance-summary" aria-label="Trading capacity">
-                <div><span>Available to trade</span><strong>${availableNotional.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
-                <div><span>Current position</span><button type="button" className="position-value-toggle" aria-label={`Show current position in ${positionDisplay === "base" ? quote : base}`} onClick={() => setPositionDisplay((value) => value === "base" ? "quote" : "base")}><strong>{positionDisplay === "base" ? `${(positionMatchesMarket ? positionQuantity : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, market.quantityPrecision) })} ${base}` : `${(positionMatchesMarket ? positionSize : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`}</strong><ArrowsDownUp size={12} /></button></div>
+              {/* One line, like the DTF deposit pad: what you can trade with (left) and what you hold (right). */}
+              <div className="trade-balance-line" aria-label="Trading capacity">
+                <Tip tip={`Margin free to trade on ${venue}`}>
+                  <span className="trade-balance-item">
+                    <Wallet size={15} aria-hidden="true" />
+                    <span className="sr-only">Available to trade:</span>
+                    {availableNotional.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {quote}
+                  </span>
+                </Tip>
+                <Tip tip={`Your open ${base} position · tap to switch units`}>
+                  <button type="button" className="trade-balance-item position-value-toggle" aria-label={`Current position. Show in ${positionDisplay === "base" ? quote : base}`} onClick={() => setPositionDisplay((value) => value === "base" ? "quote" : "base")}>
+                    <Briefcase size={15} aria-hidden="true" />
+                    {positionDisplay === "base" ? `${(positionMatchesMarket ? positionQuantity : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, market.quantityPrecision) })} ${base}` : `${(positionMatchesMarket ? positionSize : 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${quote}`}
+                    <ArrowsDownUp size={11} aria-hidden="true" />
+                  </button>
+                </Tip>
               </div>
               {orderType === "Limit" && (
                 <div className="limit-price-row">

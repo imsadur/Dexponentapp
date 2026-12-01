@@ -578,16 +578,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-      {message && (
-        <div role="status" className="toast">
-          {message}
+      {/* Every toast (messages, notices, order updates) stacks top-right, just below the top bar. */}
+      <div className="toast-region">
+        {message && (
+          <div role="status" className="toast">
+            {message}
+          </div>
+        )}
+        <div className="notice-stack" aria-label="Notifications">
+          {notices.map((notice) => <NoticeItem key={notice.id} notice={notice} dismiss={dismissNotice} />)}
         </div>
-      )}
-      <div className="notice-stack" aria-label="Notifications">
-        {notices.map((notice) => <NoticeItem key={notice.id} notice={notice} dismiss={dismissNotice} />)}
-      </div>
-      <div className="order-toast-stack" aria-label="Order updates">
-        {orderToasts.map((toast) => <OrderToastItem key={toast.id} toast={toast} dismiss={dismissOrderToast} />)}
+        <div className="order-toast-stack" aria-label="Order updates">
+          {orderToasts.map((toast) => <OrderToastItem key={toast.id} toast={toast} dismiss={dismissOrderToast} />)}
+        </div>
       </div>
     </AppContext.Provider>
   );

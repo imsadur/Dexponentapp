@@ -9948,3 +9948,43 @@ img.profile-avatar-img { flex: none; object-fit: cover; border-radius: 50%; }
   .trading-workspace .orderbook-panel { height: 483px; min-height: 483px; }
   .trading-workspace .perp-chart-canvas { height: 327px; }
 }
+
+/* Perp order pad: balance line, tighter spacing, equal input heights */
+.order-ticket .order-type-tabs { margin-top: -10px; margin-bottom: 10px; }
+.order-ticket .order-type-tabs button { min-height: 40px; }
+.trade-balance-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+.trade-balance-line .tip-target { display: inline-flex; }
+.trade-balance-item { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trade-balance-item svg { flex: none; color: var(--text-muted); }
+button.trade-balance-item { cursor: pointer; }
+button.trade-balance-item:hover { color: var(--text-primary); }
+.trade-balance-line .tip-body { width: 240px; white-space: normal; }
+.trade-balance-line .tip:last-child .tip-body { left: auto; right: 0; transform: none; }
+.limit-price-row .field { margin-top: 0; }
+.limit-price-row .field > span:first-child { margin-bottom: 6px; }
+.limit-price-row .input-wrap, .limit-tif-wrap select, .tpsl-fields .input-wrap { min-height: 54px; height: 54px; }
+.limit-price-row .input-wrap input, .tpsl-fields .input-wrap input { height: 100%; }
+.limit-tif-wrap select { height: 54px !important; min-height: 54px !important; }
+.limit-price-row + .size-field { margin-top: 8px; }
+.order-step-body .size-field { margin-top: 0; }
+.tpsl-fields { margin-top: 8px; gap: 8px; }
+.tpsl-fields .field { margin-top: 0; }
+.tpsl-fields .field > span:first-child { margin-bottom: 6px; }
+
+/* All toasts: one stack, top-right, just below the top bar (69px). */
+.toast-region { position: fixed; z-index: 300; top: 78px; right: 20px; display: grid; justify-items: end; gap: 8px; width: min(380px, calc(100vw - 28px)); pointer-events: none; }
+.toast-region > .toast, .toast-region > .notice-stack, .toast-region > .order-toast-stack { position: static !important; inset: auto !important; transform: none !important; width: 100% !important; max-width: none; margin: 0; }
+.toast-region > .toast { pointer-events: auto; }
+.toast-region > .notice-stack:empty, .toast-region > .order-toast-stack:empty { display: none; }
+@media (max-width: 720px) {
+  .toast-region { top: 66px; right: 14px; }
+}
+.order-step-body .limit-price-row + .size-field, .order-step-body .limit-price-row + label.size-field { margin-top: 8px; }
+.limit-price-row .field > span:first-child, .tpsl-fields .field > span:first-child { margin-bottom: 0; }
+.trading-workspace .orderbook-panel .orderbook-row { min-height: 22px; }
+/* Balance line tooltips: small, and anchored inward so the pad edge never clips them */
+.trade-balance-line { margin: 4px 0 16px; padding: 4px 0; }
+.trade-balance-line .tip-body { width: max-content; max-width: 200px; padding: 6px 9px; font-size: 11px; line-height: 1.4; white-space: normal; }
+.trade-balance-line .tip:first-child .tip-body { left: 0; right: auto; transform: none; }
+.trade-balance-line .tip:last-child .tip-body { left: auto; right: 0; transform: none; }
+.trade-balance-line .tip:hover > .tip-body, .trade-balance-line .tip:focus-within > .tip-body { transform: none; }
