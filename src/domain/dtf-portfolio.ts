@@ -118,9 +118,13 @@ export function parseAmount(text: string) {
 }
 
 /** Short, button-sized validation copy. Null means the amount is valid. */
-export function depositError(amount: number, { balance, asset }: { balance: number; asset: string }) {
+/** The DTF's own minimum when the manager set one, never below the platform minimum. */
+export const minDepositFor = (dtfMin?: number) => Math.max(MIN_DEPOSIT, dtfMin ?? 0);
+
+export function depositError(amount: number, { balance, asset, min }: { balance: number; asset: string; min?: number }) {
+  const minimum = minDepositFor(min);
   if (!Number.isFinite(amount) || amount <= 0) return "Enter an amount";
-  if (amount < MIN_DEPOSIT) return `Minimum ${MIN_DEPOSIT} ${asset}`;
+  if (amount < minimum) return `Minimum ${minimum.toLocaleString("en-US")} ${asset}`;
   if (amount > balance) return `Insufficient ${asset} balance`;
   return null;
 }

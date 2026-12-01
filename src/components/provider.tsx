@@ -22,6 +22,7 @@ import { ownsFarm, type Farm, type User } from "@/domain/strategy";
 import { localDataAdapter, seedFarms } from "@/adapters/data";
 import { SESSION_KEY, type Session } from "@/adapters/auth";
 import { EMPTY_PREVIEW_WALLET, EMPTY_WALLET_FLAG } from "@/domain/preview-scenarios";
+import { emptyProfile, isPlaceholderName, parseProfile, profileKey, type UserProfile } from "@/domain/profile";
 import { WALLETS_KEY, findWallet, parseWallets, removeWallet, renameWallet, upsertWallet, type SavedWallet } from "@/domain/wallets";
 import {
   mapOrderEvent,
@@ -81,6 +82,9 @@ type Context = {
   /** DTFs a given wallet manages. */
   farmsManagedBy: (address: string) => Farm[];
   session: Session | null;
+  /** Public profile of the signed-in user (empty fields when not set yet). */
+  userProfile: UserProfile;
+  saveUserProfile: (profile: UserProfile) => boolean;
   signIn: (session: Session) => void;
   signOut: () => void;
   toast: (text: string) => void;
@@ -127,6 +131,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [walletError, setWalletError] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [wallets, setWallets] = useState<SavedWallet[]>([]);
+  const [userProfile, setUserProfile] = useState<UserProfile>(() => emptyProfile());
   const [message, setMessage] = useState("");
   const [orderToasts, setOrderToasts] = useState<OrderToastRecord[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -171,6 +176,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  // The signed-in account's profile. Its display name is the name shown across the app.
+  useEffect(() => {
+    if (!session) return setUserProfile(emptyProfile());
+    let stored: UserProfile | null = null;
+    try {
+      stored = parseProfile(localStorage.getItem(profileKey(session.identifier)));
+    } catch {
+      /* fresh profile */
+    }
+    const fallbackName = isPlaceholderName(session.name) ? "" : session.name;
+    const next = stored ?? emptyProfile(fallbackName, session.method === "email" ? session.identifier : "");
+    setUserProfile(next);
+    if (next.displayName) setProfile((p) => (p.name === next.displayName ? p : { ...p, name: next.displayName }));
+  }, [session]);
   // Every wallet that becomes active is remembered (address and nickname only).
   useEffect(() => {
     if (!wallet) return;
@@ -531,6 +550,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         farmsManagedBy: (address) =>
           farms.filter((farm) => (address === EMPTY_PREVIEW_WALLET ? farm.owner === EMPTY_PREVIEW_WALLET : ownsFarm(farm, address, DEMO_WALLET))),
         session,
+        userProfile,
+        saveUserProfile: (next) => {
+          if (!session) return false;
+          setUserProfile(next);
+          setProfile((p) => ({ ...p, name: next.displayName || p.name }));
+          try {
+            localStorage.setItem(profileKey(session.identifier), JSON.stringify(next));
+            const raw = localStorage.getItem("fm:profile");
+            const p = raw ? JSON.parse(raw) : { workspace: "Personal workspace" };
+            localStorage.setItem("fm:profile", JSON.stringify({ ...p, name: next.displayName || p.name }));
+            return true;
+          } catch {
+            setMessage("Saved for this visit only. Browser storage is unavailable.");
+            return false;
+          }
+        },
         signIn,
         signOut,
         toast: setMessage,

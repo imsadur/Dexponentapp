@@ -767,8 +767,10 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
   };
   const has = (key: string) => Boolean(field(key)) && v[key] !== undefined;
   // Values the flow doesn't ask for come from the template; label them so the manager knows.
+  // Only what the manager actually set: fields the flow no longer asks for (direction, margin,
+  // management fee, TVL capacity) stay out of the review.
   const pick = (pairs: [string, string][]) =>
-    pairs.filter(([, key]) => has(key)).map(([label, key]) => [label, NOT_ASKED.has(key) ? `${fmt(key)} · default` : fmt(key)] as [string, React.ReactNode]);
+    pairs.filter(([, key]) => has(key) && !NOT_ASKED.has(key)).map(([label, key]) => [label, fmt(key)] as [string, React.ReactNode]);
   const description = String(v.description || "").trim();
   const docs = farm.documents?.length ?? 0;
   const links = parseLinks(v.links);
@@ -802,8 +804,8 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
   const sections: ReviewSection[] = [market];
   if (farm.type === "INDEX")
     sections.push({ title: "Allocation", step: 2, rows: allocations.map((a) => R(a.asset, `${a.weight}%`)) });
-  sections.push({
-    title: farm.type === "PERPETUAL" ? "Size & leverage" : "Capacity",
+  const sizing: ReviewSection = {
+    title: farm.type === "PERPETUAL" ? "Leverage" : "Capital",
     step: 2,
     rows: pick(
       farm.type === "PERPETUAL"
@@ -812,7 +814,8 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
           ? [["Capital allocated", "allocation"], ["TVL capacity", "capacity"]]
           : [["TVL capacity", "capacity"]],
     ),
-  });
+  };
+  if (sizing.rows.length) sections.push(sizing);
   sections.push({
     title: "Identity",
     step: 1,

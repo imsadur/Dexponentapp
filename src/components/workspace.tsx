@@ -133,6 +133,9 @@ import { FarmHoldings, LiquidateForm } from "./manager-actions";
 import { PerpBridge, SpotSwap } from "./swap-pages";
 import { WalletSwap } from "./wallet-swap";
 import { WalletSettings } from "./wallet-settings";
+import { TeamSettings } from "./team-settings";
+import { Avatar, IdentityText, ProfileSettings, useIdentity } from "./profile-settings";
+import { IdleGuard, SecurityPanel, VerifyHost } from "./security-settings";
 import { chainFor } from "@/domain/uniswap";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
 import { venueOf } from "@/domain/swap";
@@ -177,6 +180,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const router = useRouter();
   const app = useApp();
   const [menu, setMenu] = useState(false);
+  const identity = useIdentity();
   // Explore's saved layout, so its loading shimmer matches (read after mount to keep hydration stable).
   const [exploreLayout, setExploreLayout] = useState<"grid" | "list">("grid");
   useEffect(() => {
@@ -438,13 +442,6 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                   <Link href="/app/access" role="menuitem" onClick={() => setProfileMenu(false)}>
                     <ShieldCheck size={17} /> DTF Access
                   </Link>
-                  <Link href="/app/resources" role="menuitem" onClick={() => setProfileMenu(false)}>
-                    <Lifebuoy size={17} /> Help
-                  </Link>
-                  <button role="menuitem" onClick={() => { setProfileMenu(false); setModal("wallet"); }}>
-                    <Wallet size={17} />
-                    {app.wallet ? "Connected wallet" : "Connect wallet"}
-                  </button>
                   <button
                     role="menuitem"
                     onClick={() => {
@@ -476,12 +473,12 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                 aria-haspopup="menu"
                 onClick={() => setProfileMenu((open) => !open)}
               >
-                <span className="avatar">
-                  {(app.session?.name || app.profile.name).split(" ").map((name) => name[0]).slice(0, 2).join("")}
-                </span>
+                <Avatar name={identity.name} src={identity.avatar} size={36} />
                 <span className="profile-copy">
-                  <strong>{app.session?.name || app.profile.name}</strong>
-                  <small>Manager</small>
+                  <strong>{identity.name}</strong>
+                  <small>
+                    <IdentityText line={identity.line} compact />
+                  </small>
                 </span>
                 <ChevronDown className={profileMenu ? "workspace-chevron open" : "workspace-chevron"} size={15} />
               </button>
@@ -841,6 +838,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
       )}
       <NotificationsPanel open={notificationsOpen} onClose={() => setNotificationsOpen(false)} data={notifications} />
       <SupportCenter open={supportOpen} onOpenChange={setSupportOpen} target={supportTarget} />
+      <VerifyHost />
+      <IdleGuard />
     </div>
   );
 }
@@ -1901,6 +1900,8 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
   const [pendingAccountType, setPendingAccountType] = useState<"Unified" | "Portfolio Margin" | "Manual">("Unified");
   const [orderBookTab, setOrderBookTab] = useState<"book" | "trades">("book");
   const [orderBookView, setOrderBookView] = useState<"both" | "bids" | "asks">("both");
+  // The book shares the chart's compact height: 6 levels a side together, 12 when one side shows.
+  const bookLevels = orderBookView === "both" ? 6 : 12;
   const [marketPickerOpen, setMarketPickerOpen] = useState(false);
   const [activityTab, setActivityTab] = useState<"positions" | "open" | "trades" | "orders">("positions");
   const [fundingCountdown, setFundingCountdown] = useState("08:00:00");
@@ -1974,12 +1975,13 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
     const wave = Math.sin(index * 0.42) * 0.72 + Math.cos(index * 0.18) * 0.34;
     return market.price * (1 + (trend + wave) / 100);
   });
-  const asks = Array.from({ length: 8 }, (_, index) => ({
-    price: market.price * (1 + (8 - index) * 0.00042),
+  const asks = Array.from({ length: 12 }, (_, index) => ({
+    // Highest first; the last ask sits one step above the mid price.
+    price: market.price * (1 + (12 - index) * 0.00042),
     size: 18.4 + index * 7.9,
     total: 16 + index * 12,
   }));
-  const bids = Array.from({ length: 8 }, (_, index) => ({
+  const bids = Array.from({ length: 12 }, (_, index) => ({
     price: market.price * (1 - (index + 1) * 0.00038),
     size: 23.8 + index * 6.1,
     total: 21 + index * 11,
@@ -2267,9 +2269,9 @@ function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initia
                   <label className="orderbook-tick-select"><select aria-label="Order book price increment" defaultValue="0.01"><option>0.01</option><option>0.1</option><option>1</option></select><ChevronDown size={12} /></label>
                 </div>
                 <div className="orderbook-columns"><span>Price ({quote})</span><span>Qty ({base})</span><span>Total ({base})</span></div>
-                {orderBookView !== "bids" && asks.slice(0, 8).map((row) => <OrderBookRow key={`ask-${row.price}`} row={row} side="ask" precision={precision} />)}
+                {orderBookView !== "bids" && asks.slice(-bookLevels).map((row) => <OrderBookRow key={`ask-${row.price}`} row={row} side="ask" precision={precision} />)}
                 {orderBookView === "both" && <div className="orderbook-mid"><strong>{formattedPrice}</strong><span><TrendUp size={13} /> mark</span></div>}
-                {orderBookView !== "asks" && bids.slice(0, 8).map((row) => <OrderBookRow key={`bid-${row.price}`} row={row} side="bid" precision={precision} />)}
+                {orderBookView !== "asks" && bids.slice(0, bookLevels).map((row) => <OrderBookRow key={`bid-${row.price}`} row={row} side="bid" precision={precision} />)}
                 <div className="orderbook-ratio"><span><b>B</b> 56%</span><i /><span>44% <b>S</b></span></div>
               </>
             ) : (
@@ -2740,13 +2742,10 @@ function Analytics({ network }: { network: string }) {
 }
 function WorkspaceSettings({ tab }: { tab?: string }) {
   const app = useApp();
-  const [name, setName] = useState(app.profile.name);
-  const [workspace, setWorkspace] = useState(app.profile.workspace);
-  const [saved, setSaved] = useState(false);
   const selected = tab || "general";
   return (
     <>
-      <PageHeading title="Settings" />
+      <PageHeading title="Settings" description="Your profile, wallets, team and DTF access." />
       <div className="tabs">
         {["general", "wallet", "team", "security"].map((t) => (
           <Link
@@ -2760,80 +2759,7 @@ function WorkspaceSettings({ tab }: { tab?: string }) {
       </div>
       <div className="settings-content">
         {selected === "general" && (
-          <form
-            className="panel"
-            onSubmit={(e) => {
-              e.preventDefault();
-              app.saveProfile({
-                name: name.trim(),
-                workspace: workspace.trim(),
-              });
-              setSaved(true);
-            }}
-          >
-            <div className="panel-heading">
-              <div>
-                <h3>Profile</h3>
-              </div>
-            </div>
-            <div className="fields-grid">
-              <label className="field">
-                <span>Display name</span>
-                <input
-                  required
-                  maxLength={40}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setSaved(false);
-                  }}
-                />
-              </label>
-              <label className="field">
-                <span>Workspace name</span>
-                <input
-                  required
-                  maxLength={40}
-                  value={workspace}
-                  onChange={(e) => {
-                    setWorkspace(e.target.value);
-                    setSaved(false);
-                  }}
-                />
-              </label>
-            </div>
-            <div className="settings-row">
-              <div>
-                <h3 id="settings-theme-label">Theme</h3>
-              </div>
-              <div className="dtf-segment" role="radiogroup" aria-labelledby="settings-theme-label">
-                {([
-                  ["dark", "Dark", Moon],
-                  ["light", "Light", Sun],
-                  ["system", "System", Monitor],
-                ] as const).map(([value, label, Icon]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={app.themePreference === value}
-                    aria-pressed={app.themePreference === value}
-                    onClick={() => app.setThemePreference(value)}
-                  >
-                    <Icon size={14} /> {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <button
-              className="button primary"
-              disabled={!name.trim() || !workspace.trim()}
-              type="submit"
-            >
-              {saved ? "Saved" : "Save changes"}
-              {saved && <Check size={15} />}
-            </button>
-          </form>
+          <ProfileSettings />
         )}
         {selected === "wallet" && (
           <section className="panel">
@@ -2842,50 +2768,20 @@ function WorkspaceSettings({ tab }: { tab?: string }) {
         )}
         {selected === "team" && (
           <section className="panel">
-            <h3>Team</h3>
-            <div className="settings-row">
-              <div className="profile-row">
-                <span className="avatar">{app.profile.name[0]}</span>
-                <div>
-                  <strong>{app.profile.name}</strong>
-                  <small>Manager</small>
-                </div>
-              </div>
-              <Badge>Owner</Badge>
-            </div>
-            <p className="muted small">Team invitations and roles are not available yet.</p>
+            <TeamSettings />
           </section>
         )}
         {selected === "security" && (
-          <section className="panel">
-            <h3>Data &amp; security</h3>
-            <p className="muted">
-              Private keys and seed phrases are never requested or stored.
-            </p>
-            <div className="settings-row">
-              <div>
-                <h3>Export DTF configurations</h3>
-                <p>Download every DTF configuration as JSON.</p>
-              </div>
-              <button
-                className="button"
-                onClick={() => {
-                  const url = URL.createObjectURL(
-                    new Blob([JSON.stringify(app.farms, null, 2)], {
-                      type: "application/json",
-                    }),
-                  );
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = "dexponent-dtfs.json";
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-              >
-                Export JSON
-              </button>
-            </div>
-          </section>
+          <SecurityPanel
+            onExport={() => {
+              const url = URL.createObjectURL(new Blob([JSON.stringify(app.farms, null, 2)], { type: "application/json" }));
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "dexponent-dtfs.json";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          />
         )}
       </div>
     </>

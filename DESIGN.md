@@ -39,7 +39,8 @@ rounded:
   pill: "9999px"
 components:
   card:
-    background: "Use the surface token with subtle borders and HTML-matched shadow depth"
+    background: "Use the surface token with no border stroke; separate cards by surface contrast, spacing and shadow"
+    border: "None. Cards, panels, tiles and list containers never get a border stroke"
     radius: "Match the declared card radius token"
   button:
     background: "Use primary or accent colors for the main action"
@@ -69,8 +70,15 @@ Preserve existing motion cues such as masked reveals, staggered entrance, hover 
 
 If the source includes canvas, WebGL, Three.js, gradients, particles, or atmospheric effects, rebuild them as supporting layers behind the content. Keep effects performant, responsive, and secondary to the interface.
 
+## Cards: no border strokes (required)
+- Cards, panels, stat tiles, list/table containers, empty-state boxes, banners and option tiles have **no border stroke** (no `border`, no dashed outlines).
+- Separate a card from the page with surface contrast: page `--background`, card `--surface`, a card nested inside a card `--surface-elevated`.
+- Show selection or focus on a tile with a background tint and/or `box-shadow: 0 0 0 2px var(--accent)` ring, not a border.
+- Thin divider lines *between rows inside* a card are fine. Inputs, selects and secondary buttons keep their control outline.
+- Status and alert boxes use a tinted background (e.g. `color-mix(in srgb, var(--danger) 10%, transparent)`), not a coloured border.
+
 ## Guardrails
 - Do not flatten the source into a generic card grid.
 - Do not swap the color mode unless the source clearly supports it.
 - Preserve the first viewport signal, focal object, and visual density.
-- Keep buttons, cards, and badges aligned to the same radius and border language.
+- Keep buttons, cards, and badges aligned to the same radius language. Cards never carry a border stroke (see "Cards: no border strokes").

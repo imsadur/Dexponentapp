@@ -45,7 +45,7 @@ import {
   type SeriesPoint,
 } from "@/domain/dtf";
 import {
-  MIN_DEPOSIT,
+  minDepositFor,
   applyDeposit,
   applyWithdraw,
   balanceOf,
@@ -601,9 +601,9 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
           </div>
         </DetailGroup>
         <DetailGroup title="Terms">
-          <div id="dtf-fees"><dt><LabelTip label="Management fee">Charged yearly on TVL.</LabelTip></dt><dd>{formatPct(dtf.managementFee, dtf.managementFee % 1 ? 2 : 0)} / year</dd></div>
-          <div><dt><LabelTip label="Performance fee">Share of positive yield taken by the manager. Returns shown are after fees.</LabelTip></dt><dd>{formatPct(dtf.performanceFee, dtf.performanceFee % 1 ? 2 : 0)} of gains</dd></div>
-          <div><dt>Minimum deposit</dt><dd>{formatCount(MIN_DEPOSIT)} {dtf.baseAsset}</dd></div>
+          {dtf.managementFee > 0 && <div><dt><LabelTip label="Management fee">Charged yearly on TVL.</LabelTip></dt><dd>{formatPct(dtf.managementFee, dtf.managementFee % 1 ? 2 : 0)} / year</dd></div>}
+          <div id="dtf-fees"><dt><LabelTip label="Performance fee">Share of positive yield taken by the manager. Returns shown are after fees.</LabelTip></dt><dd>{formatPct(dtf.performanceFee, dtf.performanceFee % 1 ? 2 : 0)} of gains</dd></div>
+          <div><dt>Minimum deposit</dt><dd>{formatCount(minDepositFor(dtf.minDeposit))} {dtf.baseAsset}</dd></div>
           <div><dt><LabelTip label="Visibility">Set by the manager. Public DTFs are open to any LP; private DTFs are shared by the manager.</LabelTip></dt><dd>{dtf.visibility ?? "Public"}</dd></div>
         </DetailGroup>
         <DetailGroup title="Liquidity">
@@ -831,7 +831,7 @@ function TradeCard({
   const amount = parseAmount(text);
   const error =
     mode === "deposit"
-      ? depositError(amount, { balance, asset })
+      ? depositError(amount, { balance, asset, min: dtf.minDeposit })
       : priceMissing
         ? "Price unavailable"
         : withdrawError(amount, held, { lockedUntil: position?.lockedUntil });

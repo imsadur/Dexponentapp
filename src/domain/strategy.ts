@@ -567,6 +567,8 @@ export function makeFarm(
     network: t.networks[0],
     values: {
       ...t.defaults,
+      // The create flow doesn't ask for a management fee, so new DTFs don't charge one.
+      managementFee: 0,
       tokenName: String(t.defaults.name ?? t.name),
       minDeposit: 100,
       launchNetworks: t.networks[0],

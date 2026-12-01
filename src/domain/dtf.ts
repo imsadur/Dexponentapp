@@ -33,6 +33,8 @@ export type PublicDtf = {
   trending: number;
   managementFee: number;
   performanceFee: number;
+  /** Smallest deposit the manager accepts, in the base token. Unset = platform minimum. */
+  minDeposit?: number;
   /** Takes directional (non-hedged) positions. Only meaningful for PERPETUAL. */
   directional?: boolean;
   /** Target weights when known (workspace Farms); otherwise derived for the demo. */
@@ -159,6 +161,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     trending: 100,
     managementFee: Number(farm.values.managementFee) || 0,
     performanceFee: Number(farm.values.performanceFee) || 0,
+    minDeposit: Number(farm.values.minDeposit) > 0 ? Number(farm.values.minDeposit) : undefined,
     weights: weights?.length ? weights : undefined,
     audit:
       typeof farm.values.auditedBy === "string" && farm.values.auditedBy.trim()

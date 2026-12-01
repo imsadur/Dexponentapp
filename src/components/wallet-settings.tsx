@@ -22,6 +22,7 @@ import { WALLET_LABEL_MAX, shortAddress, type SavedWallet } from "@/domain/walle
 import { relativeTime } from "@/domain/notifications";
 import { isPreviewWallet, useApp } from "./provider";
 import { Modal, NetworkIcon } from "./ui";
+import { verifySensitive } from "./security-settings";
 
 /**
  * Settings → Wallet. One active wallet that DTFs and trades run from, plus the other wallets
@@ -371,6 +372,7 @@ function AddOptions({ onDone }: { onDone: () => void }) {
         className="wset-option"
         disabled={!hasBrowserWallet || app.connecting}
         onClick={async () => {
+          if (!(await verifySensitive("Add a wallet to your account"))) return;
           if (await app.addBrowserWallet()) onDone();
         }}
       >
@@ -424,7 +426,8 @@ function RemoveDialog({ wallet, onClose }: { wallet: SavedWallet; onClose: () =>
         <button
           type="button"
           className="button wset-danger-solid"
-          onClick={() => {
+          onClick={async () => {
+            if (!(await verifySensitive(`Remove ${wallet.label} from this browser`))) return;
             app.forgetWallet(wallet.address);
             onClose();
           }}

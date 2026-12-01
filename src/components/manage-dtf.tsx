@@ -567,7 +567,6 @@ export function DetailsTab({ farm }: { farm: Farm }) {
       </span>,
     ],
     ["Minimum deposit", Number(farm.values.minDeposit) > 0 ? `$${Number(farm.values.minDeposit).toLocaleString("en-US")}` : MISSING],
-    ["TVL capacity", Number(farm.values.capacity) ? money(Number(farm.values.capacity)) : MISSING],
     [
       "Performance fee",
       <span key="p">
