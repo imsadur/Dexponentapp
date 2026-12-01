@@ -13,6 +13,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { Crosshair, SlidersHorizontal } from "@phosphor-icons/react";
+import { uiFontFamily } from "./fonts";
 
 type Candle = {
   time: UTCTimestamp;
@@ -92,7 +93,7 @@ export function PerpTradingChart({
       layout: {
         background: { type: ColorType.Solid, color: surface },
         textColor: text,
-        fontFamily: "Inter, sans-serif",
+        fontFamily: uiFontFamily(),
         fontSize: 11,
         attributionLogo: true,
       },

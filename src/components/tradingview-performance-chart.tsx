@@ -11,6 +11,7 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
+import { uiFontFamily } from "./fonts";
 
 type ChartPoint = { time: UTCTimestamp; value: number };
 
@@ -55,7 +56,7 @@ export function TradingViewPerformanceChart({
       layout: {
         background: { type: ColorType.Solid, color: surface },
         textColor: text,
-        fontFamily: "Inter, sans-serif",
+        fontFamily: uiFontFamily(),
         fontSize: 11,
         attributionLogo: true,
       },

@@ -621,9 +621,9 @@
 .auth-panel-logo:focus-visible { outline: 2px solid #43fca6; outline-offset: 4px; border-radius: 4px; }
 
 .auth-panel-content { max-width: 397.84px; margin: clamp(48px, 12.5vh, 140px) 0 auto; padding-block: 0 24px; } /* 101.7px below the logo at the 813px design height */
-.auth-panel-content h2 { max-width: none; margin: 0; color: #fff; font: 600 32px/40px var(--font-display), Inter, sans-serif; letter-spacing: 0; }
+.auth-panel-content h2 { max-width: none; margin: 0; color: #fff; font: 600 32px/40px var(--font-ui); letter-spacing: 0; }
 .auth-panel-content h2 span { color: #43fca6; }
-.auth-panel-content > p { max-width: 360px; margin: 11.25px 0 0; color: #fff; font: 400 14px/22.75px var(--font-display), Inter, sans-serif; letter-spacing: -.1504px; }
+.auth-panel-content > p { max-width: 360px; margin: 11.25px 0 0; color: #fff; font: 400 14px/22.75px var(--font-ui); letter-spacing: -.1504px; }
 
 /* Stacked deck (Figma 365:200): front card 360px, back card 340px peeking ~15.5px below; they swap in turn. */
 .auth-audiences { position: relative; display: grid; justify-items: center; width: 360px; max-width: 100%; margin-top: 30px; padding-bottom: 15.5px; cursor: pointer; }
@@ -642,18 +642,18 @@
 .auth-audience[data-pos="back"] { z-index: 1; transform: translateY(15.5px) scale(.9444); }
 .auth-audience > * { transition: opacity .35s ease; }
 .auth-audience[data-pos="back"] > * { opacity: 0; }
-.auth-audience strong { display: flex; align-items: center; gap: 8px; padding-block: 4px; color: #fff; font: 600 14px/18px Inter, sans-serif; }
+.auth-audience strong { display: flex; align-items: center; gap: 8px; padding-block: 4px; color: #fff; font: 600 14px/18px var(--font-ui); }
 .auth-audience strong svg { flex: none; color: #43fca6; }
-.auth-audience p { margin: 0; color: #fff; font: 400 14px/22px Inter, sans-serif; letter-spacing: -.0762px; }
+.auth-audience p { margin: 0; color: #fff; font: 400 14px/22px var(--font-ui); letter-spacing: -.0762px; }
 
-.auth-panel-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; padding-top: 20px; color: #fff; font: 500 14px/22.75px var(--font-display), Inter, sans-serif; letter-spacing: -.1504px; }
+.auth-panel-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0; padding-top: 20px; color: #fff; font: 500 14px/22.75px var(--font-ui); letter-spacing: -.1504px; }
 .auth-panel-stats img { flex: none; width: 5px; height: 5px; margin-right: 0; animation: auth-live 2.4s ease-in-out infinite; }
 .auth-panel-stats b { margin-right: 0; color: #28f897; font-weight: 500; }
 .auth-panel-stats i { color: #7b9c8f; font-style: normal; }
 .auth-panel-stats em { margin-inline: 4px; color: rgba(255, 255, 255, .5); font-style: normal; }
 @keyframes auth-live { 50% { opacity: .35; } }
 
-.auth-panel-foot { gap: 0; color: #fff; opacity: .8; font: 400 12px/22px Inter, sans-serif; letter-spacing: .0645px; }
+.auth-panel-foot { gap: 0; color: #fff; opacity: .8; font: 400 12px/22px var(--font-ui); letter-spacing: .0645px; }
 
 @media (prefers-reduced-motion: reduce) {
   .auth-panel-glow, .auth-panel-wave, .auth-panel-stats img { animation: none; }

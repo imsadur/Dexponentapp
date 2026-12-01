@@ -12,6 +12,7 @@ import {
 } from "lightweight-charts";
 import type { SeriesPoint } from "@/domain/dtf";
 import { useApp } from "./provider";
+import { uiFontFamily } from "./fonts";
 
 function alpha(color: string, amount: number) {
   const hex = color.match(/^#([0-9a-f]{6})$/i)?.[1];
@@ -65,7 +66,7 @@ export function DtfChart({
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: muted,
-        fontFamily: "Inter, sans-serif",
+        fontFamily: uiFontFamily(),
         fontSize: 11,
         attributionLogo: false,
       },
