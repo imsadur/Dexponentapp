@@ -164,7 +164,6 @@ export function securityChecks(s: SecuritySettings, ctx: { emailOnProfile: boole
   return [
     { id: "totp", label: "Authenticator app", done: Boolean(s.totp), weight: 25, hint: "Codes from an app on your phone." },
     { id: "passkey", label: "Passkey", done: s.passkeys.length > 0, weight: 25, hint: "Phishing-resistant sign-in with Face ID, Touch ID or a security key." },
-    { id: "phishing", label: "Anti-phishing code", done: Boolean(s.antiPhishingCode), weight: 15, hint: "Shown in every real Dexponent message." },
     { id: "protect", label: "Verify sensitive actions", done: s.protectActions && hasVerifier(s), weight: 20, hint: "Team, wallet and security changes need a code." },
     { id: "idle", label: "Auto sign-out", done: s.idleLockMinutes > 0, weight: 10, hint: "Signs out an unattended browser." },
     { id: "email", label: "Contact email", done: ctx.emailOnProfile, weight: 5, hint: "So we can reach you about account activity." },

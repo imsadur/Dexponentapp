@@ -2786,16 +2786,7 @@ function WorkspaceSettings({ tab }: { tab?: string }) {
           </section>
         )}
         {selected === "security" && (
-          <SecurityPanel
-            onExport={() => {
-              const url = URL.createObjectURL(new Blob([JSON.stringify(app.farms, null, 2)], { type: "application/json" }));
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "dexponent-dtfs.json";
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
-          />
+          <SecurityPanel />
         )}
       </div>
     </>

@@ -1,33 +1,25 @@
 "use client";
 import {
-  ArrowSquareOut,
   CheckCircle,
   Copy,
   Desktop,
   DeviceMobile,
   Fingerprint,
-  Globe,
   Key,
-  LockKey,
-  MagnifyingGlass,
   Password,
   ShieldCheck,
   ShieldWarning,
   SignOut,
   Timer,
   Trash,
-  Warning,
   WarningCircle,
-  XCircle,
 } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  EVENT_LABEL,
   IDLE_OPTIONS,
   OFFICIAL_DOMAINS,
   SECURITY_CHANGE_EVENT,
-  checkAddress,
   emptySecurity,
   groupSecret,
   hasVerifier,
@@ -36,7 +28,6 @@ import {
   newTotpSecret,
   otpauthUri,
   parseSecurity,
-  phishingCodeError,
   securityChecks,
   securityKey,
   securityScore,
@@ -262,12 +253,12 @@ function deviceSummary() {
   return { name: `${browser} on ${os}`, mobile: /iPhone|Android|iPad/.test(ua) };
 }
 
-export function SecurityPanel({ onExport }: { onExport: () => void }) {
+export function SecurityPanel() {
   const app = useApp();
   const router = useRouter();
   const [s, update] = useSecurity();
   const [now, setNow] = useState(() => Date.now());
-  const [modal, setModal] = useState<"totp" | "phishing" | null>(null);
+  const [modal, setModal] = useState<"totp" | null>(null);
   const [device, setDevice] = useState({ name: "This browser", mobile: false });
   const [host, setHost] = useState("");
   useEffect(() => {
@@ -453,38 +444,6 @@ export function SecurityPanel({ onExport }: { onExport: () => void }) {
           </label>
         </section>
 
-        <section className="sec-card" aria-labelledby="sec-phish">
-          <header>
-            <h3 id="sec-phish">Anti-phishing code</h3>
-            <p>A word only you know. Real Dexponent emails and in-app notices always show it.</p>
-          </header>
-          {s.antiPhishingCode ? (
-            <div className="sec-code-show">
-              <span className="sec-code-chip">{s.antiPhishingCode}</span>
-              <span className="sec-row-actions">
-                <button type="button" className="button small" onClick={() => void guarded("Change your anti-phishing code", () => setModal("phishing"))}>
-                  Change
-                </button>
-                <button type="button" className="button small sec-danger" onClick={() => void guarded("Remove your anti-phishing code", () => update((x) => logEvent({ ...x, antiPhishingCode: "" }, "phishing_code_removed")))}>
-                  Remove
-                </button>
-              </span>
-            </div>
-          ) : (
-            <button type="button" className="button primary sec-wide" onClick={() => setModal("phishing")}>
-              <LockKey size={15} /> Set anti-phishing code
-            </button>
-          )}
-          <ul className="sec-tips">
-            <li>
-              <Warning size={14} aria-hidden="true" /> No code, or the wrong one? It isn&apos;t us. Don&apos;t click links or sign anything.
-            </li>
-            <li>
-              <Warning size={14} aria-hidden="true" /> Dexponent never asks for your seed phrase, private key or authenticator code by message.
-            </li>
-          </ul>
-        </section>
-
         <section className="sec-card" aria-labelledby="sec-sessions">
           <header>
             <h3 id="sec-sessions">Sessions</h3>
@@ -537,73 +496,11 @@ export function SecurityPanel({ onExport }: { onExport: () => void }) {
           <p className="sec-fine">Other devices appear here once sign-in runs on Dexponent&apos;s servers. Today each browser holds its own session.</p>
         </section>
 
-        <section className="sec-card" aria-labelledby="sec-wallet">
-          <header>
-            <h3 id="sec-wallet">Wallet safety</h3>
-            <p>Your funds stay in your wallet. These checks stop the common ways people lose them.</p>
-          </header>
-          <AddressChecker />
-          <div className="sec-row">
-            <span className="sec-row-icon" aria-hidden="true">
-              <ShieldCheck size={20} />
-            </span>
-            <span className="sec-row-copy">
-              <strong>Review token approvals</strong>
-              <small>Apps you approved can keep spending your tokens until you revoke them, even after you disconnect.</small>
-            </span>
-            {app.wallet && !isPreviewWallet(app.wallet) ? (
-              <a className="button small" href={`https://revoke.cash/address/${app.wallet}`} target="_blank" rel="noreferrer">
-                Check <ArrowSquareOut size={13} />
-              </a>
-            ) : (
-              <span className="sec-fine">Connect a browser wallet</span>
-            )}
-          </div>
-          <div className="sec-row">
-            <span className="sec-row-icon" aria-hidden="true">
-              <Globe size={20} />
-            </span>
-            <span className="sec-row-copy">
-              <strong>
-                Official domains {official ? <span className="sec-on">You&apos;re on one</span> : <span className="sec-bad">Not official</span>}
-              </strong>
-              <small>{OFFICIAL_DOMAINS.join(" · ")}. Check the part after the first dot; lookalikes such as dexponent-app.com aren&apos;t ours.</small>
-            </span>
-          </div>
-        </section>
       </div>
 
-      <section className="sec-card" aria-labelledby="sec-log">
-        <header className="sec-log-head">
-          <div>
-            <h3 id="sec-log">Security activity</h3>
-            <p>Changes to your protections and every verification. Something you don&apos;t recognise? Turn on two-step verification and sign out.</p>
-          </div>
-          <button type="button" className="button small" onClick={onExport}>
-            Export DTF configs
-          </button>
-        </header>
-        {s.events.length ? (
-          <ul className="sec-log">
-            {s.events.slice(0, 12).map((e) => (
-              <li key={e.id} className={e.kind === "verify_failed" ? "bad" : ""}>
-                {e.kind === "verify_failed" ? <XCircle size={15} weight="fill" aria-hidden="true" /> : <CheckCircle size={15} weight="fill" aria-hidden="true" />}
-                <span>
-                  <strong>{EVENT_LABEL[e.kind]}</strong>
-                  {e.detail && <small>{e.detail}</small>}
-                </span>
-                <time dateTime={e.at}>{relativeTime(Date.parse(e.at), now)}</time>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="sec-fine">No security activity yet.</p>
-        )}
-        <p className="sec-fine">Preview: settings and the authenticator secret are kept in this browser. In production they live on Dexponent&apos;s servers and codes are checked there.</p>
-      </section>
+      <p className="sec-fine">Preview: settings and the authenticator secret are kept in this browser. In production they live on Dexponent&apos;s servers and codes are checked there.</p>
 
       {modal === "totp" && <TotpSetup onClose={() => setModal(null)} />}
-      {modal === "phishing" && <PhishingCodeModal current={s.antiPhishingCode} onClose={() => setModal(null)} />}
     </div>
   );
 }
@@ -683,80 +580,5 @@ function TotpSetup({ onClose }: { onClose: () => void }) {
         <WarningCircle size={13} aria-hidden="true" /> Save the setup key somewhere safe offline. If you lose your phone, it&apos;s how you restore codes.
       </p>
     </Modal>
-  );
-}
-
-function PhishingCodeModal({ current, onClose }: { current: string; onClose: () => void }) {
-  const app = useApp();
-  const [, update] = useSecurity();
-  const [code, setCode] = useState(current);
-  const [touched, setTouched] = useState(false);
-  const err = phishingCodeError(code);
-  return (
-    <Modal title={current ? "Change anti-phishing code" : "Set anti-phishing code"} onClose={onClose} className="sec-modal">
-      <form
-        className="sec-phish-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setTouched(true);
-          if (err) return;
-          update((s) => logEvent({ ...s, antiPhishingCode: code.trim() }, "phishing_code_set"));
-          app.notify({ kind: "success", title: "Anti-phishing code saved", body: `Look for “${code.trim()}” in every Dexponent message.` });
-          onClose();
-        }}
-      >
-        <label className="field">
-          <span>Your code</span>
-          <input value={code} maxLength={20} autoFocus placeholder="e.g. Falcon-27" aria-invalid={touched && Boolean(err)} onChange={(e) => setCode(e.target.value)} />
-          {touched && err ? <small className="field-error">{err}</small> : <small className="muted">4–20 letters or numbers. Don&apos;t reuse a password.</small>}
-        </label>
-        <div className="sec-phish-preview" aria-hidden="true">
-          <small>How it appears</small>
-          <span>
-            <ShieldCheck size={14} /> Dexponent · Your code: <b>{code.trim() || "…"}</b>
-          </span>
-        </div>
-        <div className="modal-actions">
-          <button type="button" className="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="button primary">
-            Save code
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/** Paste an address before sending; flags lookalikes of wallets you use (address poisoning). */
-function AddressChecker() {
-  const app = useApp();
-  const [value, setValue] = useState("");
-  const known = app.wallets.map((w) => ({ address: w.address, label: w.label }));
-  const verdict = value.trim() ? checkAddress(value, known) : null;
-  return (
-    <div className="sec-addr">
-      <label className="sec-addr-input">
-        <MagnifyingGlass size={15} aria-hidden="true" />
-        <input aria-label="Address to check" placeholder="Paste an address before you send to it" value={value} spellCheck={false} onChange={(e) => setValue(e.target.value.trim())} />
-      </label>
-      {verdict && (
-        <p className={`sec-addr-result ${verdict.kind}`} role="status">
-          {verdict.kind === "invalid" && "That isn't a full wallet address (0x followed by 40 characters)."}
-          {verdict.kind === "match" && (
-            <>
-              <CheckCircle size={14} weight="fill" aria-hidden="true" /> Exact match: your wallet “{verdict.label}”.
-            </>
-          )}
-          {verdict.kind === "lookalike" && (
-            <>
-              <WarningCircle size={14} weight="fill" aria-hidden="true" /> Lookalike of “{verdict.label}”. The start and end match but the middle doesn&apos;t. This is a common scam; don&apos;t send to it. Yours: <span className="mono sec-addr-full">{verdict.real}</span>
-            </>
-          )}
-          {verdict.kind === "unknown" && "Not one of your wallets. Check every character with the recipient before sending."}
-        </p>
-      )}
-    </div>
   );
 }

@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDownLeft, ArrowUpRight, ShieldCheck, X } from "@phosphor-icons/react";
+import { ArrowDownLeft, ArrowUpRight, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ACCESS_CHANGE_EVENT, accessKey, parseAccessStatus } from "@/domain/access";
@@ -17,7 +17,6 @@ import {
 import { farmDetailHref, strategyHref } from "@/domain/routes";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
-import { useSecurity } from "./security-settings";
 import "./notifications.css";
 
 const seenKey = (identifier: string) => `fm:notifications-seen:${identifier.toLowerCase()}`;
@@ -159,7 +158,6 @@ type Filter = "all" | "lp" | "manager";
 export function NotificationsPanel({ open, onClose, data }: { open: boolean; onClose: () => void; data: ReturnType<typeof useNotifications> }) {
   const { nudges, items, unread, unreadOf, now, refresh, markAllRead, markRead, hasManagerActivity } = data;
   const [filter, setFilter] = useState<Filter>("all");
-  const [{ antiPhishingCode: phishingCode }] = useSecurity();
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<Element | null>(null);
@@ -220,11 +218,6 @@ export function NotificationsPanel({ open, onClose, data }: { open: boolean; onC
           </div>
         </header>
 
-        {phishingCode && (
-          <p className="ntf-phish" title="Your anti-phishing code. Real Dexponent messages always show it.">
-            <ShieldCheck size={13} weight="fill" aria-hidden="true" /> Your anti-phishing code: <b>{phishingCode}</b>
-          </p>
-        )}
         <div className="ntf-body">
           {nudges.length > 0 && (
             <section className="ntf-nudges" aria-label="Suggested">
