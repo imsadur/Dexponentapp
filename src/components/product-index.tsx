@@ -46,7 +46,7 @@ const pages = [
   },
   {
     name: "Landing page v3",
-    href: "/landingv3/home",
+    href: "https://dexponent-web.vercel.app",
     type: "Landing page",
     version: "v3",
     status: "Current",
@@ -112,11 +112,14 @@ export function ProductIndex() {
         </div>
 
         <div className="release-list">
-          {pages.map((page) => (
+          {pages.map((page) => {
+            const external = page.href.startsWith("http");
+            return (
             <Link
               className="release-row simple-release-row"
               href={page.href}
               key={page.name}
+              {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
             >
               <span className="release-icon">
                 <page.icon size={22} />
@@ -131,9 +134,11 @@ export function ProductIndex() {
               </span>
               <span className="release-open">
                 Open <ArrowUpRight size={16} />
+                {external && <span className="sr-only"> (opens in a new tab)</span>}
               </span>
             </Link>
-          ))}
+            );
+          })}
         </div>
       </section>
 
