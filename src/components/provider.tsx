@@ -22,6 +22,7 @@ import { ownsFarm, type Farm, type User } from "@/domain/strategy";
 import { localDataAdapter, seedFarms } from "@/adapters/data";
 import { SESSION_KEY, type Session } from "@/adapters/auth";
 import { EMPTY_PREVIEW_WALLET, EMPTY_WALLET_FLAG } from "@/domain/preview-scenarios";
+import { WALLETS_KEY, findWallet, parseWallets, removeWallet, renameWallet, upsertWallet, type SavedWallet } from "@/domain/wallets";
 import {
   mapOrderEvent,
   type OrderToastAction,
@@ -66,6 +67,19 @@ type Context = {
   /** Connects the preview wallet address when no browser wallet is available. Nothing is signed. */
   connectDemo: () => void;
   disconnect: () => void;
+  /** Wallets connected in this browser (public addresses only), most recently used first. */
+  wallets: SavedWallet[];
+  /** Asks the browser wallet which account to share and makes it active. */
+  addBrowserWallet: () => Promise<boolean>;
+  /** Makes a saved wallet active. A browser wallet may ask the user to select that account. */
+  switchWallet: (address: string) => Promise<boolean>;
+  /** Removes a saved wallet from this browser (disconnecting it if active). Nothing on-chain changes. */
+  forgetWallet: (address: string) => void;
+  renameSavedWallet: (address: string, label: string) => void;
+  /** Asks the active wallet to switch network (preview wallet: switches locally). */
+  switchNetwork: (chain: { hex: string; name: string }) => Promise<boolean>;
+  /** DTFs a given wallet manages. */
+  farmsManagedBy: (address: string) => Farm[];
   session: Session | null;
   signIn: (session: Session) => void;
   signOut: () => void;
@@ -112,6 +126,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [walletChain, setWalletChain] = useState("");
   const [walletError, setWalletError] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [wallets, setWallets] = useState<SavedWallet[]>([]);
   const [message, setMessage] = useState("");
   const [orderToasts, setOrderToasts] = useState<OrderToastRecord[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -132,6 +147,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (typeof p.name === "string" && typeof p.workspace === "string")
           setProfile(p);
       }
+      setWallets(parseWallets(localStorage.getItem(WALLETS_KEY)));
       const previewWallet = localStorage.getItem(DEMO_WALLET_KEY);
       if (previewWallet === "1" || previewWallet === EMPTY_WALLET_FLAG) {
         setWallet(previewWallet === "1" ? DEMO_WALLET : EMPTY_PREVIEW_WALLET);
@@ -155,6 +171,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  // Every wallet that becomes active is remembered (address and nickname only).
+  useEffect(() => {
+    if (!wallet) return;
+    setWallets((list) => {
+      const next = upsertWallet(list, wallet, isPreviewWallet(wallet) ? "preview" : "browser");
+      try {
+        localStorage.setItem(WALLETS_KEY, JSON.stringify(next));
+      } catch {
+        /* list lasts for this visit */
+      }
+      return next;
+    });
+  }, [wallet]);
+  const saveWallets = useCallback((update: (list: SavedWallet[]) => SavedWallet[]) => {
+    setWallets((list) => {
+      const next = update(list);
+      try {
+        localStorage.setItem(WALLETS_KEY, JSON.stringify(next));
+      } catch {
+        /* list lasts for this visit */
+      }
+      return next;
+    });
+  }, []);
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: light)");
     const sync = () => setSystemTheme(query.matches ? "light" : "dark");
@@ -251,6 +291,121 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
     } finally {
       setConnecting(false);
+    }
+  }
+  function clearPreviewFlag() {
+    try {
+      localStorage.removeItem(DEMO_WALLET_KEY);
+      localStorage.setItem(BROWSER_WALLET_KEY, "1");
+    } catch {
+      /* restored only for this visit */
+    }
+  }
+  const walletFailure = (e: unknown) => {
+    const code = (e as { code?: number }).code;
+    return code === 4001 ? "Request declined in your wallet. Nothing changed." : "Your wallet didn't respond. Open it and try again.";
+  };
+  /** Opens the wallet's account picker (falls back to a plain connect if the wallet has none). */
+  async function pickBrowserAccounts(): Promise<string[]> {
+    const eth = window.ethereum!;
+    try {
+      await eth.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
+    } catch (e) {
+      const code = (e as { code?: number }).code;
+      if (code === 4001) throw e;
+      /* wallet has no account picker: use the selected account */
+    }
+    return (await eth.request({ method: "eth_requestAccounts" })) as string[];
+  }
+  async function addBrowserWallet() {
+    setWalletError("");
+    if (!window.ethereum) {
+      setWalletError("No browser wallet found. Install an EVM wallet such as MetaMask or Rabby, then reload this page.");
+      return false;
+    }
+    setConnecting(true);
+    try {
+      const accounts = await pickBrowserAccounts();
+      if (!accounts[0]) throw new Error("No account shared");
+      const chain = await window.ethereum.request({ method: "eth_chainId" });
+      setWallet(accounts[0]);
+      setWalletChain(String(chain));
+      clearPreviewFlag();
+      return true;
+    } catch (e) {
+      setWalletError(walletFailure(e));
+      return false;
+    } finally {
+      setConnecting(false);
+    }
+  }
+  async function switchWallet(address: string) {
+    setWalletError("");
+    const saved = findWallet(wallets, address);
+    if (!saved) return false;
+    if (saved.kind === "preview") {
+      const empty = saved.address === EMPTY_PREVIEW_WALLET;
+      setWallet(empty ? EMPTY_PREVIEW_WALLET : DEMO_WALLET);
+      setWalletChain("Base");
+      try {
+        localStorage.setItem(DEMO_WALLET_KEY, empty ? EMPTY_WALLET_FLAG : "1");
+        localStorage.removeItem(BROWSER_WALLET_KEY);
+      } catch {
+        /* this visit only */
+      }
+      return true;
+    }
+    if (!window.ethereum) {
+      setWalletError("No browser wallet found. Open the browser where this wallet is installed.");
+      return false;
+    }
+    setConnecting(true);
+    try {
+      const match = (list: string[]) => list.find((a) => a.toLowerCase() === saved.address.toLowerCase());
+      let found = match((await window.ethereum.request({ method: "eth_accounts" })) as string[]);
+      // The wallet only shares the accounts the user picks, so ask when this one isn't shared yet.
+      if (!found) found = match(await pickBrowserAccounts());
+      if (!found) {
+        setWalletError(`Select ${saved.address.slice(0, 6)}…${saved.address.slice(-4)} in your wallet, then try again.`);
+        return false;
+      }
+      const chain = await window.ethereum.request({ method: "eth_chainId" });
+      setWallet(found);
+      setWalletChain(String(chain));
+      clearPreviewFlag();
+      return true;
+    } catch (e) {
+      setWalletError(walletFailure(e));
+      return false;
+    } finally {
+      setConnecting(false);
+    }
+  }
+  function disconnectWallet() {
+    setWallet("");
+    setWalletChain("");
+    try {
+      localStorage.removeItem(DEMO_WALLET_KEY);
+      localStorage.removeItem(BROWSER_WALLET_KEY);
+    } catch {
+      /* nothing stored */
+    }
+  }
+  async function switchNetwork(chain: { hex: string; name: string }) {
+    setWalletError("");
+    if (isPreviewWallet(wallet)) {
+      setWalletChain(chain.name);
+      return true;
+    }
+    if (!window.ethereum) return false;
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chain.hex }] });
+      setWalletChain(chain.hex);
+      return true;
+    } catch (e) {
+      const code = (e as { code?: number }).code;
+      setWalletError(code === 4902 ? `${chain.name} isn't added to your wallet yet. Add it in your wallet, then try again.` : walletFailure(e));
+      return false;
     }
   }
   function signIn(next: Session) {
@@ -357,20 +512,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setWalletChain("Base");
           try {
             localStorage.setItem(DEMO_WALLET_KEY, "1");
+            // The preview wallet replaces any browser wallet, including after a reload.
+            localStorage.removeItem(BROWSER_WALLET_KEY);
           } catch {
             /* preview wallet lasts for this visit only */
           }
         },
-        disconnect: () => {
-          setWallet("");
-          setWalletChain("");
-          try {
-            localStorage.removeItem(DEMO_WALLET_KEY);
-            localStorage.removeItem(BROWSER_WALLET_KEY);
-          } catch {
-            /* nothing stored */
-          }
+        disconnect: disconnectWallet,
+        wallets,
+        addBrowserWallet,
+        switchWallet,
+        forgetWallet: (address) => {
+          if (wallet && wallet.toLowerCase() === address.toLowerCase()) disconnectWallet();
+          saveWallets((list) => removeWallet(list, address));
         },
+        renameSavedWallet: (address, label) => saveWallets((list) => renameWallet(list, address, label)),
+        switchNetwork,
+        farmsManagedBy: (address) =>
+          farms.filter((farm) => (address === EMPTY_PREVIEW_WALLET ? farm.owner === EMPTY_PREVIEW_WALLET : ownsFarm(farm, address, DEMO_WALLET))),
         session,
         signIn,
         signOut,

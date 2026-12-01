@@ -132,6 +132,8 @@ import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { FarmHoldings, LiquidateForm } from "./manager-actions";
 import { PerpBridge, SpotSwap } from "./swap-pages";
 import { WalletSwap } from "./wallet-swap";
+import { WalletSettings } from "./wallet-settings";
+import { chainFor } from "@/domain/uniswap";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
 import { venueOf } from "@/domain/swap";
 import { PreviewScenarioBar } from "./preview-scenarios";
@@ -802,9 +804,14 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                     <span className="mono wallet-address">{app.wallet}</span>
                     <span className="wallet-network-chip"><NetworkIcon network={walletNetwork(app.walletChain)} size={14} />{walletNetwork(app.walletChain)}</span>
                   </div>
-                  <button className="button full" onClick={() => { app.disconnect(); setModal(""); }}>
-                    Disconnect
-                  </button>
+                  <div className="wallet-modal-actions">
+                    <Link className="button full" href="/app/settings/wallet" onClick={() => setModal("")}>
+                      Manage wallets
+                    </Link>
+                    <button className="button full" onClick={() => { app.disconnect(); setModal(""); }}>
+                      Disconnect
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -840,7 +847,9 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
 /** Display name for the connected wallet's chain. */
 function walletNetwork(chain: string) {
   const value = chain.toLowerCase();
-  if (!value || value === "demo" || value === "base" || value === "0x2105" || value === "8453") return "Base";
+  if (!value || value === "demo") return "Base";
+  const supported = chainFor(chain);
+  if (supported) return supported.name;
   if (value.includes("solana")) return "Solana";
   return "Unsupported network";
 }
@@ -2828,37 +2837,7 @@ function WorkspaceSettings({ tab }: { tab?: string }) {
         )}
         {selected === "wallet" && (
           <section className="panel">
-            <h3>Wallet</h3>
-            {app.wallet ? (
-              <>
-                <div className="wallet-connected">
-                  <span className="mono wallet-address">{app.wallet}</span>
-                  <span className="wallet-network-chip"><NetworkIcon network={walletNetwork(app.walletChain)} size={14} />{walletNetwork(app.walletChain)}</span>
-                </div>
-                <button className="button" onClick={app.disconnect}>
-                  Disconnect
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="muted">No wallet connected.</p>
-                <button
-                  className="button primary"
-                  disabled={app.connecting}
-                  onClick={app.connect}
-                >
-                  {app.connecting ? "Waiting for wallet…" : "Connect wallet"}
-                </button>
-              </>
-            )}
-            {app.walletError && (
-              <p className="field-error" role="alert">
-                {app.walletError}
-              </p>
-            )}
-            <p className="muted small">
-              The network filter in the top bar does not switch your wallet&apos;s network. You are asked to switch before signing.
-            </p>
+            <WalletSettings />
           </section>
         )}
         {selected === "team" && (
