@@ -46,9 +46,17 @@ const pages = [
   },
   {
     name: "Landing page v3",
-    href: "https://dexponent-web.vercel.app",
+    href: "/landingv3/home",
     type: "Landing page",
     version: "v3",
+    status: "Current",
+    icon: GlobeHemisphereWest,
+  },
+  {
+    name: "Landing page v4",
+    href: "https://dexponent-web.vercel.app",
+    type: "Landing page",
+    version: "v4",
     status: "Current",
     icon: GlobeHemisphereWest,
   },
