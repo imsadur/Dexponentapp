@@ -27,7 +27,7 @@ export type OrderToastAction =
 
 export type OrderToastOrder = {
   orderType: "Market" | "Limit" | "Stop" | "Take profit" | "Stop loss" | "Spot";
-  side: "Long" | "Short" | "Buy" | "Sell";
+  side: "Long" | "Short" | "Buy" | "Sell" | "Swap";
   asset: string;
   quote: string;
   size: number;
@@ -65,10 +65,27 @@ const formatNumber = (value: number | undefined, maximumFractionDigits = 6) =>
   Number(value || 0).toLocaleString(undefined, { maximumFractionDigits });
 
 const pastVerb = (side: OrderToastOrder["side"]) =>
-  side === "Long" || side === "Buy" ? "Bought" : "Sold";
+  side === "Swap" ? "Swapped" : side === "Long" || side === "Buy" ? "Bought" : "Sold";
 
 const actionVerb = (side: OrderToastOrder["side"]) =>
-  side === "Long" || side === "Buy" ? "Buy" : "Sell";
+  side === "Swap" ? "Swap" : side === "Long" || side === "Buy" ? "Buy" : "Sell";
+
+/**
+ * Spot buys, sells and swaps. The order reads as "<verb> <size> <asset> for <amountQuote> <quote>",
+ * e.g. "Swapped 10 USDC for 0.002611 ETH" (asset = token paid, quote = token received).
+ */
+function spotView(order: OrderToastOrder, event: OrderToastEvent): OrderToastView | null {
+  if (order.orderType !== "Spot") return null;
+  const size = formatNumber(order.size);
+  if (event.status === "awaiting_signature") return { state: event.status, kind: "progress", title: "Confirm in your wallet", body: `${actionVerb(order.side)} ${size} ${order.asset}`, actions: [], autoDismissMs: null, spinner: true };
+  if (event.status === "sending") return { state: event.status, kind: "progress", title: order.side === "Buy" ? "Buying…" : order.side === "Sell" ? "Selling…" : "Swapping…", body: `${actionVerb(order.side)} ${size} ${order.asset}`, actions: [], autoDismissMs: null, spinner: true };
+  if (event.status === "cancelled") return { state: event.status, kind: "warning", title: "Swap cancelled", body: "You rejected it in your wallet. Nothing was sent.", actions: [], autoDismissMs: 4000, spinner: false };
+  if (event.status === "rejected") {
+    const message = event.rawError instanceof Error ? event.rawError.message : String(event.rawError || "");
+    return { state: event.status, kind: "error", title: `${actionVerb(order.side)} failed`, body: message || "Nothing was swapped. Try again.", actions: [], autoDismissMs: null, spinner: false };
+  }
+  return null;
+}
 
 function mappedScenario(order: OrderToastOrder, event: OrderToastEvent): OrderToastView | null {
   if (!event.scenario) return null;
@@ -105,6 +122,8 @@ function mappedError(order: OrderToastOrder, event: OrderToastEvent): OrderToast
 export function mapOrderEvent(order: OrderToastOrder, event: OrderToastEvent): OrderToastView {
   const scenarioView = mappedScenario(order, event);
   if (scenarioView) return scenarioView;
+  const spot = spotView(order, event);
+  if (spot) return spot;
   const errorView = mappedError(order, event);
   if (errorView) return errorView;
   const size = formatNumber(order.size);
@@ -126,6 +145,6 @@ export function mapOrderEvent(order: OrderToastOrder, event: OrderToastEvent): O
   }
   if (order.orderType === "Limit") return { state: "filled", kind: "success", title: "Limit order filled", body: `${pastVerb(order.side)} ${size} ${order.asset} at $${price}`, actions: ["view_position", "details"], autoDismissMs: 7000, spinner: false };
   if (order.orderType === "Stop loss" || order.orderType === "Take profit") return { state: "filled", kind: "success", title: `${order.orderType} filled`, body: `Closed ${size} ${order.asset} at $${price}`, actions: ["view_position"], autoDismissMs: 7000, spinner: false };
-  if (order.orderType === "Spot" && event.amountQuote !== undefined) return { state: "filled", kind: "success", title: "Swap complete", body: `${pastVerb(order.side)} ${size} ${order.asset} for ${formatNumber(event.amountQuote)} ${order.quote}`, actions: ["view_history"], autoDismissMs: 7000, spinner: false };
+  if (order.orderType === "Spot" && event.amountQuote !== undefined) return { state: "filled", kind: "success", title: order.side === "Buy" ? "Buy complete" : order.side === "Sell" ? "Sell complete" : "Swap complete", body: `${pastVerb(order.side)} ${size} ${order.asset} for ${formatNumber(event.amountQuote)} ${order.quote}`, actions: ["view_history"], autoDismissMs: 7000, spinner: false };
   return { state: "filled", kind: "success", title: "Order filled", body: `${pastVerb(order.side)} ${size} ${order.asset} at $${price}`, actions: ["view_position", "details"], autoDismissMs: 7000, spinner: false };
 }

@@ -27,7 +27,7 @@ import {
 } from "@/domain/uniswap";
 import { EMPTY_PREVIEW_WALLET } from "@/domain/preview-scenarios";
 import { readHistory, upsertRecord, writeHistory, type SwapRecord } from "@/domain/swap-history";
-import { isPreviewWallet, useApp } from "./provider";
+import { SWAP_HISTORY_EVENT, isPreviewWallet, useApp } from "./provider";
 import { ConnectWalletButton, signInHref } from "./sign-in-gate";
 import { TokenSelect } from "./swap-pages";
 import { AssetIcon, NetworkIcon } from "./ui";
@@ -45,7 +45,7 @@ type Run =
   | { phase: "approving"; hash: string }
   | { phase: "sign" }
   | { phase: "pending"; hash: string }
-  | { phase: "done"; text: string; hash?: string }
+  | { phase: "done"; hash?: string }
   | { phase: "error"; text: string };
 
 const DEADLINE_SECONDS = 20 * 60;
@@ -140,6 +140,11 @@ export function WalletSwap() {
   const [gasPrice, setGasPrice] = useState<bigint | null>(null);
   const [history, setHistory] = useState<SwapRecord[]>([]);
   const quoteSeq = useRef(0);
+  useEffect(() => {
+    const open = () => setView("history");
+    window.addEventListener(SWAP_HISTORY_EVENT, open);
+    return () => window.removeEventListener(SWAP_HISTORY_EVENT, open);
+  }, []);
 
   // Leaving the network can leave a token that doesn't exist there: fall back to ETH → USDC.
   useEffect(() => {
@@ -316,20 +321,25 @@ export function WalletSwap() {
       amountIn: formatUnits(amountIn, from.decimals),
       amountOut: formatUnits(quote.amountOut, to.decimals),
     };
-    const doneText = `${wrap ? (from.native ? "Wrapped" : "Unwrapped") : "Swapped"} ${base.amountIn} ${from.symbol} for ${base.amountOut} ${to.symbol}.`;
+    // Same top-right toast as the perp order pad: "Swapped 10 USDC for 0.002611 ETH".
+    const order = { orderType: "Spot", side: "Swap", asset: from.symbol, quote: to.symbol, size: unitsIn } as const;
+    const filled = { status: "filled", amountQuote: unitsOut } as const;
 
     if (preview) {
+      const toastId = app.orderToast.start(order, "sending");
       setRun({ phase: "pending", hash: "" });
       await new Promise((r) => setTimeout(r, 1100));
       const next = { ...balances, [from.symbol]: balanceIn - amountIn, [to.symbol]: balanceOut + quote.amountOut };
       savePreviewBalances(app.wallet, chain, next);
       setBalances(next);
       record({ ...base, status: "simulated" });
-      setRun({ phase: "done", text: `${doneText} Simulated with the preview wallet; nothing was sent on-chain.` });
+      app.orderToast.update(toastId, filled);
+      setRun({ phase: "idle" });
       setAmount("");
       return;
     }
 
+    let toastId = "";
     try {
       // ERC-20 in: the router needs an allowance first (exact amount, not unlimited).
       if (!from.native && !wrap) {
@@ -346,26 +356,34 @@ export function WalletSwap() {
         }
       }
       setRun({ phase: "sign" });
+      toastId = app.orderToast.start(order, "awaiting_signature");
       const plan = buildSwap(chain, { from, to, amountIn, amountOutMin: outMin, fee: quote.fee, recipient: app.wallet, deadline: BigInt(Math.floor(Date.now() / 1000) + DEADLINE_SECONDS) });
       const hash = await rpc("eth_sendTransaction", [{ from: app.wallet, to: plan.to, data: plan.data, value: toHex(plan.value) }]);
       const explorerUrl = txUrl(chain, hash);
       record({ ...base, status: "pending", hash, explorerUrl });
+      app.orderToast.update(toastId, { status: "sending" });
       setRun({ phase: "pending", hash });
       setAmount("");
       const status = await waitForReceipt(hash);
       if (status === "confirmed") {
         record({ ...base, status: "confirmed", hash, explorerUrl });
-        setRun({ phase: "done", text: doneText, hash });
-        app.notify({ kind: "success", title: wrap ? "Done" : "Swap confirmed", body: doneText });
+        app.orderToast.update(toastId, filled);
+        setRun({ phase: "done", hash });
       } else if (status === "failed") {
         record({ ...base, status: "failed", hash, explorerUrl });
-        setRun({ phase: "error", text: "The swap failed on-chain, usually because the price moved past your slippage. Your tokens weren't swapped; the network fee was spent." });
+        app.orderToast.update(toastId, { status: "rejected", rawError: new Error("It failed on-chain, usually because the price moved past your slippage. Your tokens weren't swapped; the network fee was spent.") });
+        setRun({ phase: "done", hash });
       } else {
-        setRun({ phase: "done", text: "Still waiting for confirmation. It will update in your history.", hash });
+        app.orderToast.update(toastId, { status: "unknown" });
+        setRun({ phase: "done", hash });
       }
       void loadBalances();
     } catch (e) {
-      setRun({ phase: "error", text: walletMessage(e) });
+      // Once the wallet prompt is up, the toast reports the outcome; before that, the card does.
+      if (toastId) {
+        app.orderToast.update(toastId, (e as { code?: number })?.code === 4001 ? { status: "cancelled" } : { status: "rejected", rawError: new Error(walletMessage(e)) });
+        setRun({ phase: "idle" });
+      } else setRun({ phase: "error", text: walletMessage(e) });
     }
   }
 
@@ -410,7 +428,17 @@ export function WalletSwap() {
         </div>
 
         {view === "history" ? (
-          <SwapHistory history={history} />
+          signedIn ? (
+            <SwapHistory history={history} />
+          ) : (
+            <div className="swap-history-empty">
+              <ClockCounterClockwise size={22} aria-hidden="true" />
+              <strong>Sign in to see your swap history</strong>
+              <small>
+                <Link href={signInHref()}>Sign in</Link> to keep a record of swaps from this wallet.
+              </small>
+            </div>
+          )
         ) : (
           <>
             {showSettings && (
@@ -520,7 +548,6 @@ export function WalletSwap() {
                 {run.phase === "approving" ? "Approval" : "Transaction"} {shortHash(pendingHash)} <ArrowSquareOut size={13} aria-hidden="true" />
               </a>
             )}
-            {run.phase === "done" && <p className="swap-result ok" role="status">{run.text}</p>}
             {run.phase === "error" && <p className="swap-result error" role="alert">{run.text}</p>}
             {connected && !signedIn && (
               <p className="swap-history-hint">

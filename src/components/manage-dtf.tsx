@@ -191,13 +191,14 @@ export function DtfStats({ farm }: { farm: Farm }) {
 export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (kind: AttentionAction, market?: string) => void; onTab: (tab: DtfTab, filter?: LedgerKind) => void }) {
   const [now] = useState(() => Date.now());
   const feed = useMemo(() => activityFeed(farm, now).slice(0, 5), [farm, now]);
+  const hasPosition = farm.type === "PERPETUAL" && perpPosition(farm) !== null;
   if (farm.source === "local")
     return <EmptyState title="Performance begins after deployment" description="This DTF isn't deployed yet, so it holds no assets and has no activity." />;
   return (
     <div className="dtfw-overview">
-      {farm.type === "PERPETUAL" ? <PerpPositions farm={farm} /> : farm.type === "INDEX" ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
-
-      {farm.type === "PERPETUAL" && <DtfPairs farm={farm} />}
+      {/* Perp: markets first; open positions follow them, or drop to the end of the page while there are none. */}
+      {farm.type === "PERPETUAL" ? <DtfPairs farm={farm} /> : farm.type === "INDEX" ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
+      {farm.type === "PERPETUAL" && hasPosition && <PerpPositions farm={farm} />}
 
       <div className="dtfw-split">
         <NavPanel farm={farm} />
@@ -225,6 +226,8 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
           </div>
         </section>
       </div>
+
+      {farm.type === "PERPETUAL" && !hasPosition && <PerpPositions farm={farm} />}
     </div>
   );
 }
@@ -378,6 +381,7 @@ function ClosePositionModal({ farm, position, onClose }: { farm: Farm; position:
 
 function SpotHoldingsSummary({ farm }: { farm: Farm }) {
   const assets = spotComposition(farm).assets;
+  const base = String(farm.values.asset || "USDC");
   return (
     <section className="dtfw-section">
       <div className="dtfw-section-head">
@@ -388,8 +392,8 @@ function SpotHoldingsSummary({ farm }: { farm: Farm }) {
             {farm.values.pool ? ` · ${String(farm.values.pool)}` : ""}
           </p>
         </div>
-        <Link className="button small primary" href={farmSwapHref(farm.id)}>
-          <ArrowsLeftRight size={14} /> Trade
+        <Link className="button small primary" href={farmSwapHref(farm.id, { side: "swap" })}>
+          <ArrowsLeftRight size={14} /> Swap
         </Link>
       </div>
       <div className="panel dtfw-table-wrap">
@@ -399,6 +403,9 @@ function SpotHoldingsSummary({ farm }: { farm: Farm }) {
               <th>Asset</th>
               <th>Value</th>
               <th>Weight</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -418,6 +425,26 @@ function SpotHoldingsSummary({ farm }: { farm: Farm }) {
                       <i style={{ width: `${Math.min(100, a.weight)}%` }} />
                     </span>
                   </span>
+                </td>
+                <td>
+                  {a.asset === base ? (
+                    <span className="dtfw-row-note">Base asset</span>
+                  ) : (
+                    <span className="dtfw-row-actions">
+                      <Link className="button small dtfw-buy" href={farmSwapHref(farm.id, { side: "buy", asset: a.asset })} aria-label={`Buy ${a.asset}`}>
+                        Buy
+                      </Link>
+                      {(a.weight / 100) * farm.tvl > 0 ? (
+                        <Link className="button small dtfw-sell" href={farmSwapHref(farm.id, { side: "sell", asset: a.asset })} aria-label={`Sell ${a.asset}`}>
+                          Sell
+                        </Link>
+                      ) : (
+                        <span className="button small dtfw-sell" aria-disabled="true" title={`This DTF holds no ${a.asset}`}>
+                          Sell
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -906,7 +933,7 @@ function DtfPairs({ farm }: { farm: Farm }) {
     <section className="dtfw-section">
       <div className="dtfw-section-head">
         <div>
-          <h2>Pairs in this DTF</h2>
+          <h2>Perp Market</h2>
           <p>
             Set at launch on {venue}. The DTF trades only these pairs, up to each leverage cap.
           </p>

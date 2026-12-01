@@ -63,7 +63,14 @@ test("order toast covers perp risk, spot, approval, and cancellation scenarios",
   assert.equal(mapOrderEvent(marketOrder, { status: "filled", scenario: "near_liquidation", liquidationPrice: 102.2 }).title, "Liquidation risk");
   assert.equal(mapOrderEvent(marketOrder, { status: "rejected", scenario: "leverage_change_failed" }).title, "Leverage not changed");
   const spot = { ...marketOrder, orderType: "Spot" as const, side: "Buy" as const };
-  assert.equal(mapOrderEvent(spot, { status: "filled", amountQuote: 119.19 }).title, "Swap complete");
+  assert.equal(mapOrderEvent(spot, { status: "filled", amountQuote: 119.19 }).title, "Buy complete");
+  const swap = { orderType: "Spot" as const, side: "Swap" as const, asset: "USDC", quote: "ETH", size: 10 };
+  const swapped = mapOrderEvent(swap, { status: "filled", amountQuote: 0.002611 });
+  assert.equal(swapped.title, "Swap complete");
+  assert.equal(swapped.body, "Swapped 10 USDC for 0.002611 ETH");
+  assert.equal(mapOrderEvent(swap, { status: "sending" }).title, "Swapping…");
+  assert.equal(mapOrderEvent(swap, { status: "cancelled" }).title, "Swap cancelled");
+  assert.match(mapOrderEvent(swap, { status: "rejected", rawError: new Error("It failed on-chain.") }).body, /failed on-chain/);
   assert.equal(mapOrderEvent(spot, { status: "rejected", scenario: "insufficient_balance", balance: 20 }).title, "Not enough USDC");
   assert.equal(mapOrderEvent(spot, { status: "awaiting_signature", scenario: "approval_needed" }).title, "Approve SOL");
   assert.equal(mapOrderEvent({ ...marketOrder, orderType: "Limit" }, { status: "cancelled", scenario: "cancelled_by_user" }).title, "Order cancelled");

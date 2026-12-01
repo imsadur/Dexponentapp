@@ -48,6 +48,17 @@ export function quoteSwap(from: string, to: string, amountIn: number): SwapQuote
 
 export type TradeSide = "buy" | "sell" | "swap";
 
+/**
+ * Where the trade card opens for a requested side and token. Buy and Sell trade a market token
+ * against the base; a stablecoin has no market there, so it opens as a Swap with the base.
+ */
+export function tradeStart(base: string, markets: string[], side: string | null, asset: string | null): { side: TradeSide; asset?: string; from?: string; to?: string } | null {
+  if (side !== "buy" && side !== "sell" && side !== "swap") return null;
+  if (!asset || asset === base) return { side };
+  if (markets.includes(asset)) return side === "swap" ? { side, from: base, to: asset } : { side, asset };
+  return side === "sell" ? { side: "swap", from: asset, to: base } : { side: "swap", from: base, to: asset };
+}
+
 /** Executes a market trade on the DTF's balances. Throws with a user-facing message if it can't. */
 export function applySwap(farm: Farm, from: string, to: string, amountIn: number, now = new Date(), side: TradeSide = "swap"): Farm {
   const quote = quoteSwap(from, to, amountIn);

@@ -148,21 +148,23 @@ const legacyNav = [
   { label: "DTF Templates", section: "templates", href: "/app/templates", icon: Grid2X2 },
   { label: "Metrics", section: "analytics", href: "/app/analytics", icon: Activity },
 ];
-type NavItem = { label: string; section: string; href: string; icon: typeof Compass };
+type NavItem = { label: string; section: string; href: string; icon: typeof Compass; tag?: string };
 const investNav: NavItem[] = [
   { label: "Explore DTFs", section: "strategies", href: "/app/strategies", icon: Compass },
   { label: "Positions", section: "positions", href: "/app/positions", icon: Briefcase },
-  { label: "Market", section: "market", href: "/app/market", icon: Pulse },
 ];
 const manageNav: NavItem[] = [
   { label: "Overview", section: "dashboard", href: "/app/dashboard", icon: LayoutDashboard },
   { label: "My DTFs", section: "farms", href: "/app/farms", icon: Leaf },
   { label: "DTF Templates", section: "templates", href: "/app/templates", icon: Grid2X2 },
-  { label: "Analytics", section: "analytics", href: "/app/analytics", icon: Activity },
+];
+const tradeNav: NavItem[] = [
   { label: "Swap", section: "swap", href: "/app/swap", icon: ArrowsDownUp },
+  { label: "Market", section: "market", href: "/app/market", icon: Pulse },
+  { label: "Bridge", section: "bridge", href: "/app/bridge", icon: Bridge, tag: "Soon" },
 ];
 const accessNav: NavItem = { label: "DTF Access", section: "access", href: "/app/access", icon: ShieldCheck };
-const nav: NavItem[] = [...investNav, ...manageNav, accessNav];
+const nav: NavItem[] = [...investNav, ...manageNav, ...tradeNav, accessNav];
 /** The four destinations on the mobile bottom bar. */
 const mobileNav: NavItem[] = [manageNav[0], investNav[0], investNav[1], manageNav[1]];
 const pageTitles: Record<string, string> = { settings: "Settings", resources: "Help", trade: "Trade" };
@@ -207,7 +209,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const queryFarmId = searchParams.get("farm") || "";
   const queryMarket = searchParams.get("market") || "";
   // A DTF's own trade page lives under My DTFs; /app/swap/ alone is the wallet Swap page.
-  const navSection = section === "swap" && queryFarmId ? "farms" : section;
+  const navSection = (section === "swap" || section === "bridge") && queryFarmId ? "farms" : section;
   const tradeFarmName = app.farms.find((farm) => farm.id === queryFarmId)?.name || "Perpetual DTF";
   const isFarmDetail = section === "farms" && !isWizard && segments.length > 2 && segments[2] !== "drafts";
   const isStrategyView = section === "strategies" && segments[2] === "view";
@@ -243,8 +245,9 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   else if (section === "trade")
     content = <TradingDashboard farmId={queryFarmId} initialPair={queryMarket} />;
   // /app/swap/?farm=<id> trades from a Spot DTF; /app/swap/ alone swaps from the user's own wallet.
-  else if (section === "swap") content = queryFarmId ? <SpotSwap farmId={queryFarmId} /> : <WalletSwap />;
-  else if (section === "bridge") content = <PerpBridge farmId={queryFarmId} />;
+  else if (section === "swap") content = queryFarmId ? <SpotSwap farmId={queryFarmId} openSide={searchParams.get("side")} openAsset={searchParams.get("asset")} /> : <WalletSwap />;
+  // /app/bridge/?farm=<id> moves a Perpetual DTF's collateral; /app/bridge/ alone is not live yet.
+  else if (section === "bridge") content = queryFarmId ? <PerpBridge farmId={queryFarmId} /> : <BridgeComingSoon />;
   else if (section === "strategies" && isV2 && segments[2] === "view")
     content = <DtfDetail id={searchParams.get("dtf") || ""} />;
   else if (section === "strategies" && isV2) content = <DtfStrategies network={network} />;
@@ -300,7 +303,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           />
         </>
       );
-    else if ((section === "swap" && queryFarmId) || section === "bridge")
+    else if ((section === "swap" || section === "bridge") && queryFarmId)
       content = (
         <WalletGate
           title={section === "swap" ? "Connect your wallet to trade" : "Connect your wallet to bridge"}
@@ -366,6 +369,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
             {([
               ["Invest", investNav],
               ["Manage", manageNav],
+              ["Trade", tradeNav],
             ] as const).map(([group, items]) => (
               <div className="nav-group" key={group} role="group" aria-labelledby={`nav-group-${group}`}>
                 <span className="nav-group-label" id={`nav-group-${group}`}>{group}</span>
@@ -380,6 +384,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                   >
                     <item.icon size={18} />
                     {item.label}
+                    {item.tag && <span className="nav-tag">{item.tag}<span className="sr-only">: coming soon</span></span>}
                   </Link>
                 ))}
               </div>
@@ -1684,6 +1689,25 @@ function TemplateLibrary({
 }
 function shortAddress(value: string, start = 6, end = 4) {
   return `${value.slice(0, start)}…${value.slice(-end)}`;
+}
+
+/** Wallet bridge isn't live yet: say so plainly and point to what works today. */
+function BridgeComingSoon() {
+  return (
+    <div className="swap-page bridge-soon">
+      <header className="swap-head">
+        <h1>Bridge</h1>
+        <span className="swap-preview-tag">Coming soon</span>
+      </header>
+      <EmptyPanel
+        icon={<Bridge size={20} />}
+        title="Bridging is on the way"
+        body="Move tokens between Ethereum, Arbitrum and Base from your wallet, without leaving Dexponent. Until then, you can swap tokens on the network you're on."
+      >
+        <Link className="button primary" href="/app/swap">Go to Swap</Link>
+      </EmptyPanel>
+    </div>
+  );
 }
 
 type DetailAction = "" | "Rebalance index" | "Liquidate";

@@ -22,8 +22,12 @@ export function farmTradeHref(id: string, market?: string) {
 }
 
 /** Spot DTF swap page. */
-export function farmSwapHref(id: string) {
-  return `/app/swap/?farm=${encodeURIComponent(id)}`;
+/** A Spot DTF's trade page, optionally opened on a side ("buy" | "sell" | "swap") and token. */
+export function farmSwapHref(id: string, open?: { side?: "buy" | "sell" | "swap"; asset?: string }) {
+  let href = `/app/swap/?farm=${encodeURIComponent(id)}`;
+  if (open?.side) href += `&side=${open.side}`;
+  if (open?.asset) href += `&asset=${encodeURIComponent(open.asset)}`;
+  return href;
 }
 
 /** Perpetual DTF collateral bridge page. */

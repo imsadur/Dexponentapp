@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, ArrowsDownUp, ArrowsLeftRight, CaretDown, Info, SlidersHorizontal, Wallet } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowsDownUp, ArrowsLeftRight, CaretDown, ClockCounterClockwise, Info, SlidersHorizontal, Wallet } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Farm } from "@/domain/strategy";
@@ -18,6 +18,7 @@ import {
   quoteSwap,
   spotBalanceUnits,
   swapTokens,
+  tradeStart,
   venueOf,
   type BridgeDirection,
   type TradeSide,
@@ -25,7 +26,7 @@ import {
 import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
 import { managerActivity } from "@/domain/manager-activity";
 import { venueByName } from "@/domain/venues";
-import { useApp } from "./provider";
+import { SWAP_HISTORY_EVENT, useApp } from "./provider";
 import { AssetIcon, EmptyState, NetworkIcon } from "./ui";
 
 /**
@@ -93,7 +94,7 @@ const TRADE_TABS: { id: TradeSide; label: string }[] = [
 ];
 type RunState = { phase: "idle" } | { phase: "pending" } | { phase: "done"; text: string } | { phase: "error"; text: string };
 
-export function SpotSwap({ farmId }: { farmId: string }) {
+export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId: string; openSide?: string | null; openAsset?: string | null }) {
   const { app, farm } = useManagedFarm(farmId, "SPOT");
   const tokens = farm ? swapTokens(farm) : [];
   const base = farm ? String(farm.values.asset || "USDC") : "USDC";
@@ -107,8 +108,27 @@ export function SpotSwap({ farmId }: { farmId: string }) {
   const [slippage, setSlippage] = useState<number>(0.5);
   const [showSettings, setShowSettings] = useState(false);
   const [run, setRun] = useState<RunState>({ phase: "idle" });
+  const [view, setView] = useState<"trade" | "history">("trade");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  // A toast's "View history" opens the recent trades in this card.
+  useEffect(() => {
+    const open = () => setView("history");
+    window.addEventListener(SWAP_HISTORY_EVENT, open);
+    return () => window.removeEventListener(SWAP_HISTORY_EVENT, open);
+  }, []);
+  // Opened from a position row (Buy / Sell): start on that side and token once the DTF is loaded.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!farm || started.current) return;
+    started.current = true;
+    const start = tradeStart(base, markets, openSide, openAsset);
+    if (!start) return;
+    setSide(start.side);
+    if (start.asset) setAsset(start.asset);
+    if (start.from) setSwapFrom(start.from);
+    if (start.to) setSwapTo(start.to);
+  }, [farm, base, markets, openSide, openAsset]);
 
   if (!farm)
     return <EmptyState title="Spot DTF not found" description="Open Trade from a Spot DTF you manage." href="/app/farms" label="View My DTFs" />;
@@ -122,7 +142,7 @@ export function SpotSwap({ farmId }: { farmId: string }) {
   const insufficient = amountIn > balance + 1e-9;
   const same = from === to;
   const busy = run.phase === "pending";
-  const recent = managerActivity(farm).filter((a) => a.kind === "trade").slice(0, 5);
+  const recent = managerActivity(farm).filter((a) => a.kind === "trade");
   const action = side === "buy" ? `Buy ${to}` : side === "sell" ? `Sell ${from}` : "Swap";
 
   const cta = !amountIn
@@ -148,16 +168,21 @@ export function SpotSwap({ farmId }: { farmId: string }) {
   function submit() {
     if (!farm || !canSubmit) return;
     setRun({ phase: "pending" });
+    const out = quote?.amountOut ?? 0;
+    // Same toast as the perp order pad. Buy reads "Bought <out> <to> for <in> <from>"; Sell and Swap read "<verb> <in> <from> for <out> <to>".
+    const order =
+      side === "buy"
+        ? ({ orderType: "Spot", side: "Buy", asset: to, quote: from, size: out, farmId: farm.id } as const)
+        : ({ orderType: "Spot", side: side === "sell" ? "Sell" : "Swap", asset: from, quote: to, size: amountIn, farmId: farm.id } as const);
+    const toastId = app.orderToast.start(order, "sending");
     timer.current = setTimeout(() => {
       try {
         app.saveFarm(applySwap(farm, from, to, amountIn, new Date(), side));
-        const got = `${fmtUnits(quote?.amountOut ?? 0)} ${to}`;
-        setRun({
-          phase: "done",
-          text: side === "buy" ? `Bought ${got} for ${fmtUnits(amountIn)} ${from}.` : side === "sell" ? `Sold ${fmtUnits(amountIn)} ${from} for ${got}.` : `Swapped ${fmtUnits(amountIn)} ${from} for ${got}.`,
-        });
+        app.orderToast.update(toastId, { status: "filled", amountQuote: side === "buy" ? amountIn : out });
+        setRun({ phase: "idle" });
         setAmount("");
       } catch (error) {
+        app.orderToast.update(toastId, { status: "rejected", rawError: error });
         setRun({ phase: "error", text: error instanceof Error ? error.message : "Couldn't complete this. Try again." });
       }
     }, 900);
@@ -170,6 +195,11 @@ export function SpotSwap({ farmId }: { farmId: string }) {
     <PageFrame farm={farm} title="Trade">
       <section className="swap-card" aria-label="Trade">
         <div className="swap-card-top">
+          {view === "history" ? (
+            <button className="swap-back-btn" onClick={() => setView("trade")}>
+              <ArrowLeft size={16} /> Recent trades
+            </button>
+          ) : (
           <div className="swap-tabs" role="tablist" aria-label="Trade type">
             {TRADE_TABS.map((t) => (
               <button key={t.id} role="tab" aria-selected={side === t.id} className={t.id} onClick={() => { setSide(t.id); reset(); }}>
@@ -177,10 +207,47 @@ export function SpotSwap({ farmId }: { farmId: string }) {
               </button>
             ))}
           </div>
-          <button className="swap-icon-btn" aria-label="Trade settings" aria-expanded={showSettings} onClick={() => setShowSettings((s) => !s)}>
-            <SlidersHorizontal size={18} />
-          </button>
+          )}
+          <span className="swap-card-actions">
+            <button
+              className="swap-icon-btn"
+              aria-label={view === "history" ? "Back to trade" : "Recent trades"}
+              aria-pressed={view === "history"}
+              title="Recent trades"
+              onClick={() => setView((v) => (v === "history" ? "trade" : "history"))}
+            >
+              <ClockCounterClockwise size={18} />
+            </button>
+            {view === "trade" && (
+              <button className="swap-icon-btn" aria-label="Trade settings" aria-expanded={showSettings} onClick={() => setShowSettings((s) => !s)}>
+                <SlidersHorizontal size={18} />
+              </button>
+            )}
+          </span>
         </div>
+        {view === "history" ? (
+          recent.length ? (
+            <ul className="swap-history" aria-label="Recent trades">
+              {recent.map((r) => (
+                <li className="swap-history-row" key={r.id}>
+                  <span className="swap-order-pair"><ArrowsLeftRight size={18} aria-hidden="true" /></span>
+                  <div>
+                    <strong>{r.title}</strong>
+                    <small>{r.detail}</small>
+                  </div>
+                  <time dateTime={r.at}>{new Date(r.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="swap-history-empty">
+              <ArrowsLeftRight size={22} aria-hidden="true" />
+              <strong>No trades yet</strong>
+              <small>Buys, sells and swaps from this DTF will show here.</small>
+            </div>
+          )
+        ) : (
+        <>
         {showSettings && (
           <div className="swap-settings">
             <span>Max slippage</span>
@@ -266,22 +333,10 @@ export function SpotSwap({ farmId }: { farmId: string }) {
         )}
 
         <button className={`swap-cta ${side}`} disabled={!canSubmit} onClick={submit}>{cta}</button>
-        {run.phase === "done" && <p className="swap-result ok" role="status">{run.text} Recorded in preview; no transaction was sent.</p>}
         {run.phase === "error" && <p className="swap-result error" role="alert">{run.text}</p>}
+        </>
+        )}
       </section>
-
-      {recent.length > 0 && (
-        <section className="swap-orders" aria-label="Recent trades">
-          <h2>Recent trades</h2>
-          {recent.map((r) => (
-            <div className="swap-order" key={r.id}>
-              <span className="swap-order-pair"><ArrowsLeftRight size={18} aria-hidden="true" /></span>
-              <div><strong>{r.title}</strong><small>{r.detail}</small></div>
-              <time dateTime={r.at}>{new Date(r.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
-            </div>
-          ))}
-        </section>
-      )}
 
       <div className="swap-tokens">
         {[from, to].filter((t, i, a) => a.indexOf(t) === i).map((t) => {

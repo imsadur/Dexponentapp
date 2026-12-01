@@ -81,6 +81,8 @@ type Context = {
 export type Notice = { id: string; kind: "success" | "error"; title: string; body?: string; meta?: string };
 /** Preview wallet address. Nothing is ever signed with it. */
 const DEMO_WALLET = "0x7a3F9c21B4e8D05a6C1f2E9b8D3c4A5e6F7b8C9d";
+/** Fired by a spot toast's "View history" to open the swap card's history view. */
+export const SWAP_HISTORY_EVENT = "fm:open-swap-history";
 /** True for the built-in preview wallets, which never sign or send anything. */
 export const isPreviewWallet = (address: string) => address === DEMO_WALLET || address === EMPTY_PREVIEW_WALLET;
 export const DEMO_WALLET_KEY = "fm:demo-wallet";
@@ -449,6 +451,7 @@ function OrderToastItem({ toast, dismiss }: { toast: OrderToastRecord; dismiss: 
           : <Info size={24} weight="fill" />;
   const actionHref = (action: OrderToastAction) => {
     if (action === "details") return "#filled-orders";
+    if (action === "view_history" && toast.order.orderType === "Spot") return "";
     if (action === "view_position" || action === "view_history") return toast.order.farmId ? `/app/farms/manage/?farm=${toast.order.farmId}` : "/app/positions";
     if (action === "view_order") return "#filled-orders";
     if (action === "add_funds") return "/app/positions";
@@ -471,7 +474,7 @@ function OrderToastItem({ toast, dismiss }: { toast: OrderToastRecord; dismiss: 
               const href = actionHref(action);
               return href
                 ? <a key={action} href={href} onClick={() => dismiss(toast.id)}>{orderActionLabels[action]}</a>
-                : <button key={action} type="button" onClick={() => dismiss(toast.id)}>{orderActionLabels[action]}</button>;
+                : <button key={action} type="button" onClick={() => { if (action === "view_history") window.dispatchEvent(new Event(SWAP_HISTORY_EVENT)); dismiss(toast.id); }}>{orderActionLabels[action]}</button>;
             })}
           </div>
         )}

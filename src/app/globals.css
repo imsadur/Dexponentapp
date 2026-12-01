@@ -9429,3 +9429,27 @@ body > .brand-loader, .status-shell { min-height: 100vh; }
 }
 .targets-modal input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 .targets-modal input[type="number"]::-webkit-inner-spin-button, .targets-modal input[type="number"]::-webkit-outer-spin-button { margin: 0; appearance: none; }
+
+/* Sidebar tag for items that aren't live yet ("Soon") */
+.nav-tag { margin-left: auto; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); font-size: 10px; font-weight: 600; letter-spacing: .02em; }
+.bridge-soon .empty-panel { margin: 0; }
+/* Icon-only sidebars (trade screen, wizard): no room for the tag. */
+.trade-shell .trade-sidebar nav a .nav-tag { display: none; }
+
+/* Spot position rows: Buy / Sell on the right, like Trade on perp pairs */
+.dtfw-row-actions { display: inline-flex; justify-content: flex-end; gap: 6px; width: 100%; }
+.dtfw-table td:last-child:has(.dtfw-row-actions, .dtfw-row-note) { text-align: right; }
+.dtfw-row-actions .button { min-width: 56px; justify-content: center; }
+.dtfw-buy { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); color: var(--success); }
+.dtfw-buy:hover { background: color-mix(in srgb, var(--success) 12%, transparent); }
+.dtfw-sell { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); color: var(--danger); }
+.dtfw-sell:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.dtfw-sell[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.dtfw-row-note { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.swap-history-row time { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.swap-history-empty a { color: var(--accent); text-decoration: none; }
+.swap-history-empty a:hover { text-decoration: underline; }
+/* Toasts sit clear of the perp order pad only when it's on screen; elsewhere they hug the right edge. */
+@media (min-width: 1051px) {
+  body:not(:has(.trading-workspace)) .order-toast-stack { right: 22px; }
+}
