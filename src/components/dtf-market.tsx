@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowUpRight, CaretRight, Funnel, MagnifyingGlass } fro
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { dtfDirectory } from "@/domain/dtf";
+import { canViewDtf, dtfDirectory } from "@/domain/dtf";
 import { formatCount, formatSignedPct, formatSignedUsd, formatUsd, formatUsdCompact } from "@/domain/format";
 import {
   DEFAULT_MARKET_CATEGORY,
@@ -21,6 +21,7 @@ import {
 import { strategyHref } from "@/domain/routes";
 import { DtfLogo, daysLabel } from "./dtf-shared";
 import { useApp } from "./provider";
+import { useDtfViewer } from "./use-dtf-viewer";
 import { AssetIcon, EmptyState, NetworkIcon, PageHeading } from "./ui";
 
 type Range = "24H" | "7D";
@@ -105,7 +106,9 @@ export function DtfMarket({ network }: { network: string }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
 
-  const dtfs = useMemo(() => dtfDirectory(app.farms, app.profile.name), [app.farms, app.profile.name]);
+  const viewer = useDtfViewer();
+  // Private DTFs only show for their manager and invited people.
+  const dtfs = useMemo(() => dtfDirectory(app.farms, app.profile.name).filter((d) => canViewDtf(d, viewer)), [app.farms, app.profile.name, viewer]);
   const tokens = useMemo(() => filterMarket(marketTokens(dtfs, now), { network }), [dtfs, now, network]);
   const pulse = marketPulse(tokens);
   const dtfTokens = tokens.filter((t) => t.category === "DTF");

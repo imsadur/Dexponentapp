@@ -659,3 +659,4 @@
   .auth-panel-glow, .auth-panel-wave, .auth-panel-stats img { animation: none; }
   .auth-audience, .auth-audience > * { transition: none; }
 }
+.auth-step { animation: auth-in 0.35s cubic-bezier(0.22, 1, 0.36, 1); }

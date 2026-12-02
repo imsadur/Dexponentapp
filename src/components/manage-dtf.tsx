@@ -49,6 +49,8 @@ import { DocIcon, docExt } from "./doc-icons";
 import { ContractLink, ShareMenu } from "./dtf-detail";
 import { AssetStack, DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
+import { PrivateShareButton } from "./private-share";
+import { requestLogin } from "./sign-in-dialog";
 import { WeightSlider } from "./wizard-steps";
 import { setWeight } from "@/domain/allocation";
 import { TradingViewPerformanceChart } from "./tradingview-performance-chart";
@@ -107,7 +109,7 @@ export function DtfHeader({ farm, status, actions }: { farm: Farm; status: React
         </div>
         <div className="dtfw-actions">
           {actions}
-          {!local && <ShareMenu title={farm.name || "DTF"} href={strategyHref(farm.id)} />}
+          {!local && (farm.values.visibility === "Private" ? <PrivateShareButton farm={farm} /> : <ShareMenu title={farm.name || "DTF"} href={strategyHref(farm.id)} />)}
         </div>
       </div>
       {!local && (
@@ -233,6 +235,7 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
 }
 
 function PerpPositions({ farm }: { farm: Farm }) {
+  const signedIn = Boolean(useApp().session);
   const position = perpPosition(farm);
   const markets = parseMarkets(farm.values.markets, farm.values);
   const venue = String(farm.values.venue || "Hyperliquid");
@@ -293,7 +296,7 @@ function PerpPositions({ farm }: { farm: Farm }) {
                     <Link className="button small" href={farmTradeHref(farm.id, position.pair)}>
                       Adjust
                     </Link>
-                    <button type="button" className="button small" onClick={() => setClosing(position)}>
+                    <button type="button" className="button small" onClick={() => (signedIn ? setClosing(position) : requestLogin("You need to log in to trade"))}>
                       Close
                     </button>
                   </span>
@@ -1023,6 +1026,7 @@ const colorAt = (i: number) => ALLOCATION_COLORS[i % ALLOCATION_COLORS.length];
  * Rebalancing (header action) only runs once targets are set.
  */
 function IndexAllocation({ farm }: { farm: Farm }) {
+  const signedIn = Boolean(useApp().session);
   const [editing, setEditing] = useState(false);
   const weights = indexWeights(farm);
   const flagged = weights.filter((w) => w.flagged);
@@ -1044,7 +1048,7 @@ function IndexAllocation({ farm }: { farm: Farm }) {
             ) : (
               <Badge tone="mint">ON TARGET</Badge>
             ))}
-          <button type="button" className={`button ${set ? "" : "primary"}`} onClick={() => setEditing(true)}>
+          <button type="button" className={`button ${set ? "" : "primary"}`} onClick={() => (signedIn ? setEditing(true) : requestLogin("You need to log in to manage your DTF"))}>
             <SlidersHorizontal size={16} /> {set ? "Edit targets" : "Set targets"}
           </button>
         </div>

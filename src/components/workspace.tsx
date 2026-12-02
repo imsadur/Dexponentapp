@@ -39,6 +39,7 @@ import {
   GearSix as Settings,
   ShieldCheck,
   SignOut,
+  SignIn,
   Sun,
   TelegramLogo,
   TrendUp,
@@ -137,6 +138,7 @@ import { WalletSettings } from "./wallet-settings";
 import { TeamSettings } from "./team-settings";
 import { Avatar, IdentityText, ProfileSettings, useIdentity } from "./profile-settings";
 import { IdleGuard, SecurityPanel, VerifyHost } from "./security-settings";
+import { LOGIN_PROMPT_EVENT, SignInDialog, loginMessageFor, type LoginPrompt } from "./sign-in-dialog";
 import { chainFor } from "@/domain/uniswap";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
 import { venueOf } from "@/domain/swap";
@@ -213,6 +215,35 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const isV2 = previewVersion !== "v1";
   const activeNav = isV2 ? nav : legacyNav;
   const isWizard = isFarmWizardRoute(segments);
+  // Actions that need an account (create a DTF; trade, swap or bridge from a DTF you manage).
+  // A signed-out tap on one of those links, or an action calling requestLogin(), opens a small
+  // "You need to log in" popup; Login returns here afterwards.
+  const [loginPrompt, setLoginPrompt] = useState<LoginPrompt | null>(null);
+  useEffect(() => {
+    if (!app.ready || app.session) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a) return;
+      const url = new URL(a.href, window.location.origin);
+      if (url.origin !== window.location.origin) return;
+      const message = loginMessageFor(url.pathname, url.searchParams);
+      if (!message) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLoginPrompt({ message, next: url.pathname + url.search });
+    };
+    const onRequest = (e: Event) => setLoginPrompt((e as CustomEvent<LoginPrompt>).detail);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener(LOGIN_PROMPT_EVENT, onRequest);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener(LOGIN_PROMPT_EVENT, onRequest);
+    };
+  }, [app.ready, app.session]);
+  // Opened one of those pages directly while signed out: ask to log in first.
+  const currentHref = path + (searchParams.toString() ? `?${searchParams.toString()}` : "");
+  const directLoginMessage = app.ready && !app.session ? loginMessageFor(path, searchParams) : null;
   const queryFarmId = searchParams.get("farm") || "";
   const queryMarket = searchParams.get("market") || "";
   // A DTF's own trade page lives under My DTFs; /app/swap/ alone is the wallet Swap page.
@@ -840,6 +871,17 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
       <NotificationsPanel open={notificationsOpen} onClose={() => setNotificationsOpen(false)} data={notifications} />
       <SupportCenter open={supportOpen} onOpenChange={setSupportOpen} target={supportTarget} />
       <VerifyHost />
+      {(loginPrompt || directLoginMessage) && !app.session && (
+        <SignInDialog
+          message={loginPrompt?.message ?? directLoginMessage!}
+          next={loginPrompt?.next ?? currentHref}
+          onClose={() => {
+            setLoginPrompt(null);
+            // Opened directly: leave the gated page for somewhere viewable.
+            if (!loginPrompt && directLoginMessage) router.push(queryFarmId ? farmDetailHref(queryFarmId) : "/app/farms/");
+          }}
+        />
+      )}
       <IdleGuard />
     </div>
   );
@@ -973,10 +1015,12 @@ function axisLabel(time: number, withYear: boolean) {
 /** Banner under the Overview heading when there's nothing to show yet: what's missing and the next step. */
 function OverviewBanner({ title, body, note, children }: { title: string; body: string; note?: string; children: ReactNode }) {
   return (
-    <section className="overview-banner centered" aria-label={title}>
-      <h2>{title}</h2>
-      <p>{body}</p>
-      {note && <small>{note}</small>}
+    <section className="overview-banner" aria-label={title}>
+      <div className="overview-banner-copy">
+        <h2>{title}</h2>
+        <p>{body}</p>
+        {note && <small>{note}</small>}
+      </div>
       <div className="connect-empty-actions">{children}</div>
     </section>
   );
@@ -1051,9 +1095,6 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
         >
           <Link className="button primary" href={drafts.length === 1 ? `/app/farms/new/?draft=${drafts[0].id}` : "/app/farms/drafts/"}>
             <FileText size={15} /> Continue draft
-          </Link>
-          <Link className="button" href="/app/farms/new/">
-            <Plus size={15} /> Create DTF
           </Link>
         </OverviewBanner>
       ) : !live.length ? (
@@ -1794,9 +1835,15 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
     else if (kind === "reduce" || kind === "review-market") router.push(farmTradeHref(farm.id, market));
     else if (kind === "view-withdrawals") openTab("Transactions", "withdrawal");
   }
+  // Signed out: the page stays viewable, but every action needs an account.
+  const signedOut = app.ready && !app.session;
   const actions = local ? (
     <Link className="button primary" href={`/app/farms/new?draft=${id}`}>Continue setup <ArrowRight size={15} /></Link>
-  ) : !live ? null : farm.type === "INDEX" ? (
+  ) : !live ? null : signedOut ? (
+    <Link className="button primary" href={signInHref()}>
+      <SignIn size={16} /> {farm.type === "INDEX" ? "Login to manage" : "Login to trade"}
+    </Link>
+  ) : farm.type === "INDEX" ? (
     <>
       <button className="button" onClick={() => setAction("Liquidate")}><CurrencyCircleDollar size={16} /> Liquidate</button>
       {/* Rebalance moves the portfolio to the manager's targets, so it waits until targets are set. */}

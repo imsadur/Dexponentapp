@@ -46,6 +46,8 @@ export type PublicDtf = {
   farmId?: string;
   /** Set by the manager. Catalogue DTFs are public. */
   visibility?: "Public" | "Private";
+  /** Private DTFs: emails the manager invited (lowercase). */
+  sharedWith?: string[];
 };
 
 export type DtfSort = "trending" | "top";
@@ -170,7 +172,42 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     description: describe(farm.type, manager, farm.network, String(farm.values.asset || "USDC")),
     farmId: farm.id,
     visibility: farm.values.visibility === "Private" ? "Private" : "Public",
+    sharedWith: farm.values.visibility === "Private" ? parseSharedWith(farm.values.sharedWith) : undefined,
   };
+}
+
+/* ------------------------- Private DTF access ------------------------- */
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const isValidInviteEmail = (email: string) => EMAIL.test(email.trim());
+
+/** Invited emails stored on the Farm (JSON array), normalised and de-duplicated. */
+export function parseSharedWith(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? [...new Set(list.filter((e): e is string => typeof e === "string" && isValidInviteEmail(e)).map((e) => e.trim().toLowerCase()))] : [];
+  } catch {
+    return [];
+  }
+}
+
+export type DtfViewer = {
+  /** IDs of Farms the connected wallet manages. */
+  ownedFarmIds: Set<string>;
+  /** The signed-in account's emails (sign-in email and profile email). */
+  emails: string[];
+};
+
+/**
+ * Who can see a DTF: public DTFs are open to everyone; a private DTF only to its manager and the
+ * people they invited by email (signed in with that email).
+ */
+export function canViewDtf(dtf: PublicDtf, viewer: DtfViewer): boolean {
+  if (dtf.visibility !== "Private") return true;
+  if (dtf.farmId && viewer.ownedFarmIds.has(dtf.farmId)) return true;
+  const invited = new Set(dtf.sharedWith ?? []);
+  return viewer.emails.some((e) => invited.has(e.trim().toLowerCase()));
 }
 
 /** Every DTF an LP can browse: active workspace Farms first, then the demo catalogue. */

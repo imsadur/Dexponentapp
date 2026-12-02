@@ -56,23 +56,29 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || "there";
 /* ------------------------------------------------------------------ */
 
 /**
- * One passwordless entry point for sign-in and sign-up. Google and X sign in directly;
- * email sends a 6-digit code, and verifying it signs in or creates the account.
- * `/login` and `/signup` both render this page.
+ * The sign-in steps (Google, X, or email + 6-digit code), shared by the full sign-in page and the
+ * sign-in dialog. Signing up and signing in are the same flow.
  */
-export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
+export function AuthFlow({
+  destination,
+  onSignedIn,
+  title = "Welcome to Dexponent",
+  subtitle = "Use your email or a social account. No password needed.",
+  showSignedIn = false,
+}: {
+  destination: string;
+  /** Called after sign-in instead of navigating to `destination`. */
+  onSignedIn?: () => void;
+  title?: string;
+  subtitle?: string;
+  /** Full page only: show "You're signed in" when a session already exists. */
+  showSignedIn?: boolean;
+}) {
   const app = useApp();
   const router = useRouter();
   const [view, setView] = useState<View>("start");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "email" | "verify" | SocialProvider>("");
-  // Where to go after auth. Read on the client so the static page needs no Suspense.
-  const [returnTo, setReturnTo] = useState<string | null>(null);
-  useEffect(() => {
-    setReturnTo(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
-  }, []);
-  const destination = returnTo || DASHBOARD;
-
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [code, setCode] = useState("");
@@ -81,7 +87,8 @@ export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
   const finish = (session: Session, welcome: string) => {
     app.signIn(session);
     app.toast(welcome);
-    router.push(destination);
+    if (onSignedIn) onSignedIn();
+    else router.push(destination);
   };
   const sendCode = () => {
     setCode(makeCode());
@@ -122,22 +129,21 @@ export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
     finish(previewSocialSession(provider), "Signed in");
   };
 
-  let body: ReactNode;
-  if (view === "start" && app.ready && app.session) {
-    body = (
+  if (showSignedIn && view === "start" && app.ready && app.session)
+    return (
       <section className="auth-step centered">
         <span className="auth-badge"><SealCheck size={26} weight="duotone" /></span>
         <h1>You&apos;re signed in</h1>
         <p className="auth-sub">Signed in as {app.session.identifier}.</p>
-        <Link href={destination} className="auth-primary">{returnTo ? "Continue" : "Open app"} <ArrowRight size={16} /></Link>
+        <Link href={destination} className="auth-primary">{destination !== DASHBOARD ? "Continue" : "Open app"} <ArrowRight size={16} /></Link>
         <button type="button" className="auth-outline" onClick={app.signOut}>Use a different account</button>
       </section>
     );
-  } else if (view === "start") {
-    body = (
+  if (view === "start")
+    return (
       <form className="auth-step centered" onSubmit={submitEmail} noValidate>
-        <h1>Welcome to Dexponent</h1>
-        <p className="auth-sub">Use your email or a social account. No password needed.</p>
+        <h1>{title}</h1>
+        <p className="auth-sub">{subtitle}</p>
         <div className="auth-social">
           <button type="button" className="auth-outline auth-social-btn" onClick={() => social("google")} disabled={!!busy}>
             {busy === "google" ? <SpinnerGap size={18} className="auth-spin" /> : <GoogleMark />} Continue with Google
@@ -159,17 +165,29 @@ export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
         <p className="auth-demo-code">Preview: Google and X sign in to a preview account.</p>
       </form>
     );
-  } else {
-    body = (
-      <OtpStep
-        back={() => { setView("start"); setError(""); setOtp(""); }}
-        title="Check your email"
-        target={<>Enter the 6-digit code sent to <strong>{normalizeEmail(email)}</strong>.</>}
-        otp={otp} setOtp={(v) => { setOtp(v); setError(""); }} code={code} sentAt={codeSentAt} error={error} busy={busy === "verify"}
-        onResend={sendCode} onSubmit={submitCode}
-      />
-    );
-  }
+  return (
+    <OtpStep
+      back={() => { setView("start"); setError(""); setOtp(""); }}
+      title="Check your email"
+      target={<>Enter the 6-digit code sent to <strong>{normalizeEmail(email)}</strong>.</>}
+      otp={otp} setOtp={(v) => { setOtp(v); setError(""); }} code={code} sentAt={codeSentAt} error={error} busy={busy === "verify"}
+      onResend={sendCode} onSubmit={submitCode}
+    />
+  );
+}
+
+/**
+ * One passwordless entry point for sign-in and sign-up. Google and X sign in directly;
+ * email sends a 6-digit code, and verifying it signs in or creates the account.
+ * `/login` and `/signup` both render this page.
+ */
+export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
+  // Where to go after auth. Read on the client so the static page needs no Suspense.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  useEffect(() => {
+    setReturnTo(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
+  }, []);
+  const destination = returnTo || DASHBOARD;
 
   return (
     <main className="auth-shell">
@@ -195,7 +213,9 @@ export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
             <Link href={DASHBOARD} className="auth-skip">Explore without an account <ArrowRight size={13} /></Link>
           </div>
         </header>
-        <div className="auth-body" key={view}>{body}</div>
+        <div className="auth-body">
+          <AuthFlow destination={destination} showSignedIn />
+        </div>
       </section>
     </main>
   );

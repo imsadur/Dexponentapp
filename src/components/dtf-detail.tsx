@@ -26,6 +26,7 @@ import {
   dtfActivity,
   dtfAllocation,
   dtfContract,
+  canViewDtf,
   dtfDirectory,
   dtfDocuments,
   dtfHistory,
@@ -81,6 +82,8 @@ import {
   typeLabel,
 } from "./dtf-shared";
 import { useApp } from "./provider";
+import { PrivateDtfGate, PrivateShareButton, PrivateTag } from "./private-share";
+import { useDtfViewer } from "./use-dtf-viewer";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { Missing, Pct } from "./positions";
 import { AssetIcon, EmptyState, LabelTip, NetworkIcon, Tip } from "./ui";
@@ -94,9 +97,13 @@ const dateLabel = (launchedAt: string) => formatDate(launchedAt);
 
 export function DtfDetail({ id }: { id: string }) {
   const app = useApp();
-  const dtfs = useMemo(() => dtfDirectory(app.farms, app.profile.name), [app.farms, app.profile.name]);
-  const dtf = dtfs.find((d) => d.id === id);
+  const viewer = useDtfViewer();
+  const all = useMemo(() => dtfDirectory(app.farms, app.profile.name), [app.farms, app.profile.name]);
+  const dtfs = useMemo(() => all.filter((d) => canViewDtf(d, viewer)), [all, viewer]);
+  const dtf = all.find((d) => d.id === id);
   if (!app.ready) return <PageSkeleton variant="detail" label="Loading DTF" />;
+  // A private DTF opens only for its manager and the people they invited (by signed-in email).
+  if (dtf && !canViewDtf(dtf, viewer)) return <PrivateDtfGate signedIn={Boolean(app.session)} />;
   if (!dtf)
     return (
       <EmptyState
@@ -195,6 +202,8 @@ function readParams() {
 
 function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
   const app = useApp();
+  // The manager's own Farm, when they're viewing it (only they can share a private DTF).
+  const ownFarm = dtf.farmId ? app.myFarms.find((f) => f.id === dtf.farmId) : undefined;
   const { portfolio, save, connected, loaded } = useDtfPortfolio();
   const [now, setNow] = useState(() => Date.now());
   const history = useMemo(() => dtfHistory(dtf, now), [dtf, now]);
@@ -222,12 +231,22 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
                 <div className="dtfd-tags">
                   <span className="dtf-ticker">${dtf.symbol}</span>
                   <span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span>
+                  {dtf.visibility === "Private" && <PrivateTag />}
                   <span className="dtfd-network" title={dtf.network} role="img" aria-label={`Network: ${dtf.network}`}>
                     <NetworkIcon network={dtf.network} size={18} />
                   </span>
                 </div>
               </div>
-              <ShareMenu title={dtf.name} />
+              {dtf.visibility === "Private" ? (
+                // Private: only the manager gets Share (invite by email), top-right like on public DTFs.
+                ownFarm ? (
+                  <div className="dtfd-share-wrap">
+                    <PrivateShareButton farm={ownFarm} />
+                  </div>
+                ) : null
+              ) : (
+                <ShareMenu title={dtf.name} />
+              )}
             </div>
             <dl className="dtfd-meta">
               <div>

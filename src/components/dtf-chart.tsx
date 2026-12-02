@@ -114,9 +114,12 @@ export function DtfChart({
     }
     chart.timeScale().fitContent();
 
+    // Resizes schedule a frame; after cleanup the chart is gone, so ignore any frame still queued.
+    let disposed = false;
+    let pending = 0;
     const placeTag = () => {
       const node = tag.current;
-      if (!node) return;
+      if (disposed || !node) return;
       const end = target?.points.at(-1);
       const y = end && reference ? reference.priceToCoordinate(end.value) : null;
       if (y === null || y === undefined) {
@@ -127,8 +130,11 @@ export function DtfChart({
       node.style.top = `${y}px`;
       node.style.right = `${chart.priceScale("right").width() + 6}px`;
     };
-    const frame = requestAnimationFrame(placeTag);
-    const resize = new ResizeObserver(() => requestAnimationFrame(placeTag));
+    pending = requestAnimationFrame(placeTag);
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(placeTag);
+    });
     resize.observe(el);
     chart.subscribeCrosshairMove((param) => {
       if (placeholder) return;
@@ -136,7 +142,8 @@ export function DtfChart({
       hover.current(data && "value" in data && param.time ? { time: Number(param.time) * 1000, value: data.value } : null);
     });
     return () => {
-      cancelAnimationFrame(frame);
+      disposed = true;
+      cancelAnimationFrame(pending);
       resize.disconnect();
       chart.remove();
     };

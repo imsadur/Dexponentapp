@@ -1,5 +1,5 @@
 "use client";
-import { CaretRight, ListBullets, MagnifyingGlass, SquaresFour, Wallet } from "@phosphor-icons/react";
+import { CaretRight, ListBullets, MagnifyingGlass, SquaresFour, Stack, Wallet } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -8,6 +8,7 @@ import {
   dtfDirectory,
   dtfReturn24h,
   dtfTotals,
+  canViewDtf,
   filterDtfs,
   sortDtfs,
   type DtfSort,
@@ -18,6 +19,8 @@ import { formatCount, formatPct, formatSignedPct, formatSignedUsd, formatUsd, fo
 import type { ReturnMetric } from "@/domain/position-metrics";
 import { dtfReturn } from "@/domain/positions";
 import { strategyHref } from "@/domain/routes";
+import { useDtfViewer } from "./use-dtf-viewer";
+import { PrivateTag } from "./private-share";
 import type { StrategyType } from "@/domain/strategy";
 import { DtfLogo, DtfAge, ReturnFigure, typeLabel } from "./dtf-shared";
 import { useApp } from "./provider";
@@ -46,13 +49,22 @@ function holdingsFor(dtfs: PublicDtf[], portfolio: DtfPortfolio) {
   return map;
 }
 
+const STATE_LINKS = [
+  { label: "404", href: "/app/this-page-does-not-exist/" },
+  { label: "Something went wrong", href: "/app/strategies/?preview=error" },
+  { label: "Unable to load", href: "/app/strategies/?preview=load-failed" },
+  { label: "Offline", href: "/app/strategies/?preview=offline" },
+  { label: "Loading", href: "/app/strategies/?preview=loading" },
+];
+
 export function DtfStrategies({ network }: { network: string }) {
   const app = useApp();
   const { portfolio, connected } = useDtfPortfolio();
   const [sort, setSort] = useState<DtfSort>("trending");
   const [type, setType] = useState<StrategyType | "ALL">("ALL");
   const [query, setQuery] = useState("");
-  const [mine, setMine] = useState(false);
+  // Narrow the list to what's mine: DTFs I hold a position in, or DTFs I created.
+  const [scope, setScope] = useState<"all" | "positions" | "created">("all");
   const [visible, setVisible] = useState(DTF_PAGE_SIZE);
   const [view, setView] = useState<"grid" | "list">("grid");
 
@@ -81,12 +93,15 @@ export function DtfStrategies({ network }: { network: string }) {
     }
   }
 
-  const all = useMemo(() => dtfDirectory(app.farms, app.profile.name), [app.farms, app.profile.name]);
+  const viewer = useDtfViewer();
+  // Private DTFs only appear for their manager and the people they invited.
+  const all = useMemo(() => dtfDirectory(app.farms, app.profile.name).filter((d) => canViewDtf(d, viewer)), [app.farms, app.profile.name, viewer]);
+  const createdCount = all.filter((d) => d.farmId && viewer.ownedFarmIds.has(d.farmId)).length;
   const holdings = useMemo(() => holdingsFor(all, portfolio), [all, portfolio]);
   const [now] = useState(() => Date.now());
   const perf = useMemo(() => new Map<string, Perf>(all.map((d) => [d.id, { ret: dtfReturn(d, now), change24h: dtfReturn24h(d, now) }])), [all, now]);
   const onNetwork = filterDtfs(all, { network });
-  const results = sortDtfs(filterDtfs(onNetwork, { query, type }), sort, now).filter((d) => !mine || holdings.has(d.id));
+  const results = sortDtfs(filterDtfs(onNetwork, { query, type }), sort, now).filter((d) => (scope === "positions" ? holdings.has(d.id) : scope === "created" ? Boolean(d.farmId && viewer.ownedFarmIds.has(d.farmId)) : true));
   const totals = dtfTotals(onNetwork, now);
   const summary = useMemo(() => portfolioSummary(portfolio, all, now), [portfolio, all, now]);
   const shown = results.slice(0, visible);
@@ -97,11 +112,22 @@ export function DtfStrategies({ network }: { network: string }) {
     return total > 0 ? held.reduce((sum, r) => sum + r.value * (perf.get(r.dtf.id)?.change24h ?? 0), 0) / total : 0;
   }, [summary.rows, perf]);
 
-  useEffect(() => setVisible(DTF_PAGE_SIZE), [query, type, sort, network, mine]);
+  useEffect(() => setVisible(DTF_PAGE_SIZE), [query, type, sort, network, scope]);
 
   return (
     <>
-      <PageHeading title="Dexponent DTFs" description="Strategies run by independent managers." />
+      <PageHeading title="Explore DTFs" description="Strategies run by independent managers." />
+      {/* One link that opens the app's error and loading pages, for design and QA review. */}
+      <details className="state-chips">
+        <summary>Error pages</summary>
+        <nav aria-label="Error pages">
+          {STATE_LINKS.map((l) => (
+            <Link key={l.href} href={l.href}>
+              {l.label}
+            </Link>
+          ))}
+        </nav>
+      </details>
       <div className={`dtf-overview ${summary.rows.length ? "with-yours" : ""}`}>
         <section className="overview-metrics capital-metrics positions-metrics dtf-stats-card" aria-labelledby="dtf-stats-title">
           <h2 id="dtf-stats-title" className="dtf-card-heading">Stats</h2>
@@ -124,8 +150,8 @@ export function DtfStrategies({ network }: { network: string }) {
         {summary.rows.length > 0 && (
           <section className="overview-metrics capital-metrics positions-metrics dtf-yours-card" aria-labelledby="dtf-yours-title">
             <h2 id="dtf-yours-title" className="dtf-card-heading">
-              <Link className="dtf-yours-title-link" href="/app/positions/" aria-label={`Your Position, ${summary.rows.length} open. View all positions`}>
-                Your Position <span className="dtf-yours-count" aria-hidden="true">{summary.rows.length}</span>
+              <Link className="dtf-yours-title-link" href="/app/positions/" aria-label={`My Position, ${summary.rows.length} open. View all positions`}>
+                My Position <span className="dtf-yours-count" aria-hidden="true">{summary.rows.length}</span>
                 <CaretRight size={14} weight="bold" aria-hidden="true" />
               </Link>
             </h2>
@@ -159,9 +185,14 @@ export function DtfStrategies({ network }: { network: string }) {
             ))}
           </div>
           {connected && (
-            <button className="dtf-mine" aria-pressed={mine} onClick={() => setMine((on) => !on)}>
-              <Wallet size={15} /> My positions{holdings.size > 0 && <span>{holdings.size}</span>}
-            </button>
+            <>
+              <button className="dtf-mine" aria-pressed={scope === "positions"} onClick={() => setScope((s) => (s === "positions" ? "all" : "positions"))}>
+                <Wallet size={15} /> My positions{holdings.size > 0 && <span>{holdings.size}</span>}
+              </button>
+              <button className="dtf-mine" aria-pressed={scope === "created"} onClick={() => setScope((s) => (s === "created" ? "all" : "created"))}>
+                <Stack size={15} /> My DTFs{createdCount > 0 && <span>{createdCount}</span>}
+              </button>
+            </>
           )}
         </div>
         <div className="dtf-toolbar-end">
@@ -197,8 +228,10 @@ export function DtfStrategies({ network }: { network: string }) {
         ) : (
           <DtfTable dtfs={shown} perf={perf} now={now} holdings={holdings} />
         )
-      ) : mine ? (
+      ) : scope === "positions" ? (
         <EmptyState title="No positions yet" description="Deposit into a DTF to track it here." />
+      ) : scope === "created" ? (
+        <EmptyState title="No live DTFs yet" description="DTFs you create show here once they're live." href="/app/farms/new/" label="Create DTF" />
       ) : (
         <EmptyState
           icon={<MagnifyingGlass size={22} />}
@@ -238,6 +271,7 @@ function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Perf; now:
           <p>
             <span className="dtf-ticker">${dtf.symbol}</span>
             <span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span>
+            {dtf.visibility === "Private" && <PrivateTag />}
             <span className="dtf-card-network" title={dtf.network}>
               <NetworkIcon network={dtf.network} size={14} />
               <span className="sr-only">{dtf.network}</span>
@@ -263,7 +297,7 @@ function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Perf; now:
         <div><dt>TVL</dt><dd>{formatUsdCompact(dtf.tvl)}</dd></div>
         <div><dt>LPs</dt><dd>{formatCount(dtf.lps)}</dd></div>
         <div><dt>Age</dt><dd><DtfAge launchedAt={dtf.launchedAt} now={now} /></dd></div>
-        {holding && <div className="dtf-card-position"><dt>Your position</dt><dd><PositionValue holding={holding} /></dd></div>}
+        {holding && <div className="dtf-card-position"><dt>My position</dt><dd><PositionValue holding={holding} /></dd></div>}
       </dl>
     </article>
   );
@@ -285,7 +319,7 @@ function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<
             <th scope="col" className="numeric">Target APR</th>
             <th scope="col" className="numeric">LPs</th>
             <th scope="col">Age</th>
-            <th scope="col" className="numeric">Your position</th>
+            <th scope="col" className="numeric">My position</th>
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -309,7 +343,10 @@ function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<
                     </span>
                   </span>
                 </td>
-                <td><span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span></td>
+                <td>
+                  <span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span>
+                  {dtf.visibility === "Private" && <PrivateTag />}
+                </td>
                 <td className="numeric">{formatUsdCompact(dtf.tvl)}</td>
                 <td className="numeric">
                   {/* Main return on top, last-24h change underneath. */}

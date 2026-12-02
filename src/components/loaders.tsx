@@ -1,9 +1,8 @@
 "use client";
 import { ArrowClockwise, WifiSlash } from "@phosphor-icons/react";
-import Link from "next/link";
+import { BlockGridBackground, BrokenChainArt, CrackedBlockArt, OfflineArt } from "./status-art";
 import { NotFoundView } from "./not-found-view";
-import { ErrorReceipt, PipelineScene, errorReference } from "./status-scenes";
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 /* ------------------------------- Shimmer -------------------------------- */
 
@@ -271,15 +270,76 @@ export function PageSkeleton({ variant = "table", label = "Loading" }: { variant
 
 /* ----------------------------- Brand loader ----------------------------- */
 
-/** Full-screen Dexponent loader for the first load of the app. */
+const DEX_MARK =
+  "M38.6768 13C49.9669 13 58.6767 16.0001 64.8057 22C70.9346 27.9354 73.999 36.4191 73.999 47.4512C73.999 58.4188 70.9668 66.8702 64.9023 72.8057C58.9024 78.741 50.3544 81.709 39.2578 81.709H21.29C20.5776 81.7088 20.0002 81.1313 20 80.4189V24.8545L40.1074 46.332L25.8066 61.3867H33.1689L43.5762 49.5713H43.7881L53.6289 61.3867H65.8057L50.7266 44.7119L64.1777 30.4189H57.2393L47.3994 41.5195H47.1865L20.6572 13.165C20.8441 13.0597 21.0602 13 21.29 13H38.6768Z";
+// Two waves drawn twice as wide as the mark so they can scroll sideways seamlessly.
+const WAVE_BACK = "M0 13 Q11.75 9 23.5 13 T47 13 T70.5 13 T94 13 T117.5 13 T141 13 T164.5 13 T188 13 V100 H0 Z";
+const WAVE_FRONT = "M0 13 Q11.75 17 23.5 13 T47 13 T70.5 13 T94 13 T117.5 13 T141 13 T164.5 13 T188 13 V100 H0 Z";
+
+/**
+ * Dexponent brand loader (same animation as dexponent.com): a soft rotating glow, two orbiting
+ * streaks, liquid rising inside the Dexponent mark, then the green logo shining through.
+ */
 export function BrandLoader({ label = "Loading Dexponent" }: { label?: string }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const mark = `dex-mark-${id}`;
+  const clip = `dex-clip-${id}`;
+  const liquid = `dex-liquid-${id}`;
+  const maskId = `dex-mask-${id}`;
+  const grad = `dex-grad-${id}`;
   return (
     <div className="brand-loader" role="status" aria-busy="true" aria-label={label}>
-      <img src="/brand/dex-logo.svg" alt="" width={72} height={72} />
-      <strong>Dexponent</strong>
-      <span className="brand-loader-bar" aria-hidden="true">
-        <i />
-      </span>
+      <div className="dex-loader-stage">
+        <div className="dex-loader-glow" aria-hidden="true" />
+        <svg viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <defs>
+            <path id={mark} d={DEX_MARK} />
+            <clipPath id={clip}>
+              <use href={`#${mark}`} />
+            </clipPath>
+            <linearGradient id={liquid} x1="0" y1="13" x2="0" y2="82" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stopColor="#5ff0b4" />
+              <stop offset=".45" stopColor="#1d8a5c" />
+              <stop offset="1" stopColor="#c97a32" />
+            </linearGradient>
+            <mask id={maskId} maskUnits="userSpaceOnUse" x="20" y="13" width="54" height="69" style={{ maskType: "alpha" }}>
+              <use href={`#${mark}`} fill="#fff" />
+            </mask>
+            <linearGradient id={grad} x1="38.0862" y1="23.8244" x2="56.3412" y2="54.3257" gradientUnits="userSpaceOnUse">
+              <stop stopColor="#098C60" />
+              <stop offset="1" stopColor="#42FBA6" />
+            </linearGradient>
+          </defs>
+
+          <g className="dex-orbit a">
+            <circle cx="100" cy="100" r="78" className="dex-streak a-tail" />
+            <circle cx="100" cy="100" r="78" className="dex-streak a" />
+          </g>
+          <g className="dex-orbit b">
+            <circle cx="100" cy="100" r="88" className="dex-streak b" />
+          </g>
+
+          <g transform="translate(58.875 58.875) scale(.875)">
+            <use href={`#${mark}`} className="dex-base" />
+            <g clipPath={`url(#${clip})`}>
+              <g className="dex-liquid">
+                <g className="dex-wave back">
+                  <path fill={`url(#${liquid})`} transform="translate(0 2)" d={WAVE_BACK} />
+                </g>
+                <g className="dex-wave">
+                  <path fill={`url(#${liquid})`} d={WAVE_FRONT} />
+                </g>
+              </g>
+            </g>
+            <g className="dex-reveal">
+              <use href={`#${mark}`} fill="#3DC486" />
+              <g mask={`url(#${maskId})`}>
+                <path d="M18.3871 11.0647L75.8059 72.0318L74.8382 12.355L18.3871 11.0647Z" fill={`url(#${grad})`} />
+              </g>
+            </g>
+          </g>
+        </svg>
+      </div>
       <span className="sr-only">{label}…</span>
     </div>
   );
@@ -289,35 +349,32 @@ export function BrandLoader({ label = "Loading Dexponent" }: { label?: string })
 
 export type StatusKind = "not-found" | "load-failed" | "error" | "offline";
 
-const STATUS: Record<Exclude<StatusKind, "not-found">, { icon?: ReactNode; eyebrow: string; title: string; body: string; hint: string }> = {
-  "load-failed": {
-    eyebrow: "Data unavailable",
-    title: "This page couldn't load its data",
-    body: "Dexponent read the chain, but the data didn't make it to your screen. Your saved drafts and positions are safe in this browser.",
-    hint: "This is usually brief. Try again in a moment, or reload the page.",
-  },
+const STATUS: Record<Exclude<StatusKind, "not-found">, { title: string; body: string; Art: () => React.JSX.Element }> = {
   error: {
-    eyebrow: "Unexpected error",
-    title: "Something went wrong",
-    body: "This page stopped before it could finish. It was a display problem only: nothing was signed, sent or saved.",
-    hint: "Try again. If it keeps happening, send the error ID to support so we can trace it.",
+    title: "Oops, something went wrong",
+    body: "A block cracked on our side. Nothing was signed, sent or lost, so it's safe to try again.",
+    Art: CrackedBlockArt,
+  },
+  "load-failed": {
+    title: "Couldn't load this page",
+    body: "A link in the chain didn't come through. Your drafts and positions are safe.",
+    Art: BrokenChainArt,
   },
   offline: {
-    icon: <WifiSlash size={26} />,
-    eyebrow: "No connection",
     title: "You're offline",
-    body: "There's no internet connection, so prices and DTF data can't update.",
-    hint: "Check your Wi-Fi or network. We'll reconnect automatically when you're back online.",
+    body: "Check your Wi-Fi or network connection, then try again.",
+    Art: OfflineArt,
   },
 };
 
-/** A full-page state for 404, failed loads, unexpected errors and no connection. */
+/**
+ * A full-page state for 404, unexpected errors, failed loads and no connection: one illustration,
+ * a title, one line and a single action.
+ */
 export function StatusPage({
   kind,
   onRetry,
-  homeHref = "/app/dashboard/",
   simulated = false,
-  errorDigest,
 }: {
   kind: StatusKind;
   onRetry?: () => void;
@@ -325,63 +382,28 @@ export function StatusPage({
   simulated?: boolean;
   errorDigest?: string;
 }) {
-  // A simulated offline page (preview) shows the waiting state even when the browser is online.
   const online = useOnline() && !simulated;
   const [retrying, setRetrying] = useState(false);
-  const [attempts, setAttempts] = useState(1);
-  const [reference, setReference] = useState("");
-  useEffect(() => setReference(errorReference(errorDigest)), [errorDigest]);
-  if (kind === "not-found") return <NotFoundView inApp path={simulated ? "/this-page-does-not-exist/" : undefined} />;
-  const s = STATUS[kind];
+  if (kind === "not-found") return <NotFoundView inApp />;
+  const { title, body, Art } = STATUS[kind];
   const retry = onRetry ?? (() => window.location.reload());
-  // Show the retry in progress briefly so a quick failure doesn't look like a dead button.
-  const retryWithState = () => {
+  // Show the retry briefly so a fast failure doesn't look like a dead button.
+  const tryAgain = () => {
     setRetrying(true);
     setTimeout(() => {
       setRetrying(false);
-      setAttempts((n) => n + 1);
       retry();
-    }, 1200);
+    }, 900);
   };
-  const scene = kind === "load-failed" || kind === "error";
   return (
-    <section className={`status-page status-${kind} ${scene ? "has-scene" : ""}`} aria-labelledby="status-title">
-      <img className="status-logo" src="/brand/dex-logo.svg" alt="Dexponent" width={40} height={40} />
-      {kind === "load-failed" ? (
-        <PipelineScene retrying={retrying} />
-      ) : kind === "error" ? null : (
-        <span className="status-icon" aria-hidden="true">
-          {s.icon}
-        </span>
-      )}
-      <span className="status-eyebrow">{s.eyebrow}</span>
-      <h1 id="status-title">{s.title}</h1>
-      <p>{s.body}</p>
-      {kind === "error" && reference && <ErrorReceipt reference={reference} />}
-      <p className="status-hint">{s.hint}</p>
-      {kind === "offline" && (
-        <span className={`status-pill ${online ? "on" : ""}`} role="status">
-          <i aria-hidden="true" /> {online ? "Back online" : "Waiting for connection…"}
-        </span>
-      )}
-      <div className="status-actions">
-        <button type="button" className="button primary" onClick={kind === "load-failed" ? retryWithState : retry} disabled={retrying} aria-busy={retrying}>
-          <ArrowClockwise size={15} className={retrying ? "status-spin" : ""} /> {retrying ? "Retrying…" : "Try again"}
-        </button>
-        <Link className="button" href={homeHref}>
-          Go to Overview
-        </Link>
-        {kind === "error" && (
-          <Link className="button ghost" href="/app/resources/">
-            Contact support
-          </Link>
-        )}
-      </div>
-      {kind === "load-failed" && (
-        <small className="status-meta" role="status">
-          {retrying ? "Reconnecting to Dexponent…" : `Attempt ${attempts} · your drafts and positions are safe in this browser`}
-        </small>
-      )}
+    <section className={`err-page in-app err-${kind}`} aria-labelledby="status-title">
+      <BlockGridBackground />
+      <Art />
+      <h1 id="status-title">{kind === "offline" && online ? "You're back online" : title}</h1>
+      <p>{kind === "offline" && online ? "Your connection is back. Reload to pick up where you left off." : body}</p>
+      <button type="button" className="button primary" onClick={tryAgain} disabled={retrying} aria-busy={retrying}>
+        <ArrowClockwise size={15} className={retrying ? "status-spin" : ""} /> {retrying ? "Trying…" : kind === "offline" && online ? "Reload" : "Try again"}
+      </button>
     </section>
   );
 }
