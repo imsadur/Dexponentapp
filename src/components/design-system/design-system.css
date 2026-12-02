@@ -91,11 +91,48 @@
 .ds-frame.short .brand-loader { min-height: 220px; }
 .ds-fmt td.mono { font-family: var(--font-code); font-size: 12px; }
 
+/* Branding */
+.ds-logos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.ds-logo { display: grid; gap: 10px; margin: 0; padding: 10px; border-radius: 14px; background: var(--surface-elevated); }
+.ds-logo-tile { display: grid; place-items: center; height: 120px; border-radius: 10px; }
+.ds-logo-tile.dark { background: #0b0d0c; }
+.ds-logo-tile.light { background: #ffffff; }
+.ds-logo-tile.accent { background: linear-gradient(135deg, #098c60, #42fba6); }
+.ds-logo figcaption { display: grid; gap: 3px; font-size: 12px; }
+.ds-logo figcaption strong { font-size: 13px; }
+.ds-logo figcaption span { color: var(--text-secondary); line-height: 1.45; }
+.ds-logo figcaption a { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--accent); font-family: var(--font-code); text-decoration: none; }
+.ds-wordmarks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ds-wordmark { display: flex; align-items: center; justify-content: center; gap: 10px; height: 96px; border-radius: 10px; }
+.ds-wordmark span { font-family: var(--font-brand), var(--font-ui); font-size: 24px; }
+.ds-wordmark.dark { background: #0b0d0c; color: #f4f6f5; }
+.ds-wordmark.light { background: #ffffff; color: #0b0d0c; }
+.ds-gradient { height: 56px; border-radius: 10px; background: linear-gradient(135deg, #098c60, #42fba6); }
+.ds-sizes { display: flex; align-items: flex-end; gap: 18px; padding: 6px 0; }
+.ds-sizes span { display: grid; justify-items: center; gap: 4px; }
+.ds-sizes small { color: var(--text-muted); font-family: var(--font-code); font-size: 11px; }
+.ds-do h3, .ds-dont h3 { display: inline-flex; align-items: center; gap: 6px; }
+.ds-do h3 { color: var(--success); }
+.ds-dont h3 { color: var(--danger); }
+
+/* Product widgets */
+.ds-dtf-cards.dtf-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin: 0; }
+.ds-position > * { margin: 0; }
+.ds-pad { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ds-pad > * { margin: 0; }
+.ds-orderpad { max-width: 400px; }
+.ds-orderpad .trading-workspace { display: block; min-height: 0; height: auto; padding: 0; }
+.ds-orderpad .trading-workspace > :not(.trade-grid):not(.trade-settings-layer) { display: none; }
+.ds-orderpad .trade-grid { display: block; min-height: 0; height: auto; margin: 0; }
+.ds-orderpad .trade-grid > :not(.order-ticket) { display: none; }
+.ds-orderpad .order-ticket { display: block; position: static; max-height: none; height: auto; border-radius: 14px; }
+.ds-swap { max-width: 520px; }
+
 @media (max-width: 900px) {
   .ds-body { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
   .ds-nav { position: sticky; top: 60px; z-index: 10; display: flex; gap: 4px; overflow-x: auto; margin: 0 -16px; padding: 6px 16px; background: var(--background); }
   .ds-nav a { flex: none; }
-  .ds-two, .ds-states { grid-template-columns: minmax(0, 1fr); }
+  .ds-two, .ds-states, .ds-pad, .ds-wordmarks { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .ds-top { padding: 10px 16px; }

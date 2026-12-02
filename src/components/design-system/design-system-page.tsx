@@ -1,16 +1,23 @@
 "use client";
-import { ArrowDown, ArrowsDownUp, Check, Copy, DownloadSimple, Moon, Plus, Stack, Sun, Trash, Wallet } from "@phosphor-icons/react";
+import { ArrowDown, ArrowsDownUp, Check, Copy, DownloadSimple, Moon, Plus, Stack, Sun, Trash, Wallet, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import tokens from "../../../docs/design-system/tokens.json";
 import { MISSING, formatCount, formatDate, formatPct, formatSignedPct, formatSignedUsd, formatUsd, formatUsdCompact, formatUsdPrecise, toneOf } from "@/domain/format";
+import { demoDtfCatalogue, dtfReturn24h, dtfStats } from "@/domain/dtf";
+import { emptyPortfolio, type DtfPortfolio } from "@/domain/dtf-portfolio";
+import { dtfReturn, lpRow } from "@/domain/positions";
+import { PositionCard, TradeCard } from "../dtf-detail";
+import { DtfCard, MyPositionCard } from "../dtf-strategies";
 import { BrandLoader, PageSkeleton, Shimmer, StatusPage } from "../loaders";
 import { PrivateTag } from "../private-share";
-import { useApp } from "../provider";
+import { AppSandbox, useApp } from "../provider";
 import { EmptyPanel } from "../sign-in-gate";
 import { SignInDialog } from "../sign-in-dialog";
 import { TokenSelect } from "../swap-pages";
 import { TradingViewPerformanceChart } from "../tradingview-performance-chart";
+import { WalletSwap } from "../wallet-swap";
+import { TradingDashboard } from "../workspace";
 import { AssetIcon, Badge, LabelTip, Metric, Modal, NetworkIcon, PageHeading, Tip } from "../ui";
 import "./design-system.css";
 
@@ -29,6 +36,7 @@ const SECTIONS = [
   ["spacing", "Spacing"],
   ["radius", "Radius & shadows"],
   ["layout", "Layout"],
+  ["branding", "Branding"],
   ["components", "Components"],
   ["data", "Data formatting"],
   ["states", "States"],
@@ -112,7 +120,7 @@ export function DesignSystemPage() {
   const { copied, copy } = useCopy();
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [active, setActive] = useState<string>("overview");
-  const [modal, setModal] = useState<"" | "modal" | "login">("");
+  const [modal, setModal] = useState<"" | "modal" | "info" | "login" | "login-trade">("");
   const [tab, setTab] = useState("Overview");
   const [segment, setSegment] = useState("All");
   const [token, setToken] = useState("ETH");
@@ -157,6 +165,15 @@ export function DesignSystemPage() {
   }, [live]);
 
   const amountValid = amount === "" || /^\d*\.?\d*$/.test(amount);
+
+  // Product widgets run on demo data in a sandbox: nothing here is saved to the app.
+  const [now] = useState(() => Date.now());
+  const [cardDtfs] = useState(() => [demoDtfCatalogue.find((d) => d.type === "INDEX") ?? demoDtfCatalogue[0], demoDtfCatalogue.find((d) => d.type === "PERPETUAL") ?? demoDtfCatalogue[1]]);
+  const [portfolio, setPortfolio] = useState<DtfPortfolio>(emptyPortfolio);
+  const padDtf = cardDtfs[0];
+  const padStats = useMemo(() => dtfStats(padDtf, now), [padDtf, now]);
+  const padRow = useMemo(() => lpRow(padDtf, portfolio, now, new Set()), [padDtf, portfolio, now]);
+  const perpFarm = app.farms.find((f) => f.type === "PERPETUAL");
 
   return (
     <div className="ds">
@@ -328,6 +345,74 @@ export function DesignSystemPage() {
               <li>Cards stack 18px apart; no horizontal scroll at 390px; tables scroll inside their card.</li>
               <li>z-index: tooltip 40 · menu 50 · side layer 90 · trade settings 240 · notices 280 · toasts 300.</li>
             </ul>
+          </Section>
+
+          <Section id="branding" title="Branding" intro="The Dexponent mark, wordmark and loader. Use the files in public/brand/ as they are: don't redraw, recolour or stretch them.">
+            <div className="ds-logos">
+              {[
+                ["dex-logo.svg", "Primary mark", "Green gradient. Sidebar, top bar, favicons, loaders.", "dark"],
+                ["dex-logo.svg", "Primary mark on light", "Same file; the gradient holds on white.", "light"],
+                ["dex-icon-white.svg", "White mark", "On green, photos or busy backgrounds.", "accent"],
+                ["dexponent-mark.svg", "Flat mark", "Single green (#3DC486). Small sizes, print, embeds.", "dark"],
+              ].map(([file, name, use, tile]) => (
+                <figure key={name} className="ds-logo">
+                  <div className={`ds-logo-tile ${tile}`}>
+                    <img src={`/brand/${file}`} alt={`Dexponent ${name.toLowerCase()}`} width={64} height={64} />
+                  </div>
+                  <figcaption>
+                    <strong>{name}</strong>
+                    <span>{use}</span>
+                    <a href={`/brand/${file}`} download>
+                      <DownloadSimple size={13} /> {file}
+                    </a>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+
+            <Example
+              title="Wordmark (Brand)"
+              note="Mark + “Dexponent” in Anuphan (--font-brand). Wordmark only; never use Anuphan for UI text."
+              code={`import { Brand } from "@/components/ui";\n<Brand /> // links to /`}
+            >
+              <div className="ds-wordmarks">
+                <div className="ds-wordmark dark"><img src="/brand/dex-logo.svg" alt="" width={32} height={32} /><span>Dexponent</span></div>
+                <div className="ds-wordmark light"><img src="/brand/dex-logo.svg" alt="" width={32} height={32} /><span>Dexponent</span></div>
+              </div>
+            </Example>
+
+            <div className="ds-two">
+              <div className="ds-card">
+                <h3>Logo gradient</h3>
+                <div className="ds-gradient" aria-hidden="true" />
+                <p className="ds-pair">#098C60 → #42FBA6 (top-left to bottom-right)</p>
+                <p>Only on the mark itself. UI uses flat <code>--accent</code>, never this gradient.</p>
+              </div>
+              <div className="ds-card">
+                <h3>Sizes & clear space</h3>
+                <div className="ds-sizes">
+                  {[16, 24, 32, 48].map((size) => (
+                    <span key={size}><img src="/brand/dex-logo.svg" alt="" width={size} height={size} /><small>{size}px</small></span>
+                  ))}
+                </div>
+                <p>Minimum 16px. Keep clear space of half the mark&apos;s height on every side. Sidebar 32px, top bar 22px.</p>
+              </div>
+            </div>
+
+            <div className="ds-two">
+              <div className="ds-card ds-do">
+                <h3><Check size={14} /> Do</h3>
+                <p>Use the SVG files as supplied · place on <code>--background</code>, <code>--surface</code> or white · pair with the wordmark in Anuphan · use the white mark on green.</p>
+              </div>
+              <div className="ds-card ds-dont">
+                <h3><X size={14} /> Don&apos;t</h3>
+                <p>Recolour, rotate, stretch or outline the mark · add shadows or glows (except the loader) · put the gradient mark on green · use network or token logos as the brand.</p>
+              </div>
+            </div>
+
+            <Example title="Brand loader" note="Full-page loading only (first load, route changes). Sections use shimmer skeletons." code={`<BrandLoader label="Loading Dexponent" />`}>
+              <div className="ds-frame short"><BrandLoader /></div>
+            </Example>
           </Section>
 
           <Section id="components" title="Components" intro="Live, real components. Tab through them to see focus rings; hover for hover states.">
@@ -503,13 +588,88 @@ export function DesignSystemPage() {
             </Example>
 
             <Example
+              title="Explore DTF card"
+              note="Explore grid card. Held DTFs get the green tint and a “My position” line. Values are demo data."
+              code={`import { DtfCard } from "@/components/dtf-strategies";
+<DtfCard dtf={dtf} perf={{ ret: dtfReturn(dtf, now), change24h: dtfReturn24h(dtf, now) }} now={now} />
+<DtfCard … holding={{ value: 1250, earned: 48.2 }} />`}
+            >
+              <div className="ds-dtf-cards dtf-grid">
+                {cardDtfs.map((dtf, i) => (
+                  <DtfCard key={dtf.id} dtf={dtf} perf={{ ret: dtfReturn(dtf, now), change24h: dtfReturn24h(dtf, now) }} now={now} holding={i === 1 ? { value: 1250, earned: 48.2 } : undefined} />
+                ))}
+              </div>
+            </Example>
+
+            <Example
+              title="My Position card (green)"
+              note="Top of Explore when the wallet holds DTFs. Links to /app/positions/."
+              code={`import { MyPositionCard } from "@/components/dtf-strategies";
+<MyPositionCard count={3} value={12480.4} change24hPct={1.24} pnl={842.1} pnlPct={7.24} />`}
+            >
+              <div className="ds-position">
+                <MyPositionCard count={3} value={12480.4} change24hPct={1.24} pnl={842.1} pnlPct={7.24} />
+              </div>
+            </Example>
+
+            <Example
+              title="Deposit / withdraw pad + Your Position"
+              note="The LP pad from the DTF page. Sandboxed: deposits here use a demo balance on this page only and update the position card below. Nothing is saved."
+              code={`import { PositionCard, TradeCard } from "@/components/dtf-detail";
+<TradeCard dtf={dtf} nav={stats.nav} held={row.value} initialMode="deposit"
+  connected loaded portfolio={portfolio} save={save} onRecorded={refresh} />
+{isLP && <PositionCard dtf={dtf} row={row} />}`}
+            >
+              <div className="ds-pad">
+                <TradeCard dtf={padDtf} nav={padStats.nav} held={padRow.value} initialMode="deposit" connected loaded portfolio={portfolio} save={setPortfolio} onRecorded={() => undefined} />
+                {padRow.entries.length > 0 ? (
+                  <PositionCard dtf={padDtf} row={padRow} />
+                ) : (
+                  <p className="ds-note">Deposit any amount above to see the Your Position card.</p>
+                )}
+              </div>
+            </Example>
+
+            <Example
+              title="Perp order pad"
+              note="The order ticket from the Perpetual trading page (Long/Short, Market/Limit, size + % slider, TP/SL). Sandboxed: orders here show the real toasts but are not saved to any DTF."
+              code={`import { TradingDashboard } from "@/components/workspace";
+// Order pad = <aside className="trade-panel order-ticket"> inside the trading page
+<TradingDashboard farmId={perpDtf.id} />`}
+            >
+              {perpFarm ? (
+                <div className="ds-orderpad">
+                  <AppSandbox>
+                    <TradingDashboard farmId={perpFarm.id} />
+                  </AppSandbox>
+                </div>
+              ) : (
+                <p className="ds-note">No Perpetual DTF in this browser&apos;s preview data.</p>
+              )}
+            </Example>
+
+            <Example
+              title="Swap widget"
+              note="Wallet swap (Trade → Swap). Live Uniswap v3 quotes; a wallet signature is always required to swap, so nothing happens without one."
+              code={`import { WalletSwap } from "@/components/wallet-swap";
+<WalletSwap />`}
+            >
+              <div className="ds-swap">
+                <WalletSwap />
+              </div>
+            </Example>
+
+            <Example
               title="Modal & login popup"
               code={`<Modal title="Remove wallet?" onClose={close}>…</Modal>
 <SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={close} />`}
+              note="Popups are for confirmations and sign-in only. One primary action; Cancel always available; Esc closes."
             >
               <div className="ds-row">
-                <button className="button" onClick={() => setModal("modal")}>Open modal</button>
-                <button className="button" onClick={() => setModal("login")}>Open login popup</button>
+                <button className="button" onClick={() => setModal("modal")}>Confirm (destructive)</button>
+                <button className="button" onClick={() => setModal("info")}>Confirm (neutral)</button>
+                <button className="button" onClick={() => setModal("login")}>Login: deploy DTF</button>
+                <button className="button" onClick={() => setModal("login-trade")}>Login: trade</button>
               </div>
             </Example>
 
@@ -665,7 +825,17 @@ app.toast("Copied.");`}
           </div>
         </Modal>
       )}
+      {modal === "info" && (
+        <Modal title="Share this DTF?" onClose={() => setModal("")}>
+          <p className="ds-note">Invited people can view this private DTF and deposit. You can remove access at any time.</p>
+          <div className="modal-actions">
+            <button className="button" onClick={() => setModal("")}>Cancel</button>
+            <button className="button primary" onClick={() => setModal("")}>Send invite</button>
+          </div>
+        </Modal>
+      )}
       {modal === "login" && <SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={() => setModal("")} />}
+      {modal === "login-trade" && <SignInDialog message="You need to log in to trade" next="/app/dashboard/" onClose={() => setModal("")} />}
     </div>
   );
 }

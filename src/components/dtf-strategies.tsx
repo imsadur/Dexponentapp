@@ -32,8 +32,8 @@ const typeFilters: (StrategyType | "ALL")[] = ["ALL", "INDEX", "SPOT", "PERPETUA
 /** Stored Explore layout ("grid" or "list"). Read by the page skeleton too. */
 export const VIEW_KEY = "fm:strategies-view";
 
-type Holding = { value: number; earned: number };
-type Perf = { ret: ReturnMetric; change24h: number };
+export type Holding = { value: number; earned: number };
+export type Perf = { ret: ReturnMetric; change24h: number };
 /** Position P&L is shown to the cent; sub-cent accruals read as $0.00. */
 const cents = (value: number) => Math.round(value * 100) / 100;
 
@@ -148,24 +148,7 @@ export function DtfStrategies({ network }: { network: string }) {
           />
         </section>
         {summary.rows.length > 0 && (
-          <section className="overview-metrics capital-metrics positions-metrics dtf-yours-card" aria-labelledby="dtf-yours-title">
-            <h2 id="dtf-yours-title" className="dtf-card-heading">
-              <Link className="dtf-yours-title-link" href="/app/positions/" aria-label={`My Position, ${summary.rows.length} open. View all positions`}>
-                My Position <span className="dtf-yours-count" aria-hidden="true">{summary.rows.length}</span>
-                <CaretRight size={14} weight="bold" aria-hidden="true" />
-              </Link>
-            </h2>
-            <Metric
-              label={<LabelTip label="Net value">Current value of your open positions, at each DTF&apos;s latest NAV. The % is the value-weighted change over the last 24 hours.</LabelTip>}
-              value={formatUsd(summary.value)}
-              caption={<>{formatSignedPct(change24hPct)} <span className="dtf-yours-period">(24h)</span></>}
-            />
-            <Metric
-              label={<LabelTip label="P&L">Change in value of your open positions versus what you paid for them. The % is over that cost, since your first deposit.</LabelTip>}
-              value={formatSignedUsd(cents(summary.pnl))}
-              caption={<>{formatSignedPct(summary.pnlPct)} <span className="dtf-yours-period">(all time)</span></>}
-            />
-          </section>
+          <MyPositionCard count={summary.rows.length} value={summary.value} change24hPct={change24hPct} pnl={summary.pnl} pnlPct={summary.pnlPct} />
         )}
       </div>
       <div className="dtf-toolbar">
@@ -261,7 +244,31 @@ function PositionValue({ holding }: { holding?: Holding }) {
   );
 }
 
-function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Perf; now: number; holding?: Holding }) {
+/** The green "My Position" card on Explore: net value (24h change) and P&L across open positions. */
+export function MyPositionCard({ count, value, change24hPct, pnl, pnlPct }: { count: number; value: number; change24hPct: number; pnl: number; pnlPct: number }) {
+  return (
+    <section className="overview-metrics capital-metrics positions-metrics dtf-yours-card" aria-labelledby="dtf-yours-title">
+      <h2 id="dtf-yours-title" className="dtf-card-heading">
+        <Link className="dtf-yours-title-link" href="/app/positions/" aria-label={`My Position, ${count} open. View all positions`}>
+          My Position <span className="dtf-yours-count" aria-hidden="true">{count}</span>
+          <CaretRight size={14} weight="bold" aria-hidden="true" />
+        </Link>
+      </h2>
+      <Metric
+        label={<LabelTip label="Net value">Current value of your open positions, at each DTF&apos;s latest NAV. The % is the value-weighted change over the last 24 hours.</LabelTip>}
+        value={formatUsd(value)}
+        caption={<>{formatSignedPct(change24hPct)} <span className="dtf-yours-period">(24h)</span></>}
+      />
+      <Metric
+        label={<LabelTip label="P&L">Change in value of your open positions versus what you paid for them. The % is over that cost, since your first deposit.</LabelTip>}
+        value={formatSignedUsd(cents(pnl))}
+        caption={<>{formatSignedPct(pnlPct)} <span className="dtf-yours-period">(all time)</span></>}
+      />
+    </section>
+  );
+}
+
+export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Perf; now: number; holding?: Holding }) {
   return (
     <article className={`dtf-card ${holding ? "held" : ""}`}>
       <header className="dtf-card-head">

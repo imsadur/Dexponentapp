@@ -1920,7 +1920,7 @@ const perpetualTokenNames: Record<string, string> = {
   DOGE: "Dogecoin",
 };
 
-function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initialPair?: string }) {
+export function TradingDashboard({ farmId, initialPair = "" }: { farmId: string; initialPair?: string }) {
   const app = useApp();
   const farm = app.farms.find((item) => item.id === farmId);
   const [side, setSide] = useState<"Long" | "Short">("Long");

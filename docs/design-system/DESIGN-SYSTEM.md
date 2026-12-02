@@ -123,6 +123,11 @@ States for all interactive elements: **hover** (lighter fill or `--accent-hover`
 | Table | `.dtf-table`, `.dtfw-table`, `.team-table` | Headers 11px uppercase; numbers right-aligned; actions in the last column; scroll inside the card on mobile | Truncate numbers | `dtf-strategies.tsx`, `manage-dtf.tsx` |
 | Sorting / paging | Segmented sort (Trending / Top 24H); "Showing X of Y · View all" | Keep sort above the table | Sort only by clicking headers (not supported) | `dtf-strategies.tsx` |
 | Row states | hover tint, clickable row → detail, selected/position row | Whole row clickable with a real link inside | | |
+| DTF card | `DtfCard` (`.dtf-card`, `.held` when the wallet holds it) | Return + target APR, TVL/LPs/Age; "My position" line when held | Make APY the only metric | `dtf-strategies.tsx` |
+| My Position card | `MyPositionCard` (`.dtf-yours-card`, green) | Top of Explore only when the wallet holds DTFs; links to Positions | Show it with zero positions | `dtf-strategies.tsx` |
+| Deposit pad | `TradeCard` (Deposit / Withdraw), `PositionCard` (Your Position) | Balance line, MAX/50%, terms line under the CTA | Hide fees or lock-ups | `dtf-detail.tsx` |
+| Perp order pad | `.order-ticket` inside `TradingDashboard` | Long/Short always visible; size + % slider; 54px inputs | Order review modal (replaced by toasts) | `workspace.tsx` |
+| Swap widget | `WalletSwap` (Uniswap v3) | Wallet signature always required; show "estimated" on receive | Fake fills | `wallet-swap.tsx` |
 | Chart | `TradingViewPerformanceChart`, `DtfChart`, `PerpTradingChart` | Theme from tokens; label simulated data | Hard-coded colours | `src/components/*chart*.tsx` |
 | Badge / pill | `Badge` tones `neutral`, `mint`, `amber`, `blue`; `.dtf-type`; `PrivateTag` | Tinted bg, no outline; pair colour with text | Colour-only status | `ui.tsx`, `private-share.tsx` |
 | Modal | `Modal` (title, close, Esc, backdrop click); `.signin-dialog` popup | Title = action; Cancel left, action right | Modals for simple confirmations in flow | `ui.tsx` `Modal`, `sign-in-dialog.tsx` |
@@ -135,6 +140,10 @@ States for all interactive elements: **hover** (lighter fill or `--accent-hover`
 | Error | `StatusPage` (error, load-failed, offline, not-found), `NotFoundView` | Art + title + one line + one CTA | Several CTAs, receipts, timelines | `loaders.tsx`, `status-art.tsx`, `not-found-view.tsx` |
 
 Preview any page state with `?preview=loading|brand|not-found|load-failed|error|offline`.
+
+**Branding.** Files in `public/brand/`: `dex-logo.svg` (primary, gradient #098C60 → #42FBA6), `dex-icon-white.svg` (on green or photos), `dexponent-mark.svg` (flat #3DC486). Wordmark = mark + "Dexponent" in Anuphan (`Brand` in `ui.tsx`). Minimum 16px; clear space = half the mark height; never recolour, stretch or add effects. The gradient is for the mark only; UI uses flat `--accent`.
+
+All of the above render live on `/design` (Branding and Components). Product widgets there run sandboxed (`AppSandbox` in `provider.tsx`, local portfolio state): demo deposits and orders are never saved.
 
 ---
 

@@ -113,6 +113,20 @@ export function useApp() {
   if (!ctx) throw new Error("AppProvider missing");
   return ctx;
 }
+/**
+ * Runs real components against an in-memory copy of the farms: saveFarm changes stay on the page and
+ * are never persisted. Used by the /design style guide so demo orders don't touch preview DTFs.
+ */
+export function AppSandbox({ children }: { children: ReactNode }) {
+  const app = useApp();
+  const [overrides, setOverrides] = useState<Record<string, Farm>>({});
+  const farms = useMemo(() => app.farms.map((farm) => overrides[farm.id] ?? farm), [app.farms, overrides]);
+  const value = useMemo<Context>(
+    () => ({ ...app, farms, myFarms: app.myFarms.map((farm) => overrides[farm.id] ?? farm), saveFarm: (farm: Farm) => setOverrides((all) => ({ ...all, [farm.id]: farm })) }),
+    [app, farms, overrides],
+  );
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
 export function AppProvider({ children }: { children: ReactNode }) {
   const [farms, setFarms] = useState<Farm[]>([]);
   const [ready, setReady] = useState(false);

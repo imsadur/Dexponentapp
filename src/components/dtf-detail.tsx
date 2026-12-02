@@ -749,7 +749,7 @@ function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
 
 /* ------------------------------ Side column ------------------------------- */
 
-function PositionCard({ dtf, row }: { dtf: PublicDtf; row: LpRow }) {
+export function PositionCard({ dtf, row }: { dtf: PublicDtf; row: LpRow }) {
   const withdrawableDiffers = row.lockedUntil && row.value !== null && row.value > 0;
   return (
     <section className="dtfd-card dtfd-position" aria-labelledby="dtf-position">
@@ -806,11 +806,12 @@ function PositionCard({ dtf, row }: { dtf: PublicDtf; row: LpRow }) {
   );
 }
 
-type Mode = "deposit" | "withdraw";
+export type Mode = "deposit" | "withdraw";
 
 const unlockDate = (iso: string) => formatDate(iso);
 
-function TradeCard({
+/** The DTF deposit / withdraw pad (right column of a DTF profile). */
+export function TradeCard({
   dtf,
   nav,
   held: heldValue,
