@@ -8,7 +8,8 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "tokens": "node scripts/build-design-tokens.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.0",

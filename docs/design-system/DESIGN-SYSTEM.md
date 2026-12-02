@@ -1,0 +1,188 @@
+# Dexponent dashboard design system
+
+For engineers building the dashboard (`/app/*`). Live style guide: **[/design](https://dexponent-fm.vercel.app/design)**. Machine-readable tokens: [`tokens.json`](./tokens.json) (regenerate with `npm run tokens`; a test fails if it drifts from the CSS).
+
+- **Source of truth:** `src/app/globals.css` (tokens + styles), `src/app/layout.tsx` (fonts), `src/components/*` (components), `src/domain/format.ts` (number formatting).
+- **History and tech debt:** [CHANGELOG-SUMMARY.md](./CHANGELOG-SUMMARY.md).
+- **Stack:** Next.js 16 (App Router, static export), React 19, plain CSS with CSS variables (no Tailwind), Phosphor icons, lightweight-charts.
+
+---
+
+## 1. Principles
+
+1. **Clarity over decoration.** Every element helps someone decide or act. No ornament on data screens.
+2. **Surfaces, not strokes.** Cards never get a border. Separate layers by shade: background → surface → elevated.
+3. **One primary action per area.** It's the only accent-filled button in that card, pad or dialog.
+4. **Honest numbers.** Tabular figures, consistent formats, and a Preview / Simulated / Estimated label on anything that isn't live.
+5. **Works everywhere.** 390px to 1920px, dark and light, keyboard and screen reader, Chrome/Safari/Firefox.
+
+---
+
+## 2. Tokens
+
+### Colour (CSS variables, `src/app/globals.css`)
+
+Dark is the default (`:root`); light overrides live in `:root[data-theme="light"]`. Never hard-code hex in components.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `--background` | `#0e0e10` | `#f4f8f9` | Page background |
+| `--sidebar` | `#111114` | `#fff` | Left navigation |
+| `--surface` | `#18181c` | `#fff` | Cards, panels, dialogs |
+| `--surface-elevated` | `#202024` | `#edf1eb` | Card in a card, inputs, chips, hovers |
+| `--border` | `#27272a` | `#d7dfd6` | Dividers + control outlines only |
+| `--border-soft` | `#202024` | `#e4e9e2` | Faint table dividers |
+| `--text-primary` | `#ffffff` | `#15272d` | Headings, values |
+| `--text-secondary` | `#a1a1aa` | `#4b6269` | Body copy |
+| `--text-muted` | `#71717a` | `#687e84` | Labels, hints, placeholders |
+| `--accent` | `#3dc486` | `#1a7f55` | **Brand.** Primary action, active, links, Long/Buy |
+| `--accent-hover` | `#5fd49d` | `#1f9463` | Hover on accent |
+| `--accent-dim` | `#3dc48614` | `#1a7f5508` | Accent tint backgrounds |
+| `--success` | `#3dc486` | `#287048` | Positive values, success |
+| `--warning` | `#d9be82` | `#886317` | Pending, review, caution |
+| `--danger` | `#ff5f4f` | `#c71b00` | Errors, negative, Short/Sell, destructive |
+| `--purple` | `#b4b9e2` | `#63699e` | Index DTF **logos**; fee rows; info |
+| `--pink` | `#f472b6` | (same) | Spot DTF tags + logos |
+| `--shadow` | `0 15px 45px #0002` | `0 15px 45px #16352308` | Floating layers only |
+
+**Info** uses `--purple` (e.g. `.badge.blue`). Tints: `color-mix(in srgb, var(--danger) 10%, transparent)` (same pattern for any semantic colour).
+
+### Chart / data-viz
+
+| Role | Value |
+|---|---|
+| Up / down series, candles | `--success` / `--danger` |
+| Axis + labels | `--text-muted`; crosshair text `--text-secondary` |
+| Grid | `--border` |
+| DTF type tag (`.dtf-type`) | Index `--accent`, Spot `--pink`, Perpetual `--accent` |
+| DTF logo (`.dtf-logo`) | Index `--purple`, Spot `--pink`, Perpetual `--accent` (differs from tags; see debt #11) |
+| Allocation (in order) | `#f5a524` `#818cf8` `#f472b6` `#5fd0ae` `#61a5fa` `#f97362` (`ALLOCATION_COLORS`, `manage-dtf.tsx`) |
+
+Charts read CSS variables at runtime (`getComputedStyle`) so they follow the theme; canvas fonts use `uiFontFamily()` (`src/components/fonts.ts`).
+
+### Typography
+
+| Variable | Stack | Use |
+|---|---|---|
+| `--font-ui` | Geist → Inter → system | All UI text |
+| `--font-code` | Geist Mono → ui-monospace → SF Mono | Addresses, hashes, tickers, uppercase labels (`.mono`) |
+| `--font-brand` | Anuphan | Wordmark only |
+
+Loaded with `next/font` (self-hosted, `display: swap`) in `src/app/layout.tsx`. Never set a literal font name.
+
+| Role | Size | Weight | Notes |
+|---|---|---|---|
+| Page title `.page-heading h1` | 32px (20px ≤700px) | 600 | One per page |
+| Section / card title | 16–20px | 600 | |
+| Body | 14px | 400 | line-height 1.6 |
+| Secondary | 12–13px | 400 | |
+| Label (uppercase) | 11px | 500 | `--font-code`, letter-spacing .07em |
+| Nav item | 13px | 600 | |
+| Big number | 24–34px | 600 | |
+
+**Numbers always use `font-variant-numeric: tabular-nums`.** Weights: 400 / 500 / 600 / 700 only.
+
+### Scales (conventions; raw px in code, no variables yet)
+
+| Scale | Values |
+|---|---|
+| Spacing | 2 · 4 · 6 · **8** · 10 · 12 · 16 · **18** · 20 · **24** · 32 |
+| Radius | chips 999px · controls 8–10px · inputs 10–12px · cards 16–18px · dialogs 18–20px · avatars 50% |
+| Shadow | none on cards · `--shadow` floating · dialog `0 30px 80px #0008` · focus `0 0 0 3px var(--accent-dim)` · selected `0 0 0 2px var(--accent)` |
+| Breakpoints (max-width) | 1180 wide · 1050 tablet · **760 mobile** · 520 small |
+| z-index | tooltip 40 · menu 50 · side layer 90 · trade settings 240 · notices 280 · **toasts 300** |
+| Motion | .15–.2s ease-out (hover/tabs) · .22–.35s `cubic-bezier(.2,.8,.2,1)` (dialogs/toasts) · respect `prefers-reduced-motion` |
+
+---
+
+## 3. Layout
+
+| Part | Rules | Source |
+|---|---|---|
+| App shell | Sidebar + main column; `Workspace` renders every `/app/*` route | `src/components/workspace.tsx` |
+| Sidebar | Groups **Invest · Manage · Trade**; items 13px/600 with 18px icons; active = `--accent` text on tint; "Soon" tag for unreleased | `workspace.tsx` (`investNav`, `manageNav`, `tradeNav`) |
+| Top bar | 69px; page title left; network, wallet, notifications, menu right | `workspace.tsx` |
+| Page header | `PageHeading` title + optional description + action right | `src/components/ui.tsx` |
+| Content | Cards stack with 18px gaps; settings and tables use the full width | `globals.css` |
+| Responsive | ≤760px: sidebar → drawer + bottom tab bar (4 items), grids → 1 column, 16px gutters, **no horizontal scroll** | |
+
+---
+
+## 4. Components
+
+States for all interactive elements: **hover** (lighter fill or `--accent-hover`), **focus-visible** (2px `--accent` outline), **active/selected** (tint + ring), **disabled** (opacity ~.5, `cursor: not-allowed`, and say why).
+
+| Component | Variants | Do | Don't | Source |
+|---|---|---|---|---|
+| Button | `.button` (secondary), `.primary`, `.danger`, `.small`, `.large`, `.full`, `.text-link` | One primary per area; icon + label; trading pads 54px tall | Add new danger classes (see debt #6) | `globals.css` `.button` |
+| Input / field | `.field` > label + `.input-wrap`; `.ws-affix` with unit | Label above; inline error under field in `--danger`; `inputMode="decimal"` for amounts | Number spinners, placeholder-only labels | `globals.css`, `wizard-steps.tsx` |
+| Select | native `<select>` styled; pill selects with an overlaid transparent `<select>` (token / network pickers) | Keep native for a11y | Custom JS listboxes | `swap-pages.tsx` `TokenSelect` |
+| Segmented / tabs | `.tabs` (underline), `.dtf-segment` (pill group) | `role="tab"` + `aria-selected`; or `aria-pressed` for toggles | Use tabs to trigger actions | `globals.css` |
+| Card / panel | `.panel`, section cards | `--surface`, radius 16–18px, padding 20–24px, **no border** | Borders, shadows on cards | `globals.css` `.panel` |
+| KPI / stat tile | `Metric` (label, value, change, caption, tone) | Label 11px uppercase; value tabular; ± colour via `tone` | Colour without ± sign | `ui.tsx` `Metric` |
+| Table | `.dtf-table`, `.dtfw-table`, `.team-table` | Headers 11px uppercase; numbers right-aligned; actions in the last column; scroll inside the card on mobile | Truncate numbers | `dtf-strategies.tsx`, `manage-dtf.tsx` |
+| Sorting / paging | Segmented sort (Trending / Top 24H); "Showing X of Y · View all" | Keep sort above the table | Sort only by clicking headers (not supported) | `dtf-strategies.tsx` |
+| Row states | hover tint, clickable row → detail, selected/position row | Whole row clickable with a real link inside | | |
+| Chart | `TradingViewPerformanceChart`, `DtfChart`, `PerpTradingChart` | Theme from tokens; label simulated data | Hard-coded colours | `src/components/*chart*.tsx` |
+| Badge / pill | `Badge` tones `neutral`, `mint`, `amber`, `blue`; `.dtf-type`; `PrivateTag` | Tinted bg, no outline; pair colour with text | Colour-only status | `ui.tsx`, `private-share.tsx` |
+| Modal | `Modal` (title, close, Esc, backdrop click); `.signin-dialog` popup | Title = action; Cancel left, action right | Modals for simple confirmations in flow | `ui.tsx` `Modal`, `sign-in-dialog.tsx` |
+| Drawer | `.side-layer` (help), `.trade-settings-layer` | Right side, focus trapped | | `support-center.tsx`, `workspace.tsx` |
+| Toast | `app.notify()` notices, `app.orderToast` lifecycle, `app.toast()` message | All stack **top-right** under the top bar; errors stay until dismissed | Bottom/centre placement | `provider.tsx` |
+| Tooltip | `Tip`, `LabelTip`, `InfoTip` | One short line; anchor inward near edges | Hide required info in tooltips | `ui.tsx` |
+| Dropdown menu | Account menu, `ShareMenu` | `role="menu"`; Esc + outside click close | | `workspace.tsx`, `dtf-detail.tsx` |
+| Empty | `EmptyPanel`, `EmptyState`, `ManagerNudge` | Centred: icon, title, one line, one action | Timelines, multiple suggestion cards | `sign-in-gate.tsx`, `ui.tsx` |
+| Loading | `Shimmer`, `PageSkeleton` (dashboard, table, cards, detail, form, trade, swap), `BrandLoader` | Skeleton shaped like the page | Spinners for page loads | `loaders.tsx` |
+| Error | `StatusPage` (error, load-failed, offline, not-found), `NotFoundView` | Art + title + one line + one CTA | Several CTAs, receipts, timelines | `loaders.tsx`, `status-art.tsx`, `not-found-view.tsx` |
+
+Preview any page state with `?preview=loading|brand|not-found|load-failed|error|offline`.
+
+---
+
+## 5. Data display
+
+Use `src/domain/format.ts`. Never format by hand.
+
+| Function | Example |
+|---|---|
+| `formatUsd(1234.5)` | `$1,234.50` |
+| `formatUsdCompact(2840000)` | `$2.84M` |
+| `formatSignedUsd(-184200, true)` | `−$184.2K` |
+| `formatPct(14.8)` / `formatSignedPct(2.84)` | `14.80%` / `+2.84%` |
+| `formatCount(1842)` | `1,842` |
+| `formatDate(…)` | `24 Sep 2026` |
+| `toneOf(value)` | `"positive"` / `"negative"` / `undefined` (dead zone ±0.005) |
+| `MISSING` | `—` for any missing value |
+
+- Positive `--success` with `+`; negative `--danger` with `−`. Zero stays neutral.
+- Never show `NaN`, `undefined`, `null`, or a fake `0`.
+- Truncate **names** with an ellipsis; never truncate **numbers**. Use a compact format or wrap instead.
+- Addresses: `0x7a3F…8C9d` (6 + 4) in `--font-code`.
+- Label non-live data **Preview**, **Simulated** or **Estimated**.
+
+---
+
+## 6. Accessibility
+
+- Contrast: body text ≥ 4.5:1 on its surface; icons and large text ≥ 3:1. On dark `--surface`: primary 17.7, secondary 6.9, accent 8.0, danger 5.9, warning 9.8 (pass). **`--text-muted` is 3.66:1**: use it only for large text, icons or non-essential hints, not small body text (debt #12). Live table on [/design#a11y](https://dexponent-fm.vercel.app/design#a11y).
+- Focus: every interactive element shows `outline: 2px solid var(--accent)` on `:focus-visible`.
+- Keyboard: all actions reachable by Tab; dialogs trap focus and close on Esc; tabs use arrow-friendly native buttons.
+- Semantics: real `button` / `a` / `label` / `table`; icon-only buttons get `aria-label`; loaders use `role="status"`.
+- Never use colour alone: pair it with an icon, a sign (±) or a word.
+- Motion: `prefers-reduced-motion: reduce` stops or slows decorative animation.
+
+---
+
+## 7. Adding a component or token
+
+**New token**
+1. Add the variable to `:root` **and** `:root[data-theme="light"]` in `globals.css`.
+2. Add its role to `COLOR_ROLES` in `scripts/build-design-tokens.mjs`.
+3. Run `npm run tokens` and commit `tokens.json` (`npm test` fails otherwise).
+4. It appears on `/design` automatically.
+
+**New component**
+1. Check `ui.tsx`, `sign-in-gate.tsx` and `loaders.tsx` first. Extend before adding.
+2. Use tokens only (no hex), no card borders, tabular numbers, and the spacing scale.
+3. Cover hover / focus-visible / disabled, plus empty / loading / error states.
+4. Test at 390px and 1440px, in dark and light mode.
+5. Add a live example to `src/components/design-system/design-system-page.tsx`.

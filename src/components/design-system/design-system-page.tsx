@@ -1,0 +1,671 @@
+"use client";
+import { ArrowDown, ArrowsDownUp, Check, Copy, DownloadSimple, Moon, Plus, Stack, Sun, Trash, Wallet } from "@phosphor-icons/react";
+import Link from "next/link";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import tokens from "../../../docs/design-system/tokens.json";
+import { MISSING, formatCount, formatDate, formatPct, formatSignedPct, formatSignedUsd, formatUsd, formatUsdCompact, formatUsdPrecise, toneOf } from "@/domain/format";
+import { BrandLoader, PageSkeleton, Shimmer, StatusPage } from "../loaders";
+import { PrivateTag } from "../private-share";
+import { useApp } from "../provider";
+import { EmptyPanel } from "../sign-in-gate";
+import { SignInDialog } from "../sign-in-dialog";
+import { TokenSelect } from "../swap-pages";
+import { TradingViewPerformanceChart } from "../tradingview-performance-chart";
+import { AssetIcon, Badge, LabelTip, Metric, Modal, NetworkIcon, PageHeading, Tip } from "../ui";
+import "./design-system.css";
+
+/**
+ * /design: live style guide for the dashboard. Everything here renders the real CSS variables and
+ * the real components; token names and roles come from docs/design-system/tokens.json, which is
+ * generated from globals.css (npm run tokens) and checked by tests.
+ */
+
+const SECTIONS = [
+  ["overview", "Overview"],
+  ["changelog", "Changelog"],
+  ["colors", "Colors"],
+  ["charts", "Chart palette"],
+  ["typography", "Typography"],
+  ["spacing", "Spacing"],
+  ["radius", "Radius & shadows"],
+  ["layout", "Layout"],
+  ["components", "Components"],
+  ["data", "Data formatting"],
+  ["states", "States"],
+  ["a11y", "Accessibility"],
+  ["download", "Download tokens"],
+] as const;
+
+type ColorToken = { cssVar: string; dark: string; light: string; role: string };
+const COLORS = Object.values(tokens.color) as ColorToken[];
+const COLOR_VARS = COLORS.map((c) => c.cssVar);
+
+function useCopy() {
+  const [copied, setCopied] = useState("");
+  const copy = (text: string) =>
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(text);
+      setTimeout(() => setCopied(""), 1200);
+    });
+  return { copied, copy };
+}
+
+/** Reads the live value of each CSS variable (re-read when the theme changes). */
+function useLiveVars(names: string[], theme: string) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  useEffect(() => {
+    // Read after the theme attribute is applied (the page sets it in a later effect).
+    const frame = requestAnimationFrame(() => {
+      const cs = getComputedStyle(document.documentElement);
+      setValues(Object.fromEntries(names.map((n) => [n, cs.getPropertyValue(n).trim()])));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [theme, names]);
+  return values;
+}
+
+function Section({ id, title, intro, children }: { id: string; title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="ds-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{title}</h2>
+      {intro && <p className="ds-intro">{intro}</p>}
+      {children}
+    </section>
+  );
+}
+
+function Example({ title, code, children, note }: { title: string; code: string; children: ReactNode; note?: string }) {
+  const { copied, copy } = useCopy();
+  return (
+    <div className="ds-example">
+      <div className="ds-example-head">
+        <h3>{title}</h3>
+        <button type="button" className="ds-copy" onClick={() => copy(code)} aria-label={`Copy ${title} code`}>
+          {copied === code ? <Check size={13} /> : <Copy size={13} />} {copied === code ? "Copied" : "Copy code"}
+        </button>
+      </div>
+      <div className="ds-example-live">{children}</div>
+      {note && <p className="ds-note">{note}</p>}
+      <pre className="ds-code">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+/** WCAG contrast ratio between two hex colours. */
+function contrast(a: string, b: string) {
+  const lum = (hex: string) => {
+    const h = hex.replace("#", "").slice(0, 6);
+    const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+    const [r, g, bl] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+const SAMPLE_POINTS = Array.from({ length: 31 }, (_, i) => 1 + i * 0.004 + Math.sin(i / 3) * 0.012);
+
+export function DesignSystemPage() {
+  const app = useApp();
+  const { copied, copy } = useCopy();
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [active, setActive] = useState<string>("overview");
+  const [modal, setModal] = useState<"" | "modal" | "login">("");
+  const [tab, setTab] = useState("Overview");
+  const [segment, setSegment] = useState("All");
+  const [token, setToken] = useState("ETH");
+  const [amount, setAmount] = useState("");
+  const live = useLiveVars(COLOR_VARS, theme);
+
+  // Start from the theme the app is in; restore it when leaving the page.
+  useEffect(() => {
+    const initial = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    setTheme(initial);
+    return () => {
+      document.documentElement.dataset.theme = initial;
+    };
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  // Highlight the section in view.
+  useEffect(() => {
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (top) setActive(top.target.id);
+      },
+      { rootMargin: "-20% 0px -70% 0px" },
+    );
+    SECTIONS.forEach(([id]) => {
+      const el = document.getElementById(id);
+      if (el) obs.observe(el);
+    });
+    return () => obs.disconnect();
+  }, []);
+
+  const contrastRows = useMemo(() => {
+    const surface = live["--surface"];
+    if (!surface) return [];
+    return (["--text-primary", "--text-secondary", "--text-muted", "--accent", "--danger", "--warning"] as const).map((k) => ({
+      token: k,
+      ratio: live[k] ? contrast(live[k], surface) : 0,
+    }));
+  }, [live]);
+
+  const amountValid = amount === "" || /^\d*\.?\d*$/.test(amount);
+
+  return (
+    <div className="ds">
+      <header className="ds-top">
+        <Link href="/app/dashboard/" className="ds-brand">
+          <img src="/brand/dex-logo.svg" alt="" width={22} height={22} />
+          <span>Dexponent</span>
+          <small>Dashboard design system</small>
+        </Link>
+        <div className="ds-top-actions">
+          <button type="button" className="button small" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}>
+            {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />} {theme === "dark" ? "Light" : "Dark"} mode
+          </button>
+          <a className="button small primary" href="/design-tokens.json" download="dexponent-tokens.json">
+            <DownloadSimple size={15} /> tokens.json
+          </a>
+        </div>
+      </header>
+
+      <div className="ds-body">
+        <nav className="ds-nav" aria-label="Design system sections">
+          {SECTIONS.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className={active === id ? "active" : ""} aria-current={active === id ? "true" : undefined}>
+              {label}
+            </a>
+          ))}
+        </nav>
+
+        <main className="ds-main">
+          <Section id="overview" title="Dashboard design system" intro="The rules, tokens and components behind the Dexponent dashboard (/app). Everything below is rendered live from the real CSS variables and components, so it always matches production.">
+            <ol className="ds-principles">
+              <li><strong>Clarity over decoration.</strong> Every element helps someone decide or act.</li>
+              <li><strong>Surfaces, not strokes.</strong> Cards never get a border; separate by shade.</li>
+              <li><strong>One primary action per area.</strong> The only accent-filled button in a card, pad or dialog.</li>
+              <li><strong>Honest numbers.</strong> Tabular figures, consistent formats, Preview/Simulated labels.</li>
+              <li><strong>Works everywhere.</strong> 390–1920px, dark and light, keyboard and screen reader.</li>
+            </ol>
+            <p className="ds-note">
+              Docs in the repo: <code>docs/design-system/DESIGN-SYSTEM.md</code>, <code>CHANGELOG-SUMMARY.md</code>, <code>tokens.json</code> (regenerate with <code>npm run tokens</code>).
+            </p>
+          </Section>
+
+          <Section id="changelog" title="Changelog summary" intro="Key design decisions from 59 commits (Sep–Dec 2026). Full list with reasons in CHANGELOG-SUMMARY.md.">
+            <ul className="ds-timeline">
+              {[
+                ["Sep", "App shell, schema-driven Create DTF, perpetual trading workspace; order review modal replaced by lifecycle toasts."],
+                ["Nov", "Branding and passwordless login; minimal deposit pad; readable red (#ff5f4f); borderless trading cards; page states with ?preview= chips."],
+                ["Dec 1", "Sidebar Invest · Manage · Trade; page titles halved to 32px; Settings (Wallet, Team, Profile, Security); all cards borderless; toasts top-right; Geist + Geist Mono."],
+                ["Dec 2", "Minimal error pages on a hex lattice; labels 11px/500; nav 600; private DTFs; login popups; dexponent.com brand loader."],
+              ].map(([when, what]) => (
+                <li key={when}>
+                  <span>{when}</span>
+                  <p>{what}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="ds-two">
+              <div className="ds-card">
+                <h3>Reversed</h3>
+                <p>v3 lavender prototype · order review modal · template step · anti-phishing & wallet-safety (out of scope) · login note bar · bordered cards.</p>
+              </div>
+              <div className="ds-card">
+                <h3>Tech debt to know</h3>
+                <p>One 10k-line globals.css · spacing/radius/type/z-index are raw px · 5 danger-button variants · `.notice` class collision · allocation palette hard-coded · Index tag vs logo colours differ · --text-muted below AA for small text.</p>
+              </div>
+            </div>
+          </Section>
+
+          <Section id="colors" title="Colors" intro={`CSS variables in src/app/globals.css. Values shown live for ${theme} mode. Click a swatch to copy its variable.`}>
+            <div className="ds-swatches">
+              {COLORS.filter((c) => c.cssVar !== "--shadow").map((c) => {
+                const value = live[c.cssVar] || (theme === "dark" ? c.dark : c.light);
+                const ref = `var(${c.cssVar})`;
+                return (
+                  <button type="button" key={c.cssVar} className="ds-swatch" onClick={() => copy(ref)} aria-label={`Copy ${ref}`}>
+                    <span className="ds-swatch-chip" style={{ background: `var(${c.cssVar})` }} />
+                    <span className="ds-swatch-meta">
+                      <strong>{c.cssVar}</strong>
+                      <code>{value}</code>
+                      <small>{copied === ref ? "Copied" : c.role}</small>
+                      <small className="ds-pair">
+                        dark {c.dark} · light {c.light}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section id="charts" title="Chart palette" intro="Charts read CSS variables at runtime so they follow the theme. Up/down use --success/--danger.">
+            <div className="ds-row">
+              {tokens.chart.allocation.values.map((hex, i) => (
+                <button type="button" key={hex} className="ds-chip-swatch" onClick={() => copy(hex)} aria-label={`Copy ${hex}`}>
+                  <i style={{ background: hex }} /> {i + 1}. {copied === hex ? "Copied" : hex}
+                </button>
+              ))}
+            </div>
+            <p className="ds-note">Allocation series order (ALLOCATION_COLORS, manage-dtf.tsx). Type tags: <span className="dtf-type index">INDEX</span> <span className="dtf-type spot">SPOT</span> <span className="dtf-type perpetual">PERPETUAL</span>. Logos use --purple for Index, so tags and logos differ (tech debt).</p>
+            <div className="ds-chart">
+              <TradingViewPerformanceChart points={SAMPLE_POINTS} days={30} label="NAV" />
+            </div>
+          </Section>
+
+          <Section id="typography" title="Typography" intro="Geist for UI (fallback Inter, then system), Geist Mono for data labels. Numbers always use tabular-nums.">
+            <div className="ds-type">
+              <div><PageHeading title="Page title 32 / 600" /></div>
+              <div className="ds-type-row" style={{ fontSize: 20, fontWeight: 600 }}>Section title 20 / 600</div>
+              <div className="ds-type-row" style={{ fontSize: 14 }}>Body 14 / 400. Clear, short sentences that say what someone can do.</div>
+              <div className="ds-type-row" style={{ fontSize: 13, color: "var(--text-secondary)" }}>Secondary 13 / 400, --text-secondary</div>
+              <div className="ds-type-row">
+                <Metric label="Label 11 / 500 uppercase mono" value="$2,840,512" />
+              </div>
+              <div className="ds-type-row mono" style={{ fontSize: 13 }}>--font-code: 0x7a3F…8C9d · $EDN</div>
+              <div className="ds-type-row ds-nums">
+                <span>tabular-nums</span>
+                <span>1,111.11</span>
+                <span>8,888.88</span>
+              </div>
+            </div>
+          </Section>
+
+          <Section id="spacing" title="Spacing" intro="Convention (raw px in code). Most-used: 8 between fields, 18 between cards, 20–24 card padding.">
+            <div className="ds-spacing">
+              {tokens.spacing.scale.map((n) => (
+                <div key={n}>
+                  <code>{n}px</code>
+                  <i style={{ width: n * 4 }} />
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section id="radius" title="Radius & shadows">
+            <div className="ds-row ds-radius">
+              {Object.entries(tokens.radius)
+                .filter(([k]) => k !== "kind")
+                .map(([k, v]) => (
+                  <div key={k} style={{ borderRadius: String(v).split("–")[0].replace(/px.*/, "px") }}>
+                    <strong>{k}</strong>
+                    <small>{v}</small>
+                  </div>
+                ))}
+            </div>
+            <div className="ds-row ds-shadows">
+              <div style={{ boxShadow: "var(--shadow)" }}>--shadow<small>floating</small></div>
+              <div style={{ boxShadow: tokens.shadow.dialog }}>dialog<small>{tokens.shadow.dialog}</small></div>
+              <div style={{ boxShadow: tokens.shadow.selectedRing }}>selected<small>{tokens.shadow.selectedRing}</small></div>
+              <div>cards<small>no shadow, no border</small></div>
+            </div>
+          </Section>
+
+          <Section id="layout" title="Layout / app shell" intro="Workspace (src/components/workspace.tsx) renders every /app route.">
+            <div className="ds-shell" aria-hidden="true">
+              <div className="ds-shell-side">
+                <b>Sidebar</b>
+                <small>INVEST · MANAGE · TRADE</small>
+                <i /><i /><i /><i /><i />
+              </div>
+              <div className="ds-shell-main">
+                <div className="ds-shell-top">Top bar 69px · title · network · wallet · notifications</div>
+                <div className="ds-shell-head">Page heading 32px</div>
+                <div className="ds-shell-grid"><span /><span /><span /></div>
+                <div className="ds-shell-card" />
+              </div>
+            </div>
+            <ul className="ds-list">
+              <li>Breakpoints (max-width): 1180 wide · 1050 tablet · <strong>760 mobile</strong> (sidebar becomes a drawer + 4-item bottom bar) · 520 small.</li>
+              <li>Cards stack 18px apart; no horizontal scroll at 390px; tables scroll inside their card.</li>
+              <li>z-index: tooltip 40 · menu 50 · side layer 90 · trade settings 240 · notices 280 · toasts 300.</li>
+            </ul>
+          </Section>
+
+          <Section id="components" title="Components" intro="Live, real components. Tab through them to see focus rings; hover for hover states.">
+            <Example
+              title="Buttons"
+              note="One primary per area. Disabled buttons say why (label or tooltip)."
+              code={`<button className="button primary">Create DTF</button>
+<button className="button">Cancel</button>
+<button className="button danger">Remove</button>
+<button className="button small">Small</button>
+<button className="button primary" disabled>Enter an amount</button>
+<button className="text-link">Text link</button>`}
+            >
+              <div className="ds-row">
+                <button className="button primary"><Plus size={15} /> Create DTF</button>
+                <button className="button">Cancel</button>
+                <button className="button danger"><Trash size={15} /> Remove</button>
+                <button className="button small">Small</button>
+                <button className="button primary" disabled>Enter an amount</button>
+                <button className="text-link" type="button">Text link</button>
+              </div>
+            </Example>
+
+            <Example
+              title="Inputs & select"
+              note="Label above; inline error in --danger; amounts use inputMode=decimal (no spinners). Token pills overlay a native <select>."
+              code={`<label className="field">
+  <span>Amount</span>
+  <div className="input-wrap"><input inputMode="decimal" /></div>
+</label>
+<TokenSelect label="Token" value={token} options={["ETH","USDC"]} onChange={setToken} />`}
+            >
+              <div className="ds-form">
+                <label className="field">
+                  <span>Amount (USDC)</span>
+                  <div className="input-wrap">
+                    <input inputMode="decimal" placeholder="0.00" value={amount} aria-invalid={!amountValid} onChange={(e) => setAmount(e.target.value)} />
+                  </div>
+                  {!amountValid && <small className="field-error">Enter a number.</small>}
+                </label>
+                <label className="field">
+                  <span>Disabled</span>
+                  <div className="input-wrap">
+                    <input disabled placeholder="Not editable" />
+                  </div>
+                </label>
+                <label className="field">
+                  <span>Native select</span>
+                  <select defaultValue="Base">
+                    <option>Base</option>
+                    <option>Arbitrum</option>
+                    <option>Ethereum</option>
+                  </select>
+                </label>
+                <div className="swap-box ds-swapbox">
+                  <TokenSelect label="Token" value={token} options={["ETH", "USDC", "WBTC", "LINK"]} onChange={setToken} />
+                </div>
+              </div>
+            </Example>
+
+            <Example
+              title="Tabs & segmented"
+              code={`<div className="tabs"><button className="active">Overview</button>…</div>
+<div className="dtf-segment"><button aria-pressed="true">All</button>…</div>`}
+            >
+              <div className="tabs" role="tablist">
+                {["Overview", "Details", "Assets", "Activity"].map((t) => (
+                  <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <div className="dtf-segment" role="group" aria-label="Filter">
+                {["All", "Index", "Spot", "Perpetual"].map((s) => (
+                  <button key={s} aria-pressed={segment === s} onClick={() => setSegment(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </Example>
+
+            <Example
+              title="Badges, tags & icons"
+              code={`<Badge tone="mint">ON TARGET</Badge>
+<span className="dtf-type index">INDEX</span>
+<PrivateTag />
+<AssetIcon symbol="ETH" /> <NetworkIcon network="Base" />`}
+            >
+              <div className="ds-row">
+                <Badge tone="mint">ON TARGET</Badge>
+                <Badge tone="amber">PENDING</Badge>
+                <Badge tone="blue">INFO</Badge>
+                <Badge>NEUTRAL</Badge>
+                <span className="dtf-type index">INDEX</span>
+                <span className="dtf-type spot">SPOT</span>
+                <span className="dtf-type perpetual">PERPETUAL</span>
+                <PrivateTag />
+                <AssetIcon symbol="ETH" />
+                <AssetIcon symbol="USDC" />
+                <NetworkIcon network="Base" size={22} />
+                <NetworkIcon network="Arbitrum" size={22} />
+              </div>
+            </Example>
+
+            <Example
+              title="KPI / stat tiles"
+              note="Label 11px uppercase; value tabular; ± change coloured by tone."
+              code={`<Metric label="TVL" value="$2.84M" change="−0.38%" tone="negative" caption="24h" />`}
+            >
+              <div className="ds-metrics">
+                <Metric label="TVL" value={formatUsdCompact(2840000)} change={formatSignedPct(-0.38)} tone="negative" caption="24h" />
+                <Metric label="30D return" value={formatSignedPct(0.67)} tone="positive" caption="After fees · simulated" />
+                <Metric label="LPs" value={formatCount(184)} caption="+11 this week" />
+              </div>
+            </Example>
+
+            <Example
+              title="Table"
+              note="Headers 11px uppercase; numbers right-aligned; row actions last; scrolls inside its card on mobile."
+              code={`<div className="dtf-table-wrap"><table className="dtf-table">…</table></div>`}
+            >
+              <div className="dtf-table-wrap">
+                <table className="dtf-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">DTF</th>
+                      <th scope="col">Type</th>
+                      <th scope="col" className="numeric">TVL</th>
+                      <th scope="col" className="numeric">Return</th>
+                      <th scope="col"><span className="sr-only">Action</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ["ETH Delta Neutral", "perpetual", 2840000, 14.8],
+                      ["Blue Chip Index", "index", 1650000, -0.21],
+                      ["Stablecoin Yield", "spot", 920000, 7.2],
+                    ].map(([name, type, tvl, ret]) => (
+                      <tr key={String(name)}>
+                        <td>{name}</td>
+                        <td><span className={`dtf-type ${type}`}>{String(type).toUpperCase()}</span></td>
+                        <td className="numeric">{formatUsdCompact(Number(tvl))}</td>
+                        <td className={`numeric ${toneOf(Number(ret)) ?? ""}`}>{formatSignedPct(Number(ret))}</td>
+                        <td><button className="button small">Trade</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Example>
+
+            <Example
+              title="Chart"
+              code={`<TradingViewPerformanceChart points={points} days={30} label="NAV" />`}
+              note="Theme comes from CSS variables at runtime; label simulated data."
+            >
+              <div className="ds-chart small">
+                <TradingViewPerformanceChart points={SAMPLE_POINTS} days={30} label="NAV" />
+              </div>
+            </Example>
+
+            <Example
+              title="Tooltips"
+              code={`<LabelTip label="NAV">Value of one share in USD.</LabelTip>
+<Tip tip="Margin free to trade">…</Tip>`}
+            >
+              <div className="ds-row">
+                <LabelTip label="NAV">Value of one share in USD. Started at $1.00 at launch.</LabelTip>
+                <Tip tip="Margin free to trade on Hyperliquid">
+                  <span className="ds-inline"><Wallet size={15} /> 19,986.01 USDC</span>
+                </Tip>
+              </div>
+            </Example>
+
+            <Example
+              title="Modal & login popup"
+              code={`<Modal title="Remove wallet?" onClose={close}>…</Modal>
+<SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={close} />`}
+            >
+              <div className="ds-row">
+                <button className="button" onClick={() => setModal("modal")}>Open modal</button>
+                <button className="button" onClick={() => setModal("login")}>Open login popup</button>
+              </div>
+            </Example>
+
+            <Example
+              title="Toasts"
+              note="All toasts stack top-right below the top bar. Success auto-dismisses; errors stay."
+              code={`app.notify({ kind: "success", title: "Profile updated" });
+app.orderToast.start(order, "sending"); // then .update(id, { status: "filled" })
+app.toast("Copied.");`}
+            >
+              <div className="ds-row">
+                <button className="button" onClick={() => app.notify({ kind: "success", title: "Profile updated", body: "LPs see these details on your DTFs." })}>Notice (success)</button>
+                <button className="button" onClick={() => app.notify({ kind: "error", title: "Couldn't save", body: "Try again." })}>Notice (error)</button>
+                <button
+                  className="button"
+                  onClick={() => {
+                    const id = app.orderToast.start({ orderType: "Spot", side: "Swap", asset: "USDC", quote: "ETH", size: 10 }, "sending");
+                    setTimeout(() => app.orderToast.update(id, { status: "filled", amountQuote: 0.002611 }), 900);
+                  }}
+                >
+                  Order toast
+                </button>
+                <button className="button" onClick={() => app.toast("Address copied.")}>Message</button>
+              </div>
+            </Example>
+
+            <Example title="Icons" note="Phosphor only, regular weight; fill only for status. Icon-only buttons need aria-label." code={`import { Wallet } from "@phosphor-icons/react";\n<Wallet size={16} />`}>
+              <div className="ds-row ds-icons">
+                <Wallet size={20} /> <Stack size={20} /> <ArrowsDownUp size={20} /> <ArrowDown size={20} /> <Plus size={20} /> <Trash size={20} />
+              </div>
+            </Example>
+          </Section>
+
+          <Section id="data" title="Data formatting" intro="Always use src/domain/format.ts. Live output below.">
+            <div className="dtf-table-wrap">
+              <table className="dtf-table ds-fmt">
+                <thead>
+                  <tr><th scope="col">Call</th><th scope="col" className="numeric">Output</th></tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["formatUsd(1234.5)", formatUsd(1234.5)],
+                    ["formatUsdCompact(2840000)", formatUsdCompact(2840000)],
+                    ["formatUsdPrecise(0.9247)", formatUsdPrecise(0.9247)],
+                    ["formatSignedUsd(-184200, true)", formatSignedUsd(-184200, true)],
+                    ["formatPct(14.8)", formatPct(14.8)],
+                    ["formatSignedPct(2.84)", formatSignedPct(2.84)],
+                    ["formatSignedPct(-0.21)", formatSignedPct(-0.21)],
+                    ["formatCount(1842)", formatCount(1842)],
+                    ["formatDate(\"2026-09-24\")", formatDate("2026-09-24T00:00:00Z")],
+                    ["formatUsd(null) / MISSING", formatUsd(null) + " / " + MISSING],
+                  ].map(([call, out]) => (
+                    <tr key={call}>
+                      <td className="mono">{call}</td>
+                      <td className={`numeric ${/^[+−]/.test(out) ? (out.startsWith("+") ? "positive" : "negative") : ""}`}>{out}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="ds-list">
+              <li>Positive = --success with +, negative = --danger with −, zero neutral (toneOf has a ±0.005 dead zone).</li>
+              <li>Truncate names with an ellipsis; never truncate numbers. Addresses 6 + 4: 0x7a3F…8C9d.</li>
+              <li>Never show NaN / undefined / null; label non-live data Preview, Simulated or Estimated.</li>
+            </ul>
+          </Section>
+
+          <Section id="states" title="States" intro="Every screen needs loading, empty, error and success. Preview any page with ?preview=loading|brand|not-found|load-failed|error|offline.">
+            <div className="ds-states">
+              <Example title="Empty" code={`<EmptyPanel icon={<Stack />} title="No DTFs yet" body="…">…</EmptyPanel>`}>
+                <EmptyPanel icon={<Stack size={20} />} title="No DTFs yet" body="Create your first DTF to see it here.">
+                  <button className="button primary"><Plus size={15} /> Create DTF</button>
+                </EmptyPanel>
+              </Example>
+              <Example title="Shimmer" code={`<Shimmer w="70%" h={14} />`}>
+                <div className="ds-stack">
+                  <Shimmer w="70%" h={14} />
+                  <Shimmer w="40%" h={28} r={8} />
+                  <Shimmer w="90%" h={12} />
+                </div>
+              </Example>
+            </div>
+            <Example title="Page skeleton (cards)" code={`<PageSkeleton variant="cards" />`}>
+              <div className="ds-frame">
+                <PageSkeleton variant="cards" label="Loading example" />
+              </div>
+            </Example>
+            <Example title="Brand loader" code={`<BrandLoader />`}>
+              <div className="ds-frame short">
+                <BrandLoader label="Loading example" />
+              </div>
+            </Example>
+            <div className="ds-two">
+              <Example title="Error" code={`<StatusPage kind="error" simulated />`}>
+                <div className="ds-frame">
+                  <StatusPage kind="error" simulated onRetry={() => app.toast("Retry (example)")} />
+                </div>
+              </Example>
+              <Example title="Offline" code={`<StatusPage kind="offline" simulated />`}>
+                <div className="ds-frame">
+                  <StatusPage kind="offline" simulated onRetry={() => app.toast("Retry (example)")} />
+                </div>
+              </Example>
+            </div>
+            <p className="ds-note">
+              Full pages: <a href="/app/anything/">404</a> · <a href="/app/dashboard/?preview=load-failed">Unable to load</a> · <a href="/app/dashboard/?preview=loading">Loading</a>
+            </p>
+          </Section>
+
+          <Section id="a11y" title="Accessibility" intro="Contrast computed live against --surface for the current theme.">
+            <div className="dtf-table-wrap">
+              <table className="dtf-table">
+                <thead>
+                  <tr><th scope="col">Token on --surface</th><th scope="col">Sample</th><th scope="col" className="numeric">Ratio</th><th scope="col">AA body (4.5)</th></tr>
+                </thead>
+                <tbody>
+                  {contrastRows.map((r) => (
+                    <tr key={r.token}>
+                      <td className="mono">{r.token}</td>
+                      <td style={{ color: `var(${r.token})` }}>Aa 1,234.56</td>
+                      <td className="numeric">{r.ratio.toFixed(2)}:1</td>
+                      <td>{r.ratio >= 4.5 ? "Pass" : r.ratio >= 3 ? "Large text / UI only" : "Fail"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="ds-list">
+              <li>Focus: <code>outline: 2px solid var(--accent)</code> on :focus-visible. Tab through this page to see it.</li>
+              <li>Keyboard: everything reachable with Tab; dialogs trap focus and close on Esc.</li>
+              <li>Semantics: real button/a/label/table; aria-label on icon-only buttons; role=status on loaders.</li>
+              <li>Never colour alone: pair with an icon, ± or a word. Respect prefers-reduced-motion.</li>
+            </ul>
+          </Section>
+
+          <Section id="download" title="Download tokens" intro="Generated from globals.css by npm run tokens; a test fails if it drifts.">
+            <div className="ds-row">
+              <a className="button primary" href="/design-tokens.json" download="dexponent-tokens.json">
+                <DownloadSimple size={15} /> Download tokens.json
+              </a>
+              <span className="ds-note">{COLORS.length} colour tokens · fonts · chart · scales</span>
+            </div>
+          </Section>
+        </main>
+      </div>
+
+      {modal === "modal" && (
+        <Modal title="Remove Wallet 1?" onClose={() => setModal("")}>
+          <p className="ds-note">0x7a3F…8C9d is removed from this browser. Funds and DTFs on-chain are not affected.</p>
+          <div className="modal-actions">
+            <button className="button" onClick={() => setModal("")}>Cancel</button>
+            <button className="button danger" onClick={() => setModal("")}>Remove wallet</button>
+          </div>
+        </Modal>
+      )}
+      {modal === "login" && <SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={() => setModal("")} />}
+    </div>
+  );
+}
