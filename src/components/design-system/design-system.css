@@ -102,6 +102,14 @@
 .ds-logo figcaption strong { font-size: 13px; }
 .ds-logo figcaption span { color: var(--text-secondary); line-height: 1.45; }
 .ds-logo figcaption a { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--accent); font-family: var(--font-code); text-decoration: none; }
+.ds-appicons { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; }
+.ds-appicon { display: grid; justify-items: center; gap: 8px; }
+.ds-appicon img { display: block; }
+.ds-appicon img.ios { border-radius: 22.5%; }
+.ds-appicon img.android { border-radius: 50%; }
+.ds-appicon img.square { border-radius: 0; }
+.ds-appicon small { color: var(--text-muted); font-family: var(--font-code); font-size: 11px; }
+.ds-appicon-files a { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-family: var(--font-code); font-size: 12px; text-decoration: none; }
 .ds-wordmarks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ds-wordmark { display: flex; align-items: center; justify-content: center; gap: 10px; height: 96px; border-radius: 10px; }
 .ds-wordmark span { font-family: var(--font-brand), var(--font-ui); font-size: 24px; }

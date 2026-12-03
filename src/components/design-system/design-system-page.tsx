@@ -371,6 +371,36 @@ export function DesignSystemPage() {
             </div>
 
             <Example
+              title="App icon"
+              note="Primary mark at 62% on --background (#0E0E10). Files are full-bleed squares: iOS, Android and PWAs apply their own corner mask, so never pre-round them. No animation, no wordmark."
+              code={`<link rel="apple-touch-icon" href="/brand/dex-app-icon-180.png" />
+// manifest: { "src": "/brand/dex-app-icon-512.png", "sizes": "512x512", "type": "image/png" }`}
+            >
+              <div className="ds-appicons">
+                {[
+                  ["ios", 120, "iOS (rounded)"],
+                  ["android", 120, "Android (circle)"],
+                  ["square", 120, "Source (square)"],
+                  ["ios", 64, "64px"],
+                  ["ios", 40, "40px"],
+                  ["ios", 29, "29px"],
+                ].map(([shape, size, label]) => (
+                  <span key={String(label)} className="ds-appicon">
+                    <img className={String(shape)} src="/brand/dex-app-icon.svg" alt={`Dexponent app icon, ${label}`} width={Number(size)} height={Number(size)} />
+                    <small>{label}</small>
+                  </span>
+                ))}
+              </div>
+              <div className="ds-row ds-appicon-files">
+                {["dex-app-icon.svg", "dex-app-icon-1024.png", "dex-app-icon-512.png", "dex-app-icon-192.png", "dex-app-icon-180.png"].map((file) => (
+                  <a key={file} href={`/brand/${file}`} download>
+                    <DownloadSimple size={13} /> {file}
+                  </a>
+                ))}
+              </div>
+            </Example>
+
+            <Example
               title="Wordmark (Brand)"
               note="Mark + “Dexponent” in Anuphan (--font-brand). Wordmark only; never use Anuphan for UI text."
               code={`import { Brand } from "@/components/ui";\n<Brand /> // links to /`}

@@ -141,7 +141,7 @@ States for all interactive elements: **hover** (lighter fill or `--accent-hover`
 
 Preview any page state with `?preview=loading|brand|not-found|load-failed|error|offline`.
 
-**Branding.** Files in `public/brand/`: `dex-logo.svg` (primary, gradient #098C60 → #42FBA6), `dex-icon-white.svg` (on green or photos), `dexponent-mark.svg` (flat #3DC486). Wordmark = mark + "Dexponent" in Anuphan (`Brand` in `ui.tsx`). Minimum 16px; clear space = half the mark height; never recolour, stretch or add effects. The gradient is for the mark only; UI uses flat `--accent`.
+**Branding.** Files in `public/brand/`: `dex-logo.svg` (primary, gradient #098C60 → #42FBA6), `dex-icon-white.svg` (on green or photos), `dexponent-mark.svg` (flat #3DC486). App icon: `dex-app-icon.svg` + PNG 1024/512/192/180 (mark at 62% on `--background` #0E0E10, full-bleed square; the platform masks the corners). Wordmark = mark + "Dexponent" in Anuphan (`Brand` in `ui.tsx`). Minimum 16px; clear space = half the mark height; never recolour, stretch or add effects. The gradient is for the mark only; UI uses flat `--accent`.
 
 All of the above render live on `/design` (Branding and Components). Product widgets there run sandboxed (`AppSandbox` in `provider.tsx`, local portfolio state): demo deposits and orders are never saved.
 
