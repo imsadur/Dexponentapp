@@ -1,12 +1,14 @@
 "use client";
 import { ArrowDown, ArrowsDownUp, Check, Copy, DownloadSimple, Moon, Plus, Stack, Sun, Trash, Wallet, X } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import tokens from "../../../docs/design-system/tokens.json";
 import { MISSING, formatCount, formatDate, formatPct, formatSignedPct, formatSignedUsd, formatUsd, formatUsdCompact, formatUsdPrecise, toneOf } from "@/domain/format";
-import { demoDtfCatalogue, dtfReturn24h, dtfStats } from "@/domain/dtf";
+import { demoAddress, demoDtfCatalogue, demoTxId, dtfReturn24h, dtfStats } from "@/domain/dtf";
 import { emptyPortfolio, type DtfPortfolio } from "@/domain/dtf-portfolio";
 import { dtfReturn, lpRow } from "@/domain/positions";
+import { templateById } from "@/domain/strategy";
+import { DeployStatus, type DeployRun } from "../deploy-status";
 import { PositionCard, TradeCard } from "../dtf-detail";
 import { DtfCard, MyPositionCard } from "../dtf-strategies";
 import { BrandLoader, PageSkeleton, Shimmer, StatusPage } from "../loaders";
@@ -20,6 +22,7 @@ import { WalletSwap } from "../wallet-swap";
 import { TradingDashboard } from "../workspace";
 import { AssetIcon, Badge, LabelTip, Metric, Modal, NetworkIcon, PageHeading, Tip } from "../ui";
 import "./design-system.css";
+import { FONT_LIMITS, UI_SPECS } from "./ui-specs";
 
 /**
  * /design: live style guide for the dashboard. Everything here renders the real CSS variables and
@@ -36,6 +39,7 @@ const SECTIONS = [
   ["spacing", "Spacing"],
   ["radius", "Radius & shadows"],
   ["layout", "Layout"],
+  ["specs", "UI specs"],
   ["branding", "Branding"],
   ["components", "Components"],
   ["data", "Data formatting"],
@@ -174,6 +178,49 @@ export function DesignSystemPage() {
   const padStats = useMemo(() => dtfStats(padDtf, now), [padDtf, now]);
   const padRow = useMemo(() => lpRow(padDtf, portfolio, now, new Set()), [padDtf, portfolio, now]);
   const perpFarm = app.farms.find((f) => f.type === "PERPETUAL");
+
+  // Deploy dialogs: the real DeployStatus screen, driven on the wizard's timings. Nothing is sent or saved.
+  const deployFarm = app.farms.find((f) => f.type === "INDEX") ?? app.farms[0];
+  const deployTemplate = deployFarm ? templateById(deployFarm.templateId, deployFarm.type) : null;
+  const [deploy, setDeploy] = useState<DeployRun | null>(null);
+  const deployTimers = useRef<number[]>([]);
+  const stopDeploy = () => {
+    deployTimers.current.forEach(clearTimeout);
+    deployTimers.current = [];
+  };
+  const closeDeploy = () => {
+    stopDeploy();
+    setDeploy(null);
+  };
+  const startDeploy = (end: "success" | "pending" | "failed") => {
+    if (!deployFarm) return;
+    stopDeploy();
+    const tx = demoTxId(deployFarm.network, `design:${Date.now()}`);
+    const later = (ms: number, fn: () => void) => deployTimers.current.push(window.setTimeout(fn, ms));
+    setDeploy({ phase: "wallet" });
+    later(1500, () => setDeploy({ phase: "submitting", tx }));
+    later(2900, () => setDeploy({ phase: "confirming", tx }));
+    if (end === "pending") return;
+    later(4600, () =>
+      setDeploy(
+        end === "success"
+          ? { phase: "success", tx, address: demoAddress(deployFarm.network, `${deployFarm.id}:contract`) }
+          : { phase: "failed", tx, error: { title: `The deployment transaction failed on ${deployFarm.network}.`, body: "The network reverted the deployment transaction, so no DTF contract was created.", spent: true } },
+      ),
+    );
+  };
+  const showDeployed = () => {
+    if (!deployFarm) return;
+    stopDeploy();
+    setDeploy({ phase: "success", tx: demoTxId(deployFarm.network, "design:done"), address: demoAddress(deployFarm.network, `${deployFarm.id}:contract`) });
+  };
+  useEffect(() => {
+    if (!deploy) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeDeploy();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deploy]);
+  useEffect(() => stopDeploy, []);
 
   return (
     <div className="ds">
@@ -345,6 +392,76 @@ export function DesignSystemPage() {
               <li>Cards stack 18px apart; no horizontal scroll at 390px; tables scroll inside their card.</li>
               <li>z-index: tooltip 40 · menu 50 · side layer 90 · trade settings 240 · notices 280 · toasts 300.</li>
             </ul>
+          </Section>
+
+          <Section id="specs" title="UI specs" intro="Exact sizes for every common element, measured from the running app (Chrome, 1440px and 390px). “Rule” is what new work follows; “Today” marks where the app still differs and needs fixing.">
+            <div className="ds-limits">
+              <div><span className="ds-label">Minimum font size</span><strong>{FONT_LIMITS.min}</strong></div>
+              <div><span className="ds-label">Maximum font size</span><strong>{FONT_LIMITS.max}</strong></div>
+              <p className="ds-note">{FONT_LIMITS.note}</p>
+            </div>
+
+            <Example title="Page header" code={`<PageHeading title="Explore DTFs" description="Find a DTF that matches your strategy and risk." action={<button className="button primary"><Plus size={16} /> Create DTF</button>} />`} note="Title clamp(20px, 2vw, 32px)/600 · subtitle 16px/400 --text-secondary · one primary action on the right.">
+              <div className="ds-spec-header">
+                <div className="page-heading ds-ph">
+                  <h1>Explore DTFs</h1>
+                  <p>Find a DTF that matches your strategy and risk.</p>
+                </div>
+                <button className="button primary"><Plus size={16} /> Create DTF</button>
+              </div>
+            </Example>
+
+            <Example title="Type ramp" code={`/* sizes / weights */\npage title clamp(20px,2vw,32px)/600 · section 20/600 · card 14/600\nbody 14/400 · helper 12–13/400 · label 11/500 mono uppercase · number 26/500`}>
+              <div className="ds-ramp">
+                <div><code>Page title · 32/600</code><span style={{ fontSize: 32, fontWeight: 600, letterSpacing: "-.03em" }}>Explore DTFs</span></div>
+                <div><code>Section title · 20/600</code><span style={{ fontSize: 20, fontWeight: 600 }}>Performance</span></div>
+                <div><code>Page subtitle · 16/400</code><span style={{ fontSize: 16, color: "var(--text-secondary)" }}>Monitor managed liquidity and capital.</span></div>
+                <div><code>Card title · 14/600</code><span style={{ fontSize: 14, fontWeight: 600 }}>Your Position</span></div>
+                <div><code>Body · 14/400</code><span style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>Deposits are converted to DTF shares at the current NAV.</span></div>
+                <div><code>Helper · 12/400</code><span style={{ fontSize: 12, color: "var(--text-muted)" }}>Withdrawals settle within one block.</span></div>
+                <div><code>Label · 11/500 mono</code><span className="ds-label">Net value</span></div>
+                <div><code>Number · 26/500</code><span style={{ fontSize: 26, fontWeight: 500, letterSpacing: "-.045em", fontVariantNumeric: "tabular-nums" }}>$5,410,200.00</span></div>
+              </div>
+            </Example>
+
+            <Example title="CTAs: with and without icon" code={`<button className="button primary"><Plus size={16} /> Create DTF</button>   // with icon
+<button className="button primary">Login</button>                         // without icon
+<button className="button">Cancel</button>                                // secondary
+<button className="button danger">Remove</button>                         // destructive
+<button className="button small">Trade</button>                           // table row
+<button className="button" aria-label="Copy address"><Copy size={16} /></button> // icon-only`} note="One primary per area. Icon leading, 16px (15px small). Labels: verb first, 1–3 words.">
+              <div className="ds-row">
+                <button className="button primary"><Plus size={16} /> Create DTF</button>
+                <button className="button primary">Login</button>
+                <button className="button"><DownloadSimple size={16} /> Export</button>
+                <button className="button">Cancel</button>
+                <button className="button danger"><Trash size={16} /> Remove</button>
+                <button className="button small">Trade</button>
+                <button className="button" aria-label="Copy address"><Copy size={16} /></button>
+              </div>
+            </Example>
+
+            {UI_SPECS.map((group) => (
+              <div key={group.id} className="ds-spec">
+                <h3>{group.title}</h3>
+                <div className="dtf-table-wrap">
+                  <table className="dtf-table ds-spec-table">
+                    <thead>
+                      <tr><th scope="col">Element</th><th scope="col">Rule</th><th scope="col">Use</th></tr>
+                    </thead>
+                    <tbody>
+                      {group.rows.map((row) => (
+                        <tr key={row.role}>
+                          <td><strong>{row.role}</strong>{row.source && <small>{row.source}</small>}</td>
+                          <td className="ds-spec-rule">{row.spec}</td>
+                          <td>{row.use}{row.today && <span className="ds-today">Today: {row.today}</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
           </Section>
 
           <Section id="branding" title="Branding" intro="The Dexponent mark, wordmark and loader. Use the files in public/brand/ as they are: don't redraw, recolour or stretch them.">
@@ -692,14 +809,23 @@ export function DesignSystemPage() {
             <Example
               title="Modal & login popup"
               code={`<Modal title="Remove wallet?" onClose={close}>…</Modal>
-<SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={close} />`}
-              note="Popups are for confirmations and sign-in only. One primary action; Cancel always available; Esc closes."
+<SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={close} />
+// Deploy: full-screen status that replaces the builder (wallet → submit → confirm → live)
+<DeployStatus run={{ phase: "confirming", tx }} farm={farm} template={template} onRetry={retry} onBack={back} />
+<DeployStatus run={{ phase: "success", tx, address }} … />`}
+              note="Popups are for confirmations and sign-in only. One primary action; Cancel always available; Esc closes. Deploying is a full-screen dialog: it can't be closed while a transaction is in flight, then shows Live with the contract, transaction and share link. Preview only: nothing is sent."
             >
               <div className="ds-row">
                 <button className="button" onClick={() => setModal("modal")}>Confirm (destructive)</button>
                 <button className="button" onClick={() => setModal("info")}>Confirm (neutral)</button>
                 <button className="button" onClick={() => setModal("login")}>Login: deploy DTF</button>
                 <button className="button" onClick={() => setModal("login-trade")}>Login: trade</button>
+              </div>
+              <div className="ds-row">
+                <button className="button" disabled={!deployTemplate} onClick={() => startDeploy("success")}>Deploying DTF (full flow)</button>
+                <button className="button" disabled={!deployTemplate} onClick={() => startDeploy("pending")}>Deploying (hold)</button>
+                <button className="button" disabled={!deployTemplate} onClick={showDeployed}>DTF deployed</button>
+                <button className="button" disabled={!deployTemplate} onClick={() => startDeploy("failed")}>Deploy failed</button>
               </div>
             </Example>
 
@@ -866,6 +992,26 @@ app.toast("Copied.");`}
       )}
       {modal === "login" && <SignInDialog message="You need to log in to deploy a DTF" next="/app/farms/new/" onClose={() => setModal("")} />}
       {modal === "login-trade" && <SignInDialog message="You need to log in to trade" next="/app/dashboard/" onClose={() => setModal("")} />}
+      {deploy && deployFarm && deployTemplate && (
+        <div
+          className="ds-deploy-layer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Deploy DTF preview"
+          onClickCapture={(e) => {
+            // Links in the deploy screen go to the DTF; here they just close the preview.
+            if ((e.target as HTMLElement).closest("a[href^='/']")) {
+              e.preventDefault();
+              closeDeploy();
+            }
+          }}
+        >
+          <button type="button" className="button small ds-deploy-close" onClick={closeDeploy}>
+            <X size={14} /> Close preview
+          </button>
+          <DeployStatus run={deploy} farm={deployFarm} template={deployTemplate} onRetry={() => startDeploy("success")} onBack={closeDeploy} />
+        </div>
+      )}
     </div>
   );
 }

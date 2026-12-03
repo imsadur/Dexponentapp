@@ -82,4 +82,6 @@ Values here are from the code (`src/app/globals.css`, `src/app/layout.tsx`, comp
 10. **Legacy routes still ship:** v1 nav (`legacyNav`), `/dbv3`, `/landingv3`, `/preview/*`. They aren't part of the dashboard design system.
 11. **DTF type colours are inconsistent:** type tags use `--accent` for Index (`.dtf-type.index`), but DTF logos use `--purple` (`.dtf-logo.index`). Pick one.
 12. **`--text-muted` contrast is 3.66:1** on dark `--surface` (below the 4.5:1 AA minimum for small text), yet it's used for 11–12px hints and captions. Either lighten it or keep it to large text and icons.
-13. **Preview-only data:** security secrets, teams, profiles and private-DTF invites live in localStorage. They need a backend before production.
+13. **Text below the 11px minimum** (measured 3 Dec): `.dtf-type` 9px, `Badge` 10px, `.tabs` count chip 9px, mobile bottom-bar labels 8px, perp trade stats 8–9px, dashboard "TYPES" 7px.
+14. **Modal has a 1px border** (`.modal`), against the no-border rule. **Positions page title** goes to 52px (max is 32px). **Wallet button** is 12px/500, 40px instead of the secondary button spec.
+15. **Preview-only data:** security secrets, teams, profiles and private-DTF invites live in localStorage. They need a backend before production.
