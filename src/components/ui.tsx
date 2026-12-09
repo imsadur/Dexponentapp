@@ -59,6 +59,7 @@ import {
   type StrategyType,
   type Values,
 } from "@/domain/strategy";
+import { BRAND } from "@/brand";
 
 const TOKEN_LOGOS: Partial<Record<string, typeof TokenAAVE>> = {
   AAVE: TokenAAVE,
@@ -93,7 +94,7 @@ const TOKEN_LOGOS: Partial<Record<string, typeof TokenAAVE>> = {
 export function Brand() {
   return (
     <Link href="/" className="brand" aria-label="Dexponent home">
-      <img src="/brand/dex-logo.svg" alt="" width="32" height="32" />
+      <img src={BRAND.logo} alt="" width="32" height="32" />
       <span>Dexponent</span>
     </Link>
   );

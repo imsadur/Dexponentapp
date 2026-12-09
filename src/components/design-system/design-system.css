@@ -98,6 +98,11 @@
 .ds-logo-tile.dark { background: #0b0d0c; }
 .ds-logo-tile.light { background: #ffffff; }
 .ds-logo-tile.accent { background: linear-gradient(135deg, #098c60, #42fba6); }
+/* Logo versions: primary, white and app icon side by side */
+.ds-versions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.ds-versions .ds-logo { min-width: 0; }
+.ds-version-tile { display: flex; align-items: center; justify-content: center; gap: 24px; }
+.ds-version-app { border-radius: 10px; }
 .ds-logo figcaption { display: grid; gap: 3px; font-size: 12px; }
 .ds-logo figcaption strong { font-size: 13px; }
 .ds-logo figcaption span { color: var(--text-secondary); line-height: 1.45; }

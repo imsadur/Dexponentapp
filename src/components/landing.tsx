@@ -20,6 +20,7 @@ import {
   type StrategyType,
 } from "@/domain/strategy";
 import { useApp } from "./provider";
+import { BRAND } from "@/brand";
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 export function Landing({ release = "v2" }: { release?: string }) {
   const [type, setType] = useState<StrategyType>("INDEX");
@@ -54,7 +55,7 @@ export function Landing({ release = "v2" }: { release?: string }) {
       <section className="hero">
         <div className="hero-copy">
           <h1>
-            Launch and run onchain DTFs with <img src="/brand/dexponent-mark.svg" alt="" /> <span>clarity.</span>
+            Launch and run onchain DTFs with <img src={BRAND.mark} alt="" /> <span>clarity.</span>
           </h1>
           <p>
             A professional workspace for DTF Managers and Liquidity Providers to create, evaluate, fund, and monitor transparent DeFi strategies.

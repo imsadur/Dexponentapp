@@ -5,6 +5,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./globals.css";
 import { AppProvider } from "@/components/provider";
+import { BRAND } from "@/brand";
 import { Anuphan, Geist, Geist_Mono } from "next/font/google";
 
 // Geist is the product font (variable, self-hosted by Next.js). Inter, already bundled above,
@@ -18,6 +19,8 @@ export const metadata: Metadata = {
   title: "Dexponent — Launch, raise and run onchain funds",
   description:
     "Create, launch, manage, and explore transparent onchain Farms.",
+  // icons of the active logo version (@/brand)
+  icons: { icon: [{ url: BRAND.mark, type: "image/svg+xml" }], apple: [{ url: BRAND.appIcon180, sizes: "180x180" }] },
 };
 export default function RootLayout({
   children,

@@ -2,6 +2,7 @@
 import { ArrowClockwise, WifiSlash } from "@phosphor-icons/react";
 import { BlockGridBackground, BrokenChainArt, CrackedBlockArt, OfflineArt } from "./status-art";
 import { NotFoundView } from "./not-found-view";
+import { MARK, fitMark } from "@/brand";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 /* ------------------------------- Shimmer -------------------------------- */
@@ -270,8 +271,8 @@ export function PageSkeleton({ variant = "table", label = "Loading" }: { variant
 
 /* ----------------------------- Brand loader ----------------------------- */
 
-const DEX_MARK =
-  "M38.6768 13C49.9669 13 58.6767 16.0001 64.8057 22C70.9346 27.9354 73.999 36.4191 73.999 47.4512C73.999 58.4188 70.9668 66.8702 64.9023 72.8057C58.9024 78.741 50.3544 81.709 39.2578 81.709H21.29C20.5776 81.7088 20.0002 81.1313 20 80.4189V24.8545L40.1074 46.332L25.8066 61.3867H33.1689L43.5762 49.5713H43.7881L53.6289 61.3867H65.8057L50.7266 44.7119L64.1777 30.4189H57.2393L47.3994 41.5195H47.1865L20.6572 13.165C20.8441 13.0597 21.0602 13 21.29 13H38.6768Z";
+// Mark of the active logo version (@/brand), fitted to the loader artwork's 54×68.7 box.
+const MARK_FIT = fitMark({ x: 20, y: 13, w: 54, h: 68.709 });
 // Two waves drawn twice as wide as the mark so they can scroll sideways seamlessly.
 const WAVE_BACK = "M0 13 Q11.75 9 23.5 13 T47 13 T70.5 13 T94 13 T117.5 13 T141 13 T164.5 13 T188 13 V100 H0 Z";
 const WAVE_FRONT = "M0 13 Q11.75 17 23.5 13 T47 13 T70.5 13 T94 13 T117.5 13 T141 13 T164.5 13 T188 13 V100 H0 Z";
@@ -293,7 +294,7 @@ export function BrandLoader({ label = "Loading Dexponent" }: { label?: string })
         <div className="dex-loader-glow" aria-hidden="true" />
         <svg viewBox="0 0 200 200" aria-hidden="true" focusable="false">
           <defs>
-            <path id={mark} d={DEX_MARK} />
+            <path id={mark} transform={MARK_FIT} d={MARK.d} />
             <clipPath id={clip}>
               <use href={`#${mark}`} />
             </clipPath>
@@ -305,9 +306,10 @@ export function BrandLoader({ label = "Loading Dexponent" }: { label?: string })
             <mask id={maskId} maskUnits="userSpaceOnUse" x="20" y="13" width="54" height="69" style={{ maskType: "alpha" }}>
               <use href={`#${mark}`} fill="#fff" />
             </mask>
-            <linearGradient id={grad} x1="38.0862" y1="23.8244" x2="56.3412" y2="54.3257" gradientUnits="userSpaceOnUse">
-              <stop stopColor="#098C60" />
-              <stop offset="1" stopColor="#42FBA6" />
+            <linearGradient id={grad} x1={MARK.green.grad[0]} y1={MARK.green.grad[1]} x2={MARK.green.grad[2]} y2={MARK.green.grad[3]} gradientUnits="userSpaceOnUse">
+              {MARK.green.stops.map(([o, c]) => (
+                <stop key={o} offset={o} stopColor={String(c)} />
+              ))}
             </linearGradient>
           </defs>
 
@@ -334,7 +336,7 @@ export function BrandLoader({ label = "Loading Dexponent" }: { label?: string })
             <g className="dex-reveal">
               <use href={`#${mark}`} fill="#3DC486" />
               <g mask={`url(#${maskId})`}>
-                <path d="M18.3871 11.0647L75.8059 72.0318L74.8382 12.355L18.3871 11.0647Z" fill={`url(#${grad})`} />
+                <path transform={MARK_FIT} d={MARK.overlay} fill={`url(#${grad})`} />
               </g>
             </g>
           </g>

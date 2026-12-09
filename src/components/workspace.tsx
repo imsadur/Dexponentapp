@@ -147,6 +147,7 @@ import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, Over
 import { rebalanceBlocker, type AttentionAction, type LedgerKind } from "@/domain/dtf-workspace";
 import { BrandLoader, OfflineBanner, PagePreviewBar, PageSkeleton, StatusPage, isPagePreview, type SkeletonVariant } from "./loaders";
 import { logActivity, type ManagerActivity } from "@/domain/manager-activity";
+import { BRAND } from "@/brand";
 
 const legacyNav = [
   { label: "Capital", section: "dashboard", href: "/app/dashboard", icon: LayoutDashboard },
@@ -490,7 +491,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
               {app.ready && !app.session ? (
                 <Link className="profile-row profile-trigger sidebar-signin" href={signInHref()}>
                   <span className="avatar avatar-brand" aria-hidden="true">
-                    <img src="/brand/dexponent-mark.svg" alt="" width={20} height={20} />
+                    <img src={BRAND.mark} alt="" width={20} height={20} />
                   </span>
                   <span className="profile-copy">
                     <strong>Sign in</strong>

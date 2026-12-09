@@ -23,6 +23,7 @@ import { TradingDashboard } from "../workspace";
 import { AssetIcon, Badge, LabelTip, Metric, Modal, NetworkIcon, PageHeading, Tip } from "../ui";
 import "./design-system.css";
 import { FONT_LIMITS, UI_SPECS } from "./ui-specs";
+import { BRAND, LOGO_VERSION, LOGO_VERSIONS, brandDir } from "@/brand";
 
 /**
  * /design: live style guide for the dashboard. Everything here renders the real CSS variables and
@@ -226,7 +227,7 @@ export function DesignSystemPage() {
     <div className="ds">
       <header className="ds-top">
         <Link href="/app/dashboard/" className="ds-brand">
-          <img src="/brand/dex-logo.svg" alt="" width={22} height={22} />
+          <img src={BRAND.logo} alt="" width={22} height={22} />
           <span>Dexponent</span>
           <small>Dashboard design system</small>
         </Link>
@@ -464,22 +465,22 @@ export function DesignSystemPage() {
             ))}
           </Section>
 
-          <Section id="branding" title="Branding" intro="The Dexponent mark, wordmark and loader. Use the files in public/brand/ as they are: don't redraw, recolour or stretch them.">
+          <Section id="branding" title="Branding" intro={`The Dexponent mark, wordmark and loader. Current logo: ${LOGO_VERSION}. Use the files in public${brandDir()}/ as they are: don't redraw, recolour or stretch them.`}>
             <div className="ds-logos">
               {[
-                ["dex-logo.svg", "Primary mark", "Green gradient. Sidebar, top bar, favicons, loaders.", "dark"],
+                ["dex-logo.svg", "Primary mark", "Green gradient with a slow shimmer. Sidebar, top bar, loaders.", "dark"],
                 ["dex-logo.svg", "Primary mark on light", "Same file; the gradient holds on white.", "light"],
                 ["dex-icon-white.svg", "White mark", "On green, photos or busy backgrounds.", "accent"],
-                ["dexponent-mark.svg", "Flat mark", "Single green (#3DC486). Small sizes, print, embeds.", "dark"],
+                ["dexponent-mark.svg", "Static mark", "Green gradient, no animation. Favicon, small sizes, print, embeds.", "dark"],
               ].map(([file, name, use, tile]) => (
                 <figure key={name} className="ds-logo">
                   <div className={`ds-logo-tile ${tile}`}>
-                    <img src={`/brand/${file}`} alt={`Dexponent ${name.toLowerCase()}`} width={64} height={64} />
+                    <img src={`${brandDir()}/${file}`} alt={`Dexponent ${name.toLowerCase()}`} width={64} height={64} />
                   </div>
                   <figcaption>
                     <strong>{name}</strong>
                     <span>{use}</span>
-                    <a href={`/brand/${file}`} download>
+                    <a href={`${brandDir()}/${file}`} download>
                       <DownloadSimple size={13} /> {file}
                     </a>
                   </figcaption>
@@ -490,8 +491,9 @@ export function DesignSystemPage() {
             <Example
               title="App icon"
               note="Primary mark at 62% on --background (#0E0E10). Files are full-bleed squares: iOS, Android and PWAs apply their own corner mask, so never pre-round them. No animation, no wordmark."
-              code={`<link rel="apple-touch-icon" href="/brand/dex-app-icon-180.png" />
-// manifest: { "src": "/brand/dex-app-icon-512.png", "sizes": "512x512", "type": "image/png" }`}
+              code={`import { BRAND } from "@/brand";
+<link rel="apple-touch-icon" href={BRAND.appIcon180} /> // ${BRAND.appIcon180}
+// manifest: { "src": BRAND.appIcon512, "sizes": "512x512", "type": "image/png" }`}
             >
               <div className="ds-appicons">
                 {[
@@ -503,16 +505,41 @@ export function DesignSystemPage() {
                   ["ios", 29, "29px"],
                 ].map(([shape, size, label]) => (
                   <span key={String(label)} className="ds-appicon">
-                    <img className={String(shape)} src="/brand/dex-app-icon.svg" alt={`Dexponent app icon, ${label}`} width={Number(size)} height={Number(size)} />
+                    <img className={String(shape)} src={BRAND.appIcon} alt={`Dexponent app icon, ${label}`} width={Number(size)} height={Number(size)} />
                     <small>{label}</small>
                   </span>
                 ))}
               </div>
               <div className="ds-row ds-appicon-files">
                 {["dex-app-icon.svg", "dex-app-icon-1024.png", "dex-app-icon-512.png", "dex-app-icon-192.png", "dex-app-icon-180.png"].map((file) => (
-                  <a key={file} href={`/brand/${file}`} download>
+                  <a key={file} href={`${brandDir()}/${file}`} download>
                     <DownloadSimple size={13} /> {file}
                   </a>
+                ))}
+              </div>
+            </Example>
+
+            <Example
+              title="Logo versions"
+              note="Every logo in the app (sidebar, top bar, loader, auth, favicon, app icons) and on this page reads from src/brand.ts. Each version keeps its full file set in public/brand/dexpo_logo_<version>/ under the same names, so reverting is one line. New versions get a new folder (dexpo_logo_2.2, ...)."
+              code={`// src/brand.ts\nexport const LOGO_VERSION: LogoVersion = "${LOGO_VERSION}"; // "2.0" to revert`}
+            >
+              <div className="ds-logos ds-versions">
+                {LOGO_VERSIONS.slice().reverse().map((v) => (
+                  <figure key={v} className="ds-logo">
+                    <div className="ds-logo-tile dark ds-version-tile">
+                      <img src={`${brandDir(v)}/dex-logo.svg`} alt={`Dexponent logo ${v}`} width={56} height={56} />
+                      <img src={`${brandDir(v)}/dex-icon-white.svg`} alt="" width={56} height={56} />
+                      <img src={`${brandDir(v)}/dex-app-icon.svg`} alt="" width={44} height={44} className="ds-version-app" />
+                    </div>
+                    <figcaption>
+                      <strong>dexpo_logo_{v}{v === LOGO_VERSION ? " · current" : " · previous"}</strong>
+                      <span>{v === LOGO_VERSION ? "In use across the app and dexponent.com." : "Kept for revert. Not in use."}</span>
+                      <a href={`${brandDir(v)}/dex-logo.svg`} download>
+                        <DownloadSimple size={13} /> public{brandDir(v)}/
+                      </a>
+                    </figcaption>
+                  </figure>
                 ))}
               </div>
             </Example>
@@ -523,8 +550,8 @@ export function DesignSystemPage() {
               code={`import { Brand } from "@/components/ui";\n<Brand /> // links to /`}
             >
               <div className="ds-wordmarks">
-                <div className="ds-wordmark dark"><img src="/brand/dex-logo.svg" alt="" width={32} height={32} /><span>Dexponent</span></div>
-                <div className="ds-wordmark light"><img src="/brand/dex-logo.svg" alt="" width={32} height={32} /><span>Dexponent</span></div>
+                <div className="ds-wordmark dark"><img src={BRAND.logo} alt="" width={32} height={32} /><span>Dexponent</span></div>
+                <div className="ds-wordmark light"><img src={BRAND.logo} alt="" width={32} height={32} /><span>Dexponent</span></div>
               </div>
             </Example>
 
@@ -539,7 +566,7 @@ export function DesignSystemPage() {
                 <h3>Sizes & clear space</h3>
                 <div className="ds-sizes">
                   {[16, 24, 32, 48].map((size) => (
-                    <span key={size}><img src="/brand/dex-logo.svg" alt="" width={size} height={size} /><small>{size}px</small></span>
+                    <span key={size}><img src={BRAND.logo} alt="" width={size} height={size} /><small>{size}px</small></span>
                   ))}
                 </div>
                 <p>Minimum 16px. Keep clear space of half the mark&apos;s height on every side. Sidebar 32px, top bar 22px.</p>

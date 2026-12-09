@@ -3,11 +3,12 @@ import { Stack } from "@phosphor-icons/react";
 import { TokenETH, TokenSOL, TokenUSDC, TokenUSDT, TokenWBTC } from "@web3icons/react";
 import styles from "./styles/dbv3.module.css";
 import type { V3Risk } from "./model";
+import { BRAND } from "@/brand";
 
 const tokens = { ETH: TokenETH, SOL: TokenSOL, USDC: TokenUSDC, USDT: TokenUSDT, WBTC: TokenWBTC } as const;
 
 export function BrandV3({ app = true }: { app?: boolean }) {
-  return <Link className={styles.brand} href={app ? "/dbv3/dashboard" : "/landingv3/home"} aria-label="Dexponent v3 home"><img src="/brand/dexponent-mark.svg" alt="" /><span>Dexponent</span><small>V3</small></Link>;
+  return <Link className={styles.brand} href={app ? "/dbv3/dashboard" : "/landingv3/home"} aria-label="Dexponent v3 home"><img src={BRAND.mark} alt="" /><span>Dexponent</span><small>V3</small></Link>;
 }
 
 export function TokenV3({ symbol, size = 28 }: { symbol: string; size?: number }) {

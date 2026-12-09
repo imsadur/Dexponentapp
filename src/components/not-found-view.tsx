@@ -2,6 +2,7 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import Link from "next/link";
 import { BlockGridBackground } from "./status-art";
+import { BRAND } from "@/brand";
 
 /**
  * 404: "4 0 4" where the 0 is a DTF allocation ring with one slice missing. Minimal: title,
@@ -24,7 +25,7 @@ export function NotFoundView({ inApp = false }: { inApp?: boolean; path?: string
       <BlockGridBackground />
       {!inApp && (
         <Link href="/" className="err-brand" aria-label="Dexponent home">
-          <img src="/brand/dex-logo.svg" alt="" width={24} height={24} />
+          <img src={BRAND.logo} alt="" width={24} height={24} />
           <span>Dexponent</span>
         </Link>
       )}

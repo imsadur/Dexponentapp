@@ -32,6 +32,7 @@ import {
   type Session,
   type SocialProvider,
 } from "@/adapters/auth";
+import { BRAND } from "@/brand";
 
 const DASHBOARD = "/app/dashboard/";
 const LEGAL = {
@@ -197,7 +198,7 @@ export function AuthPage(_props: { mode?: "login" | "signup" } = {}) {
           <img className="auth-panel-wave" src="/brand/auth/dot-wave.png" alt="" width={473} height={552} />
         </span>
         <Link href="/" className="auth-panel-logo" aria-label="Dexponent home">
-          <span className="auth-panel-mark"><img src="/brand/auth/logo-mark.svg" alt="" width={19.91} height={25.333} /></span>
+          <span className="auth-panel-mark"><img src={BRAND.cropped} alt="" width={19.91} height={25.333} /></span>
           <span>Dexponent</span>
         </Link>
         <MarketingPanel />
@@ -240,7 +241,7 @@ function GoogleMark() {
 function AuthLogo() {
   return (
     <Link href="/" className="auth-logo" aria-label="Dexponent home">
-      <img src="/brand/dex-logo.svg" alt="" width="32" height="32" />
+      <img src={BRAND.logo} alt="" width="32" height="32" />
       <span>Dexponent</span>
     </Link>
   );
