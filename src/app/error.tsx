@@ -8,7 +8,7 @@ export default function ErrorPage({ error, retry }: { error: Error & { digest?: 
   }, [error]);
   return (
     <main className="status-shell">
-      <StatusPage kind={typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "error"} onRetry={retry} errorDigest={error.digest} />
+      <StatusPage kind={typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "error"} onRetry={retry} errorDigest={error.digest} fullPage />
     </main>
   );
 }

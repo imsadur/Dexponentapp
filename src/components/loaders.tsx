@@ -1,7 +1,7 @@
 "use client";
 import { ArrowClockwise, WifiSlash } from "@phosphor-icons/react";
 import { BlockGridBackground, BrokenChainArt, CrackedBlockArt, OfflineArt } from "./status-art";
-import { NotFoundView } from "./not-found-view";
+import { ErrorBrand, NotFoundView } from "./not-found-view";
 import { MARK, fitMark } from "@/brand";
 import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
@@ -377,8 +377,11 @@ export function StatusPage({
   kind,
   onRetry,
   simulated = false,
+  fullPage = false,
 }: {
   kind: StatusKind;
+  /** full-screen route error: adds the Dexponent logo top-left (inside the app the sidebar shows it) */
+  fullPage?: boolean;
   onRetry?: () => void;
   homeHref?: string;
   simulated?: boolean;
@@ -386,7 +389,7 @@ export function StatusPage({
 }) {
   const online = useOnline() && !simulated;
   const [retrying, setRetrying] = useState(false);
-  if (kind === "not-found") return <NotFoundView inApp />;
+  if (kind === "not-found") return <NotFoundView inApp={!fullPage} />;
   const { title, body, Art } = STATUS[kind];
   const retry = onRetry ?? (() => window.location.reload());
   // Show the retry briefly so a fast failure doesn't look like a dead button.
@@ -398,8 +401,9 @@ export function StatusPage({
     }, 900);
   };
   return (
-    <section className={`err-page in-app err-${kind}`} aria-labelledby="status-title">
+    <section className={`err-page ${fullPage ? "full" : "in-app"} err-${kind}`} aria-labelledby="status-title">
       <BlockGridBackground />
+      {fullPage && <ErrorBrand />}
       <Art />
       <h1 id="status-title">{kind === "offline" && online ? "You're back online" : title}</h1>
       <p>{kind === "offline" && online ? "Your connection is back. Reload to pick up where you left off." : body}</p>

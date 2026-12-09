@@ -18,17 +18,22 @@ const SLICES = [
 ];
 const GAP = 0.014;
 
+/** Logo + wordmark in the top-left of full-screen error pages (404, route errors, offline). */
+export function ErrorBrand() {
+  return (
+    <Link href="/" className="err-brand" aria-label="Dexponent home">
+      <img src={BRAND.logo} alt="" width={24} height={24} />
+      <span>Dexponent</span>
+    </Link>
+  );
+}
+
 export function NotFoundView({ inApp = false }: { inApp?: boolean; path?: string }) {
   let offset = 0;
   return (
     <section className={`err-page nf ${inApp ? "in-app" : "full"}`} aria-labelledby="nf-title">
       <BlockGridBackground />
-      {!inApp && (
-        <Link href="/" className="err-brand" aria-label="Dexponent home">
-          <img src={BRAND.logo} alt="" width={24} height={24} />
-          <span>Dexponent</span>
-        </Link>
-      )}
+      {!inApp && <ErrorBrand />}
       <div className="nf-digits" aria-hidden="true">
         <span>4</span>
         <svg className="nf-ring" viewBox="0 0 200 200">
