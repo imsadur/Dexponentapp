@@ -39,6 +39,7 @@ test("strategy-specific health is numeric and threshold-aware", () => {
   assert.equal(perpMetrics.marginHealth, 76);
   assert.equal(perpMetrics.fundingRate, 0.0125);
   assert.ok(perpMetrics.liquidationPrice > 0);
-  assert.ok(indexWeights(index).some((asset) => asset.flagged));
+  // Index assets start under their indicative allocation caps.
+  assert.ok(indexWeights(index).every((asset) => !asset.flagged && asset.current <= asset.weight));
   assert.deepEqual(spotComposition(spot).assets.map((asset) => asset.weight), [58, 42]);
 });

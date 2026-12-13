@@ -10105,3 +10105,45 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .dtfd-legend-diff.positive { color: var(--success); }
 .dtfd-legend-diff.negative { color: var(--danger); }
 @media (max-width: 520px) { .dtfd-legend-diff { margin-left: 0; flex-basis: 100%; } }
+
+/* Index DTFs: indicative allocation (cap per asset) */
+.swap-cap { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-elevated); color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.swap-cap svg { flex: none; margin-top: 2px; }
+.swap-cap.invalid { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
+.dtfw-section > .dtfw-note { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 0; line-height: 1.45; }
+.dtfw-section > .dtfw-note svg { flex: none; margin-top: 1px; }
+.index-cap-bar { width: 80px; }
+.dtfd-cap { font-weight: 600; }
+.dtfd-cap-note { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--surface-elevated)); color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.dtfd-cap-note svg { flex: none; margin-top: 2px; color: var(--accent); }
+.dtfd-cap-note strong { color: var(--text-primary); }
+
+/* === Manager "Your earnings" card: same green fill as My Position on Explore === */
+.earnings-card {
+  --on-accent: #071317;
+  display: grid;
+  grid-template-columns: minmax(200px, 0.8fr) minmax(0, 2.2fr);
+  align-items: end;
+  gap: 14px 28px;
+  margin-bottom: 24px;
+  padding: 20px 24px 22px;
+  border-radius: 16px;
+  color: var(--on-accent);
+  background: linear-gradient(125deg, #098c60 0%, #23a874 42%, #3dc486 72%, #42fba6 120%);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.earnings-heading { grid-column: 1 / -1; display: flex; align-items: center; margin: 0; color: var(--on-accent); font-size: 14px; font-weight: 600; }
+.earnings-card .dtf-yours-title-link:focus-visible { outline-color: var(--on-accent); }
+.earnings-total { display: grid; gap: 6px; }
+.earnings-total > span, .earnings-breakdown dt { color: color-mix(in srgb, var(--on-accent) 72%, transparent); font-size: 12px; }
+.earnings-total > strong { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.earnings-total > small { color: color-mix(in srgb, var(--on-accent) 80%, transparent); font-size: 11px; font-weight: 500; }
+.earnings-breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin: 0; }
+.earnings-breakdown > div { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--on-accent) 9%, transparent); }
+.earnings-breakdown dd { margin: 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.earnings-card .label-tip-text:focus-visible { outline-color: var(--on-accent); }
+.earnings-card .label-tip-body { color: var(--text-primary); }
+@media (max-width: 900px) {
+  .earnings-card { grid-template-columns: 1fr; padding: 18px 16px 20px; }
+  .earnings-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

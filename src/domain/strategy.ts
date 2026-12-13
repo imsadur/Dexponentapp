@@ -140,7 +140,7 @@ const common: Field[] = [
     help: "The objective and source of return, in plain language.",
   },
   select("asset", "Base token", ["USDC", "ETH", "WBTC"]),
-  number("capacity", "TVL capacity", 100, 100000000, "USD"),
+  number("capacity", "NAV capacity", 100, 100000000, "USD"),
   { ...select("visibility", "Visibility", ["Public", "Private"]), help: "Shown to LPs on the DTF page." },
   select("risk", "Risk profile", ["Balanced", "Conservative", "Aggressive"]),
   number("assumedApr", "Assumed annual gross return", -80, 100, "%", true),
@@ -163,7 +163,6 @@ const indexFields: Field[] = [
     "Market Cap",
     "Risk Weighted",
   ]),
-  select("rebalance", "Rebalance frequency", ["Weekly", "Daily", "Monthly"]),
   number("minWeight", "Minimum asset weight", 0, 50, "%", true),
   number("maxWeight", "Maximum asset weight", 25, 100, "%", true),
 ];
@@ -232,8 +231,8 @@ export const families: {
   {
     type: "INDEX",
     title: "Index",
-    description: "A basket of assets with scheduled rebalancing.",
-    use: "Asset baskets & rebalancing",
+    description: "A basket of assets, each capped at an indicative allocation.",
+    use: "Capped multi-asset baskets",
     risk: "MEDIUM",
   },
   {
@@ -265,7 +264,6 @@ const baseDefaults: Values = {
   earlyExitFee: INSTANT_FEE_MIN_PCT,
   cooldownDays: 7,
   allocationMethod: "Custom Weight",
-  rebalance: "Monthly",
   minWeight: 5,
   maxWeight: 60,
   pool: "USDC lending market",
@@ -307,7 +305,7 @@ const specs: TemplateSpec[] = [
     id: "blue-chip-index",
     name: "Blue Chip Index",
     type: "INDEX",
-    description: "Core exposure to BTC, ETH and SOL, rebalanced monthly.",
+    description: "Core exposure to BTC, ETH and SOL, each capped at its indicative allocation.",
     risk: "MEDIUM",
     assets: ["WBTC", "ETH", "SOL"],
     protocols: ["Uniswap"],
@@ -316,7 +314,7 @@ const specs: TemplateSpec[] = [
       { asset: "ETH", weight: 35 },
       { asset: "SOL", weight: 20 },
     ],
-    defaults: { assumedApr: 12, protocol: "Uniswap", rebalance: "Monthly" },
+    defaults: { assumedApr: 12, protocol: "Uniswap" },
   },
   {
     id: "large-cap-defi-index",
@@ -336,7 +334,6 @@ const specs: TemplateSpec[] = [
       assumedApr: 16,
       protocol: "Uniswap",
       risk: "Aggressive",
-      rebalance: "Weekly",
       maxWeight: 40,
       managementFee: 1.5,
       performanceFee: 15,
@@ -635,7 +632,7 @@ export function validateStrategy(
       !allocations.length ||
       Math.abs(allocations.reduce((s, a) => s + a.weight, 0) - 100) > 0.01
     )
-      errors.allocations = "Asset weights must total exactly 100%.";
+      errors.allocations = "The indicative allocation must total exactly 100%.";
     if (
       allocations.some(
         (a) =>

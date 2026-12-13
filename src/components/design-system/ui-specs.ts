@@ -24,7 +24,7 @@ export const UI_SPECS: SpecGroup[] = [
       { role: "Body", spec: "14px / 400 · line-height 1.6 · --text-secondary", use: "Paragraphs, descriptions, dialog copy." },
       { role: "Secondary / helper", spec: "12–13px / 400 · --text-secondary or --text-muted", use: "Captions, helper text under inputs, table sub-lines.", today: "Dialog body is 12px; prefer 13px." },
       { role: "Label (uppercase)", spec: "11px / 500 · Geist Mono · uppercase · letter-spacing .07em · --text-muted", use: "Metric labels, table headers, nav group labels.", source: ".metric span, th, .nav-group-label" },
-      { role: "Big number", spec: "24–34px / 500–600 · tabular-nums · letter-spacing −.045em", use: "KPI values (TVL $5.41M), deposit amount input.", source: "Metric" },
+      { role: "Big number", spec: "24–34px / 500–600 · tabular-nums · letter-spacing −.045em", use: "KPI values (NAV $5.41M), deposit amount input.", source: "Metric" },
       { role: "Table cell", spec: "15px / 400 · line-height 22px · tabular-nums for numbers", use: "Rows in data tables. Numbers right-aligned.", source: ".dtf-table td" },
       { role: "Minimum size", spec: "11px", use: "Smallest text anywhere, including tags, badges and tab-bar labels.", today: "Still below 11px: DTF type tag 9px, Badge 10px, mobile bottom-bar labels 8px, perp trade stats 8–9px, dashboard \"TYPES\" 7px." },
       { role: "Maximum size", spec: "32px (page title) · 34px (display number)", use: "Nothing larger in the dashboard. Marketing pages are separate.", today: "Positions page title uses clamp(34px, 3.4vw, 52px)." },
@@ -110,7 +110,7 @@ export const UI_SPECS: SpecGroup[] = [
     rows: [
       { role: "Header cell", spec: "11px / 500 Geist Mono uppercase · padding 12px 16px · --text-muted on --accent-dim", use: "Column names; tooltips via LabelTip." },
       { role: "Body cell", spec: "15px / 400 · padding 18px 16px · numbers right-aligned, tabular-nums", use: "Row action (Trade, Buy/Sell) is the last column, .button.small." },
-      { role: "Metric tile", spec: "Label 11px uppercase · value 26px / 500 · change 12px ± with --success/--danger", use: "KPI rows (AUM, TVL, LPs)." },
+      { role: "Metric tile", spec: "Label 11px uppercase · value 26px / 500 · change 12px ± with --success/--danger", use: "KPI rows (AUM, NAV, LPs)." },
     ],
   },
 ];

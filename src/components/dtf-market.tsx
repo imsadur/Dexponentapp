@@ -138,7 +138,7 @@ export function DtfMarket({ network }: { network: string }) {
 
   return (
     <>
-      <PageHeading title="Market" description="DTF token prices, flows and TVL." />
+      <PageHeading title="Market" description="DTF token prices, flows and NAV." />
 
       <div className="mkt-top">
         <section className="mkt-card mkt-pulse" aria-labelledby="mkt-pulse-title">
@@ -147,7 +147,7 @@ export function DtfMarket({ network }: { network: string }) {
           </header>
           <dl>
             <div><dt>DTFs up / down · 24H</dt><dd><span className="positive">{formatCount(pulse.up)}</span> / <span className="negative">{formatCount(pulse.down)}</span></dd></div>
-            <div><dt>DTF TVL</dt><dd>{formatUsdCompact(pulse.tvl)}</dd></div>
+            <div><dt>DTF NAV</dt><dd>{formatUsdCompact(pulse.tvl)}</dd></div>
             <div><dt>DTF net flow · 24H</dt><dd className={pulse.netFlow24h < 0 ? "negative" : "positive"}>{signedMoney(pulse.netFlow24h)}</dd></div>
           </dl>
         </section>

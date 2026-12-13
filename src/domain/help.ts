@@ -184,18 +184,18 @@ export const helpArticles: HelpArticle[] = [
   {
     id: "index-what", category: "index",
     question: "What is an Index DTF?",
-    summary: "An Index DTF spreads capital across several assets at target weights and rebalances to keep them on target.",
-    steps: ["Capital enters in a base asset like USDC.", "It's allocated across assets such as BTC, ETH, and SOL.", "The DTF rebalances on a schedule or when weights drift past a threshold."],
-    example: "Blue Chip Index holds 50% BTC, 35% ETH, and 15% SOL, and rebalances when any weight drifts by more than 5%.",
+    summary: "An Index DTF spreads capital across several assets, each capped at an indicative allocation the manager sets at launch.",
+    steps: ["Capital enters in a base asset like USDC.", "It's allocated across assets such as BTC, ETH, and SOL.", "The manager swaps between assets, but can't buy an asset above its cap."],
+    example: "Blue Chip Index caps BTC at 50%, ETH at 35% and SOL at 15%. The manager can hold less BTC, but never more than 50%.",
     keywords: ["index", "basket", "diversified", "allocation", "multi asset"],
   },
   {
-    id: "index-rebalance", category: "index",
-    question: "How does rebalancing work?",
-    summary: "Rebalancing sells assets that grew above target and buys those below target to restore the allocation.",
-    steps: ["Check the rebalance frequency and threshold on the Strategy tab.", "Each rebalance is logged under Activity.", "Rebalancing has trading costs, which show up in performance attribution."],
-    example: "ETH rallies from 35% to 42% of the DTF; rebalancing trims ETH back to 35% and adds to BTC and SOL.",
-    keywords: ["rebalance", "rebalancing", "drift", "weights"],
+    id: "index-indicative", category: "index",
+    question: "What is an indicative allocation?",
+    summary: "The most of the DTF each asset can hold. The manager sets it at launch and can't buy above it.",
+    steps: ["The manager sets a cap per asset when creating the Index DTF. Caps total 100%.", "The manager swaps between assets, and can hold less of an asset than its cap, with the rest in the base asset.", "A swap that would take an asset above its cap is blocked. Price moves can still lift an asset above its cap; the manager then can't buy more of it."],
+    example: "BTC is capped at 30%. The manager can hold 20% BTC and 10% USDC, but can't buy BTC past 30% of the DTF.",
+    keywords: ["indicative allocation", "cap", "maximum", "weights", "rebalance", "swap"],
   },
   // Perp
   {

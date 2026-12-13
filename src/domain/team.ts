@@ -47,7 +47,7 @@ export const ROLE_INFO: Record<TeamRole, { label: string; summary: string; can: 
   admin: {
     label: "Admin",
     summary: "Runs every DTF you own, with no trading limits.",
-    can: ["View and trade all your DTFs", "Rebalance, set targets and bridge", "Covers DTFs you launch later"],
+    can: ["View and trade all your DTFs", "Swap and bridge", "Covers DTFs you launch later"],
     cannot: ["Change who is on the team"],
   },
   manager: {
@@ -60,7 +60,7 @@ export const ROLE_INFO: Record<TeamRole, { label: string; summary: string; can: 
     label: "Viewer",
     summary: "Read-only on the DTFs you pick.",
     can: ["View positions, activity and performance"],
-    cannot: ["Trade, rebalance or move funds"],
+    cannot: ["Trade, swap or move funds"],
   },
 };
 

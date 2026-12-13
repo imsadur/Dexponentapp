@@ -793,7 +793,7 @@ function RequestForm({ record, onSubmit, resubmit }: { record: AccessRecord; onS
           rows={4}
           value={plan}
           maxLength={PLAN_MAX + 50}
-          placeholder="e.g. A BTC/ETH/SOL index rebalanced weekly, targeting LPs who want diversified large-cap exposure."
+          placeholder="e.g. A BTC/ETH/SOL index with capped allocations, targeting LPs who want diversified large-cap exposure."
           aria-invalid={Boolean(errors.plan)}
           aria-describedby={describedBy("plan")}
           onChange={(e) => setPlan(e.target.value)}

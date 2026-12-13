@@ -121,7 +121,7 @@ function makeDemoLpPositions(id: string, count: number, tvl: number, topHolderPc
 }
 /** Generic copy that older builds wrote into every DTF; replaced by the template thesis on read. */
 const LEGACY_DESCRIPTIONS = new Set([
-  "Build a diversified basket with transparent weights and scheduled rebalancing.",
+  "Build a diversified basket with transparent, capped allocations.",
   "Allocate capital to a yield strategy with configurable harvest and exposure limits.",
   "Configure directional or hedged exposure with explicit margin and risk controls.",
 ]);

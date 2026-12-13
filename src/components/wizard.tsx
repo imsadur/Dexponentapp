@@ -798,21 +798,21 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
             rows: [
               networkRow,
               R(allocations.length === 1 ? "Pair" : "Pairs", chips(allocations.map((a) => `${a.asset} / ${v.asset}`))),
-              ...pick([["Protocol", "protocol"], ["Rebalance", "rebalance"]]),
+              ...pick([["Protocol", "protocol"]]),
             ],
           };
   const sections: ReviewSection[] = [market];
   if (farm.type === "INDEX")
-    sections.push({ title: "Allocation", step: 2, rows: allocations.map((a) => R(a.asset, `${a.weight}%`)) });
+    sections.push({ title: "Indicative allocation", step: 2, rows: allocations.map((a) => R(a.asset, `Up to ${a.weight}%`)) });
   const sizing: ReviewSection = {
     title: farm.type === "PERPETUAL" ? "Leverage" : "Capital",
     step: 2,
     rows: pick(
       farm.type === "PERPETUAL"
-        ? [["Max leverage", "leverage"], ["Margin", "margin"], ["TVL capacity", "capacity"]]
+        ? [["Max leverage", "leverage"], ["Margin", "margin"], ["NAV capacity", "capacity"]]
         : farm.type === "SPOT"
-          ? [["Capital allocated", "allocation"], ["TVL capacity", "capacity"]]
-          : [["TVL capacity", "capacity"]],
+          ? [["Capital allocated", "allocation"], ["NAV capacity", "capacity"]]
+          : [["NAV capacity", "capacity"]],
     ),
   };
   if (sizing.rows.length) sections.push(sizing);

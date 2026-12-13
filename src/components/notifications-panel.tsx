@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ACCESS_CHANGE_EVENT, accessKey, parseAccessStatus } from "@/domain/access";
 import { dtfActivity, dtfDirectory, dtfFromFarm, maskAddress } from "@/domain/dtf";
-import { formatUsd } from "@/domain/format";
+import { formatDate, formatUsd } from "@/domain/format";
 import {
   isUnread,
   nudgesFor,
@@ -17,6 +17,7 @@ import {
 import { farmDetailHref, strategyHref } from "@/domain/routes";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
+import { useWithdrawals } from "./use-withdrawals";
 import "./notifications.css";
 
 const seenKey = (identifier: string) => `fm:notifications-seen:${identifier.toLowerCase()}`;
@@ -50,7 +51,13 @@ export function useAccessStatus(identifier: string | undefined): AccessStatus {
 export function useNotifications() {
   const app = useApp();
   // LP and manager activity both follow the wallet; access nudges follow the sign-in.
-  const { portfolio, connected } = useDtfPortfolio();
+  const { portfolio, connected, wallet } = useDtfPortfolio();
+  const withdrawals = useWithdrawals();
+  // This wallet's withdrawal requests, by id (a request's id is also its ledger ref).
+  const myRequests = useMemo(
+    () => (connected && wallet ? withdrawals.requests.filter((r) => r.lp.toLowerCase() === wallet.toLowerCase()) : []),
+    [connected, wallet, withdrawals.requests],
+  );
   const signedIn = Boolean(app.session);
   const identifier = app.session?.identifier;
   const access = useAccessStatus(identifier);
@@ -87,15 +94,36 @@ export function useNotifications() {
 
   const items = useMemo(() => {
     const names = new Map(dtfDirectory(app.farms, app.profile.name).map((d) => [d.id, d.name]));
-    const own: ActivityItem[] = (connected ? portfolio.ledger : []).map((e, i) => ({
-      id: `lp-${e.dtfId}-${e.at}-${i}`,
-      time: Date.parse(e.at),
-      role: "lp",
-      kind: e.kind,
-      title: `${e.kind === "deposit" ? "Deposited into" : "Withdrew from"} ${names.get(e.dtfId) ?? "a DTF"}`,
-      detail: formatUsd(e.usd),
-      href: strategyHref(e.dtfId),
-    }));
+    const requested = new Map(myRequests.map((r) => [r.id, r]));
+    const own: ActivityItem[] = (connected ? portfolio.ledger : []).map((e, i) => {
+      const request = e.kind === "withdraw" ? requested.get(e.ref) : undefined;
+      return {
+        id: `lp-${e.dtfId}-${e.at}-${i}`,
+        time: Date.parse(e.at),
+        role: "lp",
+        kind: e.kind,
+        title:
+          e.kind === "deposit"
+            ? `Deposited into ${names.get(e.dtfId) ?? "a DTF"}`
+            : request?.kind === "standard"
+              ? `Withdrawal requested from ${request.dtfName}`
+              : `Withdrew from ${names.get(e.dtfId) ?? "a DTF"}`,
+        detail: request?.kind === "standard" ? `${formatUsd(e.usd)} · in cooldown until ${formatDate(request.dueAt)}` : formatUsd(e.usd),
+        href: strategyHref(e.dtfId),
+      };
+    });
+    // A Standard request completing is its own notification (the LP was told "we'll notify you").
+    const settled: ActivityItem[] = myRequests
+      .filter((r) => r.kind === "standard" && r.status !== "pending" && r.settledAt)
+      .map((r) => ({
+        id: `wd-${r.id}-${r.status}`,
+        time: Date.parse(r.settledAt!),
+        role: "lp" as const,
+        kind: "withdraw" as const,
+        title: r.status === "cancelled" ? `Withdrawal request cancelled · ${r.dtfName}` : `Withdrawal completed · ${r.dtfName}`,
+        detail: r.status === "cancelled" ? `${formatUsd(r.grossUsd)} back in your position` : `${formatUsd(r.netUsd)} sent to your wallet`,
+        href: strategyHref(r.dtfId),
+      }));
     // Manager activity follows the connected wallet, like the manager pages.
     const flows: ActivityItem[] = (connected ? live : []).flatMap((farm) => {
       const dtf = dtfFromFarm(farm, app.profile.name);
@@ -109,8 +137,21 @@ export function useNotifications() {
         href: farmDetailHref(farm.id),
       }));
     });
-    return sortActivity([...own, ...flows]);
-  }, [connected, portfolio.ledger, live, app.farms, app.profile.name, now]);
+    return sortActivity([...own, ...settled, ...flows]);
+  }, [connected, portfolio.ledger, myRequests, live, app.farms, app.profile.name, now]);
+
+  // Toast when one of this wallet's requests completes while the app is open (by the manager or at the deadline).
+  const pendingSeen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!withdrawals.ready) return;
+    const pending = new Set(myRequests.filter((r) => r.status === "pending").map((r) => r.id));
+    const before = pendingSeen.current;
+    pendingSeen.current = pending;
+    if (!before) return;
+    for (const r of myRequests)
+      if (before.has(r.id) && r.status === "completed")
+        app.notify({ kind: "success", title: "Withdrawal completed", body: `${formatUsd(r.netUsd)} sent to your wallet · ${r.dtfName}` });
+  }, [myRequests, withdrawals.ready, app]);
 
   const nudges = nudgesFor({
     signedIn,

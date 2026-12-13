@@ -162,7 +162,7 @@ export function LpWithdrawalItem({ request: r, now, onCancel, showDtf = false }:
             <span>Arrives by {formatDate(r.dueAt)} · {formatTimeLeft(p.remainingMs)} left</span>
           </p>
           <p className="wd-item-help">
-            The manager processes your request during the cooldown. If they don&apos;t, Dexponent completes it automatically by {formatDate(r.dueAt)}.
+            Your withdrawal will be processed during the cooldown. We&apos;ll notify you once completed.
           </p>
           {onCancel && (
             <button

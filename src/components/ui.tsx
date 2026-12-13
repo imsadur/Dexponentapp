@@ -556,7 +556,7 @@ export function StrategyFlow({
 }) {
   const steps =
     type === "INDEX"
-      ? ["Asset allocation", "Scheduled rebalance"]
+      ? ["Indicative allocation", "Capped swaps"]
       : type === "SPOT"
         ? [String(values.strategy || "Lending"), "Harvest & compound"]
         : [

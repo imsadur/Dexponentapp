@@ -94,7 +94,7 @@ export const demoDtfCatalogue: PublicDtf[] = catalogue.map((d) => ({
 
 /** Fictional manager profiles for the demo catalogue. */
 export const dtfManagers: Record<string, { bio: string; since: number }> = {
-  "Northbeam Capital": { bio: "Northbeam runs rules-based index DTFs for large-cap crypto assets, with published weights and a fixed rebalance schedule.", since: 2024 },
+  "Northbeam Capital": { bio: "Northbeam runs rules-based index DTFs for large-cap crypto assets, with published, capped allocations.", since: 2024 },
   "Kestrel Labs": { bio: "Kestrel builds hedged perpetual strategies that aim to earn funding and basis while keeping market exposure close to neutral.", since: 2023 },
   "Orbit Research": { bio: "Orbit researches DeFi sectors and turns its theses into thematic index DTFs, reviewed quarterly.", since: 2025 },
   "Harbor Yield": { bio: "Harbor allocates stablecoins across established lending markets, prioritising liquidity and protocol track record over headline yield.", since: 2023 },
@@ -106,7 +106,7 @@ export function dtfLongDescription(dtf: PublicDtf) {
   const held = dtf.assets.filter((a) => a !== dtf.baseAsset);
   const list = (held.length ? held : dtf.assets).join(", ");
   if (dtf.type === "INDEX")
-    return `${dtf.name} converts ${dtf.baseAsset} deposits into ${list} at target weights. The manager rebalances when any asset drifts more than 5 percentage points from its target, and at least weekly. Your deposit moves with the market value of these assets, so it can fall as well as rise.`;
+    return `${dtf.name} converts ${dtf.baseAsset} deposits into ${list}. Each asset has an indicative allocation: the most of the DTF it can hold. The manager can hold less of an asset, but can't buy above its cap. Your deposit moves with the market value of these assets, so it can fall as well as rise.`;
   if (dtf.type === "SPOT")
     return `${dtf.name} supplies ${dtf.baseAsset} and related assets (${list}) to established DeFi markets, harvests the yield, and compounds it back into the DTF. Rates change with borrowing demand, so the APY moves over time.`;
   if (dtf.directional)
@@ -403,6 +403,24 @@ export type AllocationRow = {
 
 const lendingVenues = ["Aave v3", "Morpho", "Compound v3"];
 
+/** The rule LPs and managers see next to an Index DTF's indicative allocation. */
+export const INDICATIVE_NOTE = "The DTF manager can't go above this allocation. They can hold less of an asset, but can't buy more than its cap.";
+
+/**
+ * An Index DTF's indicative allocation: the most of the DTF (% of NAV) each asset can hold, set by the manager at launch.
+ * Uses the manager's weights when known; otherwise a demo split. Whole percentages that total 100.
+ */
+export function indicativeAllocation(dtf: PublicDtf): { asset: string; cap: number }[] {
+  if (dtf.type !== "INDEX") return [];
+  if (dtf.weights?.length) return dtf.weights.map((w) => ({ asset: w.asset, cap: w.weight }));
+  const next = rng(`${dtf.id}:allocation`);
+  const raw = dtf.assets.map(() => 0.6 + next());
+  const total = raw.reduce((sum, w) => sum + w, 0) || 1;
+  const caps = raw.map((w) => Math.round((w / total) * 100));
+  if (caps.length) caps[0] += 100 - caps.reduce((sum, c) => sum + c, 0);
+  return dtf.assets.map((asset, i) => ({ asset, cap: caps[i] }));
+}
+
 export function dtfAllocation(dtf: PublicDtf): AllocationRow[] {
   const next = rng(`${dtf.id}:allocation`);
   const deployed = dtfUtilization(dtf);
@@ -413,9 +431,9 @@ export function dtfAllocation(dtf: PublicDtf): AllocationRow[] {
   let weights: number[] = [];
 
   if (dtf.type === "INDEX") {
-    const assets = dtf.weights?.map((w) => w.asset) ?? dtf.assets;
-    weights = dtf.weights?.map((w) => w.weight) ?? assets.map(() => 0.6 + next());
-    rows = assets.map((asset) => ({ id: asset, label: asset, venue: "Spot holding", asset, apy: null }));
+    const caps = indicativeAllocation(dtf);
+    weights = caps.map((c) => c.cap);
+    rows = caps.map((c) => ({ id: c.asset, label: c.asset, venue: "Spot holding", asset: c.asset, apy: null }));
   } else if (dtf.type === "SPOT") {
     const assets = dtf.weights?.map((w) => w.asset) ?? dtf.assets;
     weights = dtf.weights?.map((w) => w.weight) ?? assets.map(() => 0.5 + next());

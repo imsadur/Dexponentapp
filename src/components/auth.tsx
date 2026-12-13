@@ -297,7 +297,7 @@ function MarketingPanel() {
       <p className="auth-panel-stats">
         <img src="/brand/auth/live-dot.svg" alt="" width={5} height={5} />
         <b>Live</b>
-        <span>{stats.tvl} <i>TVL</i></span>
+        <span>{stats.tvl} <i>NAV</i></span>
         <em aria-hidden="true">·</em>
         <span>{stats.dtfs} <i>live DTFs</i></span>
         <em aria-hidden="true">·</em>

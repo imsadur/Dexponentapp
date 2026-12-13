@@ -24,7 +24,7 @@ type Section = { title: string; keys: string[] };
 const SECTIONS: Record<StrategyType, Section[]> = {
   INDEX: [
     { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
-    { title: "Market", keys: ["asset", "protocol", "allocationMethod", "rebalance"] },
+    { title: "Market", keys: ["asset", "protocol", "allocationMethod"] },
     { title: "Weight limits", keys: ["minWeight", "maxWeight"] },
     { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
@@ -149,7 +149,7 @@ function formatValue(field: Field, value: string | number | undefined): string {
 /** The one number that best describes each type, for the stats strip. */
 function keyStat(t: StrategyTemplate): { label: string; value: string } {
   const d = t.defaults;
-  if (t.type === "INDEX") return { label: "Rebalance", value: String(d.rebalance) };
+  if (t.type === "INDEX") return { label: "Largest cap", value: `${Math.max(0, ...(t.allocations ?? []).map((a) => a.weight))}%` };
   if (t.type === "SPOT") return { label: "Strategy", value: String(d.strategy) };
   return { label: "Leverage", value: `${d.leverage}×` };
 }

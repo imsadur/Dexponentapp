@@ -25,6 +25,8 @@ import {
   dtfStats,
   dtfActivity,
   dtfAllocation,
+  indicativeAllocation,
+  INDICATIVE_NOTE,
   dtfContract,
   canViewDtf,
   dtfDirectory,
@@ -301,7 +303,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
               <div><dt>Deposit</dt><dd><AssetIcon symbol={dtf.baseAsset} size={16} /> {dtf.baseAsset}</dd></div>
               <div><dt>Holds</dt><dd><AssetStack assets={dtf.assets} max={4} size={16} /> {formatCount(dtf.assets.length)} token{dtf.assets.length === 1 ? "" : "s"}</dd></div>
               <div>
-                <dt><LabelTip label="NAV">Value of one ${dtf.symbol} share in USD. Started at $1.00 at launch.</LabelTip></dt>
+                <dt><LabelTip label="PPS">Price per share: the value of one ${dtf.symbol} share in USD. Started at $1.00 at launch.</LabelTip></dt>
                 <dd className="dtfd-nav">{stats.nav === null ? MISSING : `$${stats.nav.toFixed(4)}`}</dd>
               </div>
             </dl>
@@ -310,7 +312,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
           <dl className="dtfd-stats three">
             <div>
               <dt>
-                <LabelTip label="TVL">Total value deposited by LPs, at the latest NAV. Not the manager&apos;s own funds.</LabelTip>
+                <LabelTip label="NAV">Net asset value: total value deposited by LPs, at the latest PPS. Not the manager&apos;s own funds.</LabelTip>
               </dt>
               <dd><Tip tip={formatUsdPrecise(dtf.tvl)}>{formatUsdCompact(dtf.tvl)}</Tip></dd>
             </div>
@@ -391,7 +393,7 @@ function Description({ text }: { text: string }) {
 
 const metricTabs: { id: DtfMetric; label: string }[] = [
   { id: "return", label: "Return" },
-  { id: "tvl", label: "TVL" },
+  { id: "tvl", label: "NAV" },
   { id: "apy", label: "APY" },
 ];
 const rangeText: Record<DtfRange, string> = { "24H": "past 24 hours", "7D": "past 7 days", "30D": "past 30 days", ALL: "time since launch" };
@@ -474,7 +476,7 @@ function PerformanceSection({ dtf, history }: { dtf: PublicDtf; history: ReturnT
         {!empty && shown ? (
           <>
             <div className="dtfd-chart-head" aria-live="polite">
-              <span>{metric === "return" ? "Return" : metric === "tvl" ? "TVL" : "APY"}</span>
+              <span>{metric === "return" ? "Return" : metric === "tvl" ? "NAV" : "APY"}</span>
               <strong className={metric === "tvl" ? "" : shown.value < 0 ? "negative" : "positive"}>{format(shown.value)}</strong>
               <small>
                 {tvlChange !== null && <b className={tvlChange < 0 ? "negative" : "positive"}>{signedPct(tvlChange)} </b>}
@@ -537,6 +539,8 @@ function TargetLegend({ metric, tone, shown, target, format }: { metric: DtfMetr
 
 function AllocationSection({ dtf }: { dtf: PublicDtf }) {
   const rows = useMemo(() => dtfAllocation(dtf), [dtf]);
+  const caps = useMemo(() => new Map(indicativeAllocation(dtf).map((c) => [c.asset, c.cap])), [dtf]);
+  const capped = caps.size > 0;
   const hasRates = rows.some((row) => row.apy !== null);
   return (
     <section className="dtfd-section" aria-labelledby="dtf-allocation">
@@ -550,6 +554,11 @@ function AllocationSection({ dtf }: { dtf: PublicDtf }) {
               <th scope="col">Market</th>
               {hasRates && <th scope="col" className="numeric">APY</th>}
               <th scope="col" className="numeric">Share</th>
+              {capped && (
+                <th scope="col" className="numeric">
+                  <LabelTip label="Indicative allocation">{INDICATIVE_NOTE}</LabelTip>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -565,11 +574,22 @@ function AllocationSection({ dtf }: { dtf: PublicDtf }) {
                 <td className="numeric">
                   <span className="dtfd-share"><strong>{row.share.toFixed(2)}%</strong><small>{formatUsdCompact((row.share / 100) * dtf.tvl)}</small></span>
                 </td>
+                {capped && (
+                  <td className="numeric">
+                    {caps.has(row.asset) && row.id !== "idle" ? <strong className="dtfd-cap">Up to {caps.get(row.asset)}%</strong> : <span className="muted">—</span>}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {capped && (
+        <p className="dtfd-cap-note" role="note">
+          <Info size={15} aria-hidden="true" />
+          <span><strong>Indicative allocation is a maximum.</strong> {INDICATIVE_NOTE} The rest is held in {dtf.baseAsset}.</span>
+        </p>
+      )}
       <p className="dtfd-note"><Info size={13} /> {hasRates ? "Market rates are shown before DTF fees." : "Spot holdings earn price movement rather than yield."}</p>
     </section>
   );
@@ -585,7 +605,7 @@ function UtilizationSummary({ dtf }: { dtf: PublicDtf }) {
         <div><dt>Minimum buffer</dt><dd>{dtf.bufferPct}% · {formatUsdCompact((dtf.bufferPct / 100) * dtf.tvl)}</dd></div>
       </dl>
       <UtilizationBar dtf={dtf} />
-      <p className="dtfd-note"><Info size={13} /> At least {dtf.bufferPct}% of TVL stays idle to pay withdrawals.</p>
+      <p className="dtfd-note"><Info size={13} /> At least {dtf.bufferPct}% of NAV stays idle to pay withdrawals.</p>
     </div>
   );
 }
@@ -714,7 +734,7 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
         <DetailGroup title="Liquidity">
           <CooldownRow fees={fees} />
           <LockInRow dtf={dtf} />
-          <div><dt><LabelTip label="Liquidity buffer">Share of TVL always kept idle to pay withdrawals.</LabelTip></dt><dd>{dtf.bufferPct}% minimum</dd></div>
+          <div><dt><LabelTip label="Liquidity buffer">Share of NAV always kept idle to pay withdrawals.</LabelTip></dt><dd>{dtf.bufferPct}% minimum</dd></div>
           <div><dt>Deposits</dt><dd>Open · no cap</dd></div>
         </DetailGroup>
         <DetailGroup title="Trust">
@@ -757,7 +777,7 @@ function DepositInfo({ dtf, fees, depositFee, shares, nav }: { dtf: PublicDtf; f
         <dt>You receive</dt>
         <dd aria-live="polite">
           {shares === null || nav === null ? sharesText : (
-            <Tip tip={`Estimate at ${formatUsdPrecise(nav)} NAV per share after fees. The share price can change before you confirm.`}>{sharesText}</Tip>
+            <Tip tip={`Estimate at ${formatUsdPrecise(nav)} PPS after fees. The share price can change before you confirm.`}>{sharesText}</Tip>
           )}
         </dd>
       </div>
@@ -929,12 +949,12 @@ export function PositionCard({
       </div>
       <div className="dtfd-position-top">
         <div>
-          <span><LabelTip label="Value">Shares × current NAV per share. The % is the change over the last 24 hours.</LabelTip></span>
+          <span><LabelTip label="Value">Shares × current PPS (price per share). The % is the change over the last 24 hours.</LabelTip></span>
           <strong className="dtfd-position-value">
             {row.value === null ? (
               <Missing />
             ) : (
-              <Tip tip={row.shares !== null && row.nav !== null ? `${row.shares.toLocaleString("en-US", { maximumFractionDigits: 6 })} shares × ${formatUsdPrecise(row.nav)} NAV` : formatUsdPrecise(row.value)}>
+              <Tip tip={row.shares !== null && row.nav !== null ? `${row.shares.toLocaleString("en-US", { maximumFractionDigits: 6 })} shares × ${formatUsdPrecise(row.nav)} PPS` : formatUsdPrecise(row.value)}>
                 {formatUsd(row.value)}
               </Tip>
             )}
@@ -963,7 +983,7 @@ export function PositionCard({
           <dd>{formatUsd(row.netDeposited)}</dd>
         </div>
         <div>
-          <dt><LabelTip label="DTF share">Your value as a share of this DTF&apos;s TVL.</LabelTip></dt>
+          <dt><LabelTip label="DTF share">Your value as a share of this DTF&apos;s NAV.</LabelTip></dt>
           <dd>{row.shareOfDtf === null ? MISSING : `${row.shareOfDtf < 0.01 ? "<0.01" : row.shareOfDtf.toFixed(2)}%`}</dd>
         </div>
         {withdrawableDiffers && (
@@ -1020,7 +1040,7 @@ function WithdrawSummary({
         <div>
           <dt>Shares redeemed</dt>
           <dd>
-            <Tip tip={`At ${formatUsdPrecise(nav)} NAV per share`}>
+            <Tip tip={`At ${formatUsdPrecise(nav)} PPS`}>
               ≈ {(amount / nav).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${dtf.symbol}
             </Tip>
           </dd>
@@ -1333,7 +1353,7 @@ function ManagerCard({ dtfs, manager, manageHref }: { dtfs: PublicDtf[]; manager
       {summary.bio && <p className="dtfd-manager-bio">{summary.bio}</p>}
       <dl className="dtfd-manager-stats">
         <div><dt>DTFs</dt><dd>{formatCount(summary.count)}</dd></div>
-        <div><dt>TVL</dt><dd>{formatUsdCompact(summary.tvl)}</dd></div>
+        <div><dt>NAV</dt><dd>{formatUsdCompact(summary.tvl)}</dd></div>
         <div><dt>Since</dt><dd>{summary.since}</dd></div>
       </dl>
     </section>

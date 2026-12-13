@@ -84,7 +84,6 @@ const LAID_OUT = new Set([
   "strategy",
   "allocation",
   "allocationMethod",
-  "rebalance",
 ]);
 /** Fields the creation flow doesn't ask for: they keep the template's defaults. */
 export const NOT_ASKED = new Set(["direction", "margin", "capacity"]);
@@ -786,13 +785,14 @@ function IndexAssets({
   return (
     <>
       <div className="ws-field">
-        <Label aside={<span className={balanced ? "positive" : "warning-text"}>{total.toFixed(1)}% / 100%</span>}>Assets</Label>
+        <Label aside={<span className={balanced ? "positive" : "warning-text"}>{total.toFixed(1)}% / 100%</span>}>Indicative allocation</Label>
+        <p className="ws-help">The most of the DTF each asset can hold. After launch you can hold less of an asset, but you can&apos;t buy above its cap. LPs see these caps.</p>
         <div className="ws-table-wrap">
           <table className="ws-table">
             <thead>
               <tr>
                 <th scope="col">Asset</th>
-                <th scope="col">Target weight <span className="ws-muted">· slide to set, others rebalance to 100%</span></th>
+                <th scope="col">Maximum weight <span className="ws-muted">· slide to set, others adjust to 100%</span></th>
                 <th scope="col">
                   <span className="sr-only">Remove</span>
                 </th>
@@ -849,7 +849,7 @@ function IndexAssets({
         <ErrorText>{errors.allocations}</ErrorText>
       </div>
       <div className="ws-grid-2">
-        {["allocationMethod", "rebalance"].map((key) => {
+        {["allocationMethod"].map((key) => {
           const f = t.fields.find((x) => x.key === key);
           return f ? <ParameterField key={key} field={f} value={values[key]} error={errors[key]} onChange={(v) => set({ [key]: v })} /> : null;
         })}

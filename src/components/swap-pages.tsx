@@ -13,6 +13,8 @@ import {
   applySwap,
   bridgeMax,
   bridgeQuote,
+  capMessage,
+  indexCapCheck,
   fmtPrice,
   fmtUnits,
   quoteSwap,
@@ -41,10 +43,10 @@ const parseAmount = (raw: string) => {
 };
 const cleanAmount = (raw: string) => raw.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
 
-function useManagedFarm(farmId: string, type: Farm["type"]) {
+function useManagedFarm(farmId: string, ...types: Farm["type"][]) {
   const app = useApp();
   const farm = app.farms.find((f) => f.id === farmId);
-  return { app, farm: farm && farm.type === type ? farm : undefined };
+  return { app, farm: farm && types.includes(farm.type) ? farm : undefined };
 }
 
 function PageFrame({ farm, title, children }: { farm: Farm; title: string; children: ReactNode }) {
@@ -95,7 +97,8 @@ const TRADE_TABS: { id: TradeSide; label: string }[] = [
 type RunState = { phase: "idle" } | { phase: "pending" } | { phase: "done"; text: string } | { phase: "error"; text: string };
 
 export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId: string; openSide?: string | null; openAsset?: string | null }) {
-  const { app, farm } = useManagedFarm(farmId, "SPOT");
+  // Spot and Index DTFs trade here. An Index DTF trades only its own assets, inside each indicative allocation cap.
+  const { app, farm } = useManagedFarm(farmId, "SPOT", "INDEX");
   const tokens = farm ? swapTokens(farm) : [];
   const base = farm ? String(farm.values.asset || "USDC") : "USDC";
   // Buy and Sell trade a market token against the DTF's base asset; Swap trades any pair.
@@ -131,15 +134,20 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
   }, [farm, base, markets, openSide, openAsset]);
 
   if (!farm)
-    return <EmptyState title="Spot DTF not found" description="Open Trade from a Spot DTF you manage." href="/app/farms" label="View My DTFs" />;
+    return <EmptyState title="DTF not found" description="Open Trade from a Spot or Index DTF you manage." href="/app/farms" label="View My DTFs" />;
 
-  const from = side === "buy" ? base : side === "sell" ? asset : swapFrom;
-  const to = side === "buy" ? asset : side === "sell" ? base : swapTo;
+  // Fall back to a token this DTF can trade when the default isn't one of them.
+  const market = markets.includes(asset) ? asset : markets[0] ?? base;
+  const swapOut = tokens.includes(swapTo) && swapTo !== swapFrom ? swapTo : tokens.find((t) => t !== swapFrom) ?? base;
+  const from = side === "buy" ? base : side === "sell" ? market : swapFrom;
+  const to = side === "buy" ? market : side === "sell" ? base : swapOut;
   const amountIn = parseAmount(amount);
   const balance = spotBalanceUnits(farm, from);
   const priceFrom = tokenPrice(from) ?? 0;
   const quote = quoteSwap(from, to, amountIn);
   const insufficient = amountIn > balance + 1e-9;
+  const cap = indexCapCheck(farm, from, to, amountIn);
+  const overCap = Boolean(cap && amountIn > 0 && !cap.ok);
   const same = from === to;
   const busy = run.phase === "pending";
   const recent = managerActivity(farm).filter((a) => a.kind === "trade");
@@ -151,17 +159,19 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
       ? "Choose two different tokens"
       : insufficient
         ? `Insufficient ${from}`
-        : busy
+        : overCap
+          ? `Above ${to}'s ${cap?.cap}% cap`
+          : busy
           ? side === "buy" ? "Buying…" : side === "sell" ? "Selling…" : "Swapping…"
           : action;
-  const canSubmit = amountIn > 0 && !same && !insufficient && !busy;
+  const canSubmit = amountIn > 0 && !same && !insufficient && !overCap && !busy;
 
   function reset() {
     setAmount("");
     setRun({ phase: "idle" });
   }
   function flip() {
-    setSwapFrom(swapTo);
+    setSwapFrom(swapOut);
     setSwapTo(swapFrom);
     reset();
   }
@@ -284,7 +294,7 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
             ) : side === "sell" ? (
               <TokenSelect label="Token to sell" value={from} options={markets} onChange={(v) => { setAsset(v); reset(); }} />
             ) : (
-              <TokenSelect label="Token to pay" value={from} options={tokens} onChange={(v) => { setSwapFrom(v); if (v === swapTo) setSwapTo(swapFrom); reset(); }} />
+              <TokenSelect label="Token to pay" value={from} options={tokens} onChange={(v) => { setSwapFrom(v); if (v === swapOut) setSwapTo(swapFrom); reset(); }} />
             )}
           </div>
         </div>
@@ -316,7 +326,7 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
             ) : side === "sell" ? (
               <TokenFixed value={to} />
             ) : (
-              <TokenSelect label="Token to receive" value={to} options={tokens} onChange={(v) => { setSwapTo(v); if (v === swapFrom) setSwapFrom(swapTo); reset(); }} />
+              <TokenSelect label="Token to receive" value={to} options={tokens} onChange={(v) => { setSwapTo(v); if (v === swapFrom) setSwapFrom(swapOut); reset(); }} />
             )}
           </div>
         </div>
@@ -332,6 +342,16 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
           </dl>
         )}
 
+        {cap && (
+          <p className={`swap-cap ${overCap ? "invalid" : ""}`} role={overCap ? "alert" : undefined}>
+            <Info size={14} aria-hidden="true" />
+            <span>
+              {overCap
+                ? capMessage(cap)
+                : `${to} indicative allocation: up to ${cap.cap}% of NAV. Holds ${cap.current.toFixed(1)}%, room to buy about ${formatUsdCompact(cap.roomUsd)}.`}
+            </span>
+          </p>
+        )}
         <button className={`swap-cta ${side}`} disabled={!canSubmit} onClick={submit}>{cta}</button>
         {run.phase === "error" && <p className="swap-result error" role="alert">{run.text}</p>}
         </>

@@ -322,7 +322,7 @@ export function DesignSystemPage() {
             </div>
             <p className="ds-note">Allocation series order (ALLOCATION_COLORS, manage-dtf.tsx). Type tags: <span className="dtf-type index">INDEX</span> <span className="dtf-type spot">SPOT</span> <span className="dtf-type perpetual">PERPETUAL</span>. Logos use --purple for Index, so tags and logos differ (tech debt).</p>
             <div className="ds-chart">
-              <TradingViewPerformanceChart points={SAMPLE_POINTS} days={30} label="NAV" />
+              <TradingViewPerformanceChart points={SAMPLE_POINTS} days={30} label="PPS" />
             </div>
           </Section>
 
@@ -418,7 +418,7 @@ export function DesignSystemPage() {
                 <div><code>Section title · 20/600</code><span style={{ fontSize: 20, fontWeight: 600 }}>Performance</span></div>
                 <div><code>Page subtitle · 16/400</code><span style={{ fontSize: 16, color: "var(--text-secondary)" }}>Monitor managed liquidity and capital.</span></div>
                 <div><code>Card title · 14/600</code><span style={{ fontSize: 14, fontWeight: 600 }}>Your Position</span></div>
-                <div><code>Body · 14/400</code><span style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>Deposits are converted to DTF shares at the current NAV.</span></div>
+                <div><code>Body · 14/400</code><span style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>Deposits are converted to DTF shares at the current PPS.</span></div>
                 <div><code>Helper · 12/400</code><span style={{ fontSize: 12, color: "var(--text-muted)" }}>Withdrawals settle within one block.</span></div>
                 <div><code>Label · 11/500 mono</code><span className="ds-label">Net value</span></div>
                 <div><code>Number · 26/500</code><span style={{ fontSize: 26, fontWeight: 500, letterSpacing: "-.045em", fontVariantNumeric: "tabular-nums" }}>$5,410,200.00</span></div>
@@ -694,10 +694,10 @@ export function DesignSystemPage() {
             <Example
               title="KPI / stat tiles"
               note="Label 11px uppercase; value tabular; ± change coloured by tone."
-              code={`<Metric label="TVL" value="$2.84M" change="−0.38%" tone="negative" caption="24h" />`}
+              code={`<Metric label="NAV" value="$2.84M" change="−0.38%" tone="negative" caption="24h" />`}
             >
               <div className="ds-metrics">
-                <Metric label="TVL" value={formatUsdCompact(2840000)} change={formatSignedPct(-0.38)} tone="negative" caption="24h" />
+                <Metric label="NAV" value={formatUsdCompact(2840000)} change={formatSignedPct(-0.38)} tone="negative" caption="24h" />
                 <Metric label="30D return" value={formatSignedPct(0.67)} tone="positive" caption="After fees · simulated" />
                 <Metric label="LPs" value={formatCount(184)} caption="+11 this week" />
               </div>
@@ -714,7 +714,7 @@ export function DesignSystemPage() {
                     <tr>
                       <th scope="col">DTF</th>
                       <th scope="col">Type</th>
-                      <th scope="col" className="numeric">TVL</th>
+                      <th scope="col" className="numeric">NAV</th>
                       <th scope="col" className="numeric">Return</th>
                       <th scope="col"><span className="sr-only">Action</span></th>
                     </tr>
@@ -740,21 +740,21 @@ export function DesignSystemPage() {
 
             <Example
               title="Chart"
-              code={`<TradingViewPerformanceChart points={points} days={30} label="NAV" />`}
+              code={`<TradingViewPerformanceChart points={points} days={30} label="PPS" />`}
               note="Theme comes from CSS variables at runtime; label simulated data."
             >
               <div className="ds-chart small">
-                <TradingViewPerformanceChart points={SAMPLE_POINTS} days={30} label="NAV" />
+                <TradingViewPerformanceChart points={SAMPLE_POINTS} days={30} label="PPS" />
               </div>
             </Example>
 
             <Example
               title="Tooltips"
-              code={`<LabelTip label="NAV">Value of one share in USD.</LabelTip>
+              code={`<LabelTip label="PPS">Value of one share in USD.</LabelTip>
 <Tip tip="Margin free to trade">…</Tip>`}
             >
               <div className="ds-row">
-                <LabelTip label="NAV">Value of one share in USD. Started at $1.00 at launch.</LabelTip>
+                <LabelTip label="PPS">Price per share: the value of one share in USD. Started at $1.00 at launch.</LabelTip>
                 <Tip tip="Margin free to trade on Hyperliquid">
                   <span className="ds-inline"><Wallet size={15} /> 19,986.01 USDC</span>
                 </Tip>

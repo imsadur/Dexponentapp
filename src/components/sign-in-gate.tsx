@@ -83,7 +83,7 @@ export function ManagerNudge({ connected }: { connected: boolean }) {
   const app = useApp();
   const drafts = connected ? app.myFarms.filter((f) => f.status === "DRAFT" || f.status === "SIMULATION").length : 0;
   const copy = !connected
-    ? { title: "Your DTFs will show here", body: "Connect the wallet you manage DTFs from to see their TVL, flows and fees in one place." }
+    ? { title: "Your DTFs will show here", body: "Connect the wallet you manage DTFs from to see their NAV, flows and fees in one place." }
     : drafts
       ? { title: "Finish your first DTF", body: `You have ${drafts} draft${drafts === 1 ? "" : "s"} in progress. Pick up where you left off and go live.` }
       : { title: "Launch your first DTF", body: "Pick a strategy type, set your fees and terms, and go live. Most of the setup is done for you." };

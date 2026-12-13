@@ -23,7 +23,7 @@ import {
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Farm } from "@/domain/strategy";
-import { cleanTicker, demoAddress, dtfFromFarm, dtfHistory, dtfStats, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
+import { INDICATIVE_NOTE, cleanTicker, demoAddress, dtfFromFarm, dtfHistory, dtfStats, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
 import { formatCount, formatSignedPct, formatSignedUsd, formatUsdCompact, MISSING, toneOf } from "@/domain/format";
 import { indexWeights, spotComposition } from "@/domain/metrics";
 import { farmSwapHref, farmTradeHref, strategyHref } from "@/domain/routes";
@@ -31,9 +31,6 @@ import { findPerpetualMarket, marketPair, placeDemoOrder } from "@/domain/tradin
 import { linkLabel, parseLinks, parseMarkets, parseNetworks, venueByName } from "@/domain/venues";
 import {
   activityFeed,
-  applyTargets,
-  targetErrors,
-  targetsSet,
   dayLabel,
   dtfHeadline,
   dtfLedger,
@@ -46,13 +43,12 @@ import {
   type PerpPosition,
 } from "@/domain/dtf-workspace";
 import { DocIcon, docExt } from "./doc-icons";
+import { EarningsCard, useEarnings } from "./earnings-card";
 import { ContractLink, ShareMenu } from "./dtf-detail";
 import { AssetStack, DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
 import { PrivateShareButton } from "./private-share";
 import { requestLogin } from "./sign-in-dialog";
-import { WeightSlider } from "./wizard-steps";
-import { setWeight } from "@/domain/allocation";
 import { TradingViewPerformanceChart } from "./tradingview-performance-chart";
 import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon } from "./ui";
 
@@ -134,7 +130,7 @@ export function DtfHeader({ farm, status, actions }: { farm: Farm; status: React
           </div>
           <div>
             <dt>
-              <LabelTip label="NAV">Value of one ${ticker(farm)} share in USD. Started at $1.00 at launch.</LabelTip>
+              <LabelTip label="PPS">Price per share: the value of one ${ticker(farm)} share in USD. Started at $1.00 at launch.</LabelTip>
             </dt>
             <dd className="dtfd-nav">{nav === null ? MISSING : `$${nav.toFixed(4)}`}</dd>
           </div>
@@ -152,7 +148,7 @@ export function DtfStats({ farm }: { farm: Farm }) {
   return (
     <section className="dtfw-stats" aria-label="Key figures">
       <div>
-        <span className="dtfw-stat-label">TVL</span>
+        <span className="dtfw-stat-label">NAV</span>
         <strong>{local ? MISSING : formatUsdCompact(h.tvl)}</strong>
         <small>
           {h.tvlChange24h === null ? (
@@ -182,13 +178,21 @@ export function DtfStats({ farm }: { farm: Farm }) {
       <div>
         <span className="dtfw-stat-label">Fees earned</span>
         <strong>{local ? MISSING : formatUsdCompact(h.feesEarned)}</strong>
-        <small>Since launch · {h.performanceFee}% perf · estimated</small>
+        <small>Since launch · all fee types · estimated</small>
       </div>
     </section>
   );
 }
 
 /* ------------------------------ Overview ------------------------------ */
+
+/** This DTF's fee earnings, as the green card on the manager Overview. */
+function DtfEarnings({ farm, now }: { farm: Farm; now: number }) {
+  const app = useApp();
+  const dtfs = useMemo(() => [dtfFromFarm(farm, app.profile.name)], [farm, app.profile.name]);
+  const earnings = useEarnings(dtfs, now);
+  return <EarningsCard earnings={earnings} scope="on this DTF" />;
+}
 
 export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (kind: AttentionAction, market?: string) => void; onTab: (tab: DtfTab, filter?: LedgerKind) => void }) {
   const [now] = useState(() => Date.now());
@@ -198,6 +202,7 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
     return <EmptyState title="Performance begins after deployment" description="This DTF isn't deployed yet, so it holds no assets and has no activity." />;
   return (
     <div className="dtfw-overview">
+      <DtfEarnings farm={farm} now={now} />
       {/* Perp: markets first; open positions follow them, or drop to the end of the page while there are none. */}
       {farm.type === "PERPETUAL" ? <DtfPairs farm={farm} /> : farm.type === "INDEX" ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
       {farm.type === "PERPETUAL" && hasPosition && <PerpPositions farm={farm} />}
@@ -478,7 +483,7 @@ function NavPanel({ farm }: { farm: Farm }) {
       <div className="dtfw-panel-head">
         <div>
           <h3>Performance</h3>
-          <p>NAV per share</p>
+          <p>PPS (price per share)</p>
         </div>
         <div className="segmented" role="group" aria-label="Chart range">
           {NAV_RANGES.map((r) => (
@@ -489,13 +494,13 @@ function NavPanel({ farm }: { farm: Farm }) {
         </div>
       </div>
       {points.length > 1 ? (
-        <TradingViewPerformanceChart points={points} days={Math.max(1, points.length - 1)} label="NAV" endTime={history.at(-1)?.time} />
+        <TradingViewPerformanceChart points={points} days={Math.max(1, points.length - 1)} label="PPS" endTime={history.at(-1)?.time} />
       ) : (
         <EmptyState title="Not enough history" description="The chart fills in after the first full day live." />
       )}
       <div className="dtfw-nav-foot">
         <span>Simulated</span>
-        <span className="mono">NAV {points.at(-1)?.toFixed(4) ?? MISSING}</span>
+        <span className="mono">PPS {points.at(-1)?.toFixed(4) ?? MISSING}</span>
       </div>
     </section>
   );
@@ -539,12 +544,11 @@ export function DetailsTab({ farm }: { farm: Farm }) {
               <span className="dtfw-pills" key="a">
                 {farm.allocations.map((a) => (
                   <span key={a.asset}>
-                    {a.asset} {a.weight}%
+                    {a.asset} ≤ {a.weight}%
                   </span>
                 ))}
               </span>,
             ],
-            ["Rebalance", String(farm.values.rebalance || MISSING)],
           ]
         : [
             ["Protocol", String(farm.values.protocol || MISSING)],
@@ -1022,180 +1026,98 @@ const ALLOCATION_COLORS = ["#f5a524", "#818cf8", "#f472b6", "#5fd0ae", "#61a5fa"
 const colorAt = (i: number) => ALLOCATION_COLORS[i % ALLOCATION_COLORS.length];
 
 /**
- * Index DTF allocation: live weights against the manager's target model, with Edit targets.
- * Rebalancing (header action) only runs once targets are set.
+ * Index DTF holdings against the indicative allocation set at launch. Each asset's weight is a cap: the manager swaps
+ * freely below it (the rest stays in the base asset) but a buy that would go above it is blocked.
  */
 function IndexAllocation({ farm }: { farm: Farm }) {
-  const signedIn = Boolean(useApp().session);
-  const [editing, setEditing] = useState(false);
   const weights = indexWeights(farm);
-  const flagged = weights.filter((w) => w.flagged);
-  const set = targetsSet(farm);
+  const over = weights.filter((w) => w.flagged);
+  const base = String(farm.values.asset || "USDC");
+  const allocated = weights.reduce((sum, w) => sum + w.current, 0);
   return (
-    <section className="panel index-allocation-panel">
-      <div className="panel-heading">
+    <section className="dtfw-section">
+      <div className="dtfw-section-head">
         <div>
-          <h3>Asset weights vs. target</h3>
-          <p>Compare the live allocation with your target model.</p>
+          <h2>Holdings vs. indicative allocation</h2>
+          <p>Each asset&apos;s cap was set at launch. You can hold less, but can&apos;t buy above it.</p>
         </div>
-        <div className="allocation-head-actions">
-          {set &&
-            (flagged.length ? (
-              <span className="allocation-alert">
-                <Shield size={15} />
-                {flagged.length} asset{flagged.length === 1 ? "" : "s"} over threshold
-              </span>
-            ) : (
-              <Badge tone="mint">ON TARGET</Badge>
-            ))}
-          <button type="button" className={`button ${set ? "" : "primary"}`} onClick={() => (signedIn ? setEditing(true) : requestLogin("You need to log in to manage your DTF"))}>
-            <SlidersHorizontal size={16} /> {set ? "Edit targets" : "Set targets"}
-          </button>
-        </div>
+        <Link className="button small primary" href={farmSwapHref(farm.id, { side: "swap" })}>
+          <ArrowsLeftRight size={14} /> Swap
+        </Link>
       </div>
-      {!set && (
-        <p className="allocation-unset" role="status">
-          <Info size={15} aria-hidden="true" />
-          The target model shows your launch weights. Review and save targets to enable Rebalance.
-        </p>
-      )}
-      <div className="allocation-comparison">
-        <div>
-          <span><i className="current-dot" />Current allocation</span>
-          <strong>100%</strong>
-        </div>
-        <div className="allocation-segments current">
-          {weights.map((w, i) => (
-            <i key={w.asset} style={{ width: `${w.current}%`, background: colorAt(i) }} title={`${w.asset} ${w.current.toFixed(1)}%`}>
-              <span>{w.current >= 12 ? `${w.asset} ${w.current.toFixed(0)}%` : ""}</span>
-            </i>
-          ))}
-        </div>
-        <div>
-          <span><i className="target-dot" />{set ? "Target model" : "Target model · launch weights"}</span>
-          <strong>100%</strong>
-        </div>
-        <div className={`allocation-segments target ${set ? "" : "unset"}`}>
-          {weights.map((w, i) => (
-            <i key={w.asset} style={{ width: `${w.weight}%`, background: colorAt(i) }} title={`${w.asset} ${w.weight.toFixed(1)}%`}>
-              <span>{w.weight >= 7 ? `${w.weight.toFixed(0)}%` : ""}</span>
-            </i>
-          ))}
-        </div>
-      </div>
-      <div className="allocation-assets">
-        {weights.map((w, i) => (
-          <div className={set && w.flagged ? "flagged" : ""} key={w.asset}>
-            <span className="allocation-asset-name">
-              <AssetIcon symbol={w.asset} size={24} />
-              <span>
-                <strong>{w.asset}</strong>
-                <small>{money((w.current / 100) * farm.tvl, true)}</small>
-              </span>
-            </span>
-            <span><small>Current</small><strong>{w.current.toFixed(1)}%</strong></span>
-            <span><small>Target</small><strong>{w.weight.toFixed(1)}%</strong></span>
-            <b style={{ color: set && w.flagged ? "var(--warning)" : colorAt(i) }}>
-              {w.drift >= 0 ? "+" : ""}
-              {w.drift.toFixed(1)}pp
-            </b>
-          </div>
-        ))}
-      </div>
-      {editing && <EditTargetsModal farm={farm} onClose={() => setEditing(false)} />}
-    </section>
-  );
-}
-
-/** Target weights editor: slider and exact % per asset, kept at 100% in total. */
-function EditTargetsModal({ farm, onClose }: { farm: Farm; onClose: () => void }) {
-  const app = useApp();
-  const weights = indexWeights(farm);
-  const initial = weights.map((w) => ({ asset: w.asset, weight: w.weight }));
-  const [targets, setTargets] = useState(initial);
-  const [error, setError] = useState("");
-  const total = Math.round(targets.reduce((sum, t) => sum + t.weight, 0) * 100) / 100;
-  const problem = targetErrors(targets);
-  const changed = targets.some((t, i) => Math.abs(t.weight - initial[i].weight) >= 0.05);
-  const firstTime = !targetsSet(farm);
-
-  function update(index: number, weight: number) {
-    setTargets((list) => setWeight(list, index, weight));
-    setError("");
-  }
-  function save() {
-    try {
-      app.saveFarm(applyTargets(farm, targets));
-      app.toast("Targets saved. Rebalance moves the portfolio to them. Preview only; nothing was sent on-chain.");
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save the targets. Try again.");
-    }
-  }
-  return (
-    <Modal title={firstTime ? "Set target weights" : "Edit target weights"} onClose={onClose} className="targets-modal">
-      <p className="targets-intro">
-        Set the weight each asset should hold. Rebalance then buys and sells to move the portfolio to these targets.
-      </p>
-      <div className="targets-preview" aria-hidden="true">
-        {targets.map((t, i) => (
-          <i key={t.asset} style={{ width: `${t.weight}%`, background: colorAt(i) }} />
-        ))}
-      </div>
-      <ul className="targets-list">
-        {targets.map((t, i) => {
-          const now = weights[i]?.current ?? 0;
-          const delta = t.weight - now;
-          return (
-            <li key={t.asset}>
-              <span className="targets-asset">
-                <AssetIcon symbol={t.asset} size={32} />
-                <span>
-                  <strong>
-                    <i style={{ background: colorAt(i) }} aria-hidden="true" />
-                    {t.asset}
-                  </strong>
-                  <small>Now {now.toFixed(1)}%</small>
+      <div className="panel dtfw-table-wrap">
+        <table className="dtfw-table index-cap-table">
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Value</th>
+              <th>Current</th>
+              <th><LabelTip label="Indicative allocation">{INDICATIVE_NOTE}</LabelTip></th>
+              <th>Room to buy</th>
+              <th><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {weights.map((w) => {
+              const room = (w.headroom / 100) * farm.tvl;
+              return (
+                <tr key={w.asset}>
+                  <td>
+                    <span className="dtfw-market">
+                      <AssetIcon symbol={w.asset} size={22} />
+                      <strong>{w.asset}</strong>
+                    </span>
+                  </td>
+                  <td className="mono">{formatUsdCompact((w.current / 100) * farm.tvl)}</td>
+                  <td>
+                    <span className="dtfw-lev">
+                      <span className={`mono ${w.flagged ? "warning-text" : ""}`}>{w.current.toFixed(1)}%</span>
+                      <span className="dtfw-lev-bar index-cap-bar" aria-hidden="true">
+                        <i style={{ width: `${w.weight ? Math.min(100, (w.current / w.weight) * 100) : 0}%` }} />
+                      </span>
+                    </span>
+                  </td>
+                  <td className="mono">≤ {w.weight.toFixed(w.weight % 1 ? 1 : 0)}%</td>
+                  <td className="mono">{w.flagged ? <span className="warning-text">Above cap</span> : formatUsdCompact(room)}</td>
+                  <td>
+                    <span className="dtfw-row-actions">
+                      {w.flagged || room < 1 ? (
+                        <span className="button small dtfw-buy" aria-disabled="true" title={`${w.asset} is at its ${w.weight}% cap`}>Buy</span>
+                      ) : (
+                        <Link className="button small dtfw-buy" href={farmSwapHref(farm.id, { side: "buy", asset: w.asset })} aria-label={`Buy ${w.asset}`}>Buy</Link>
+                      )}
+                      {w.current > 0.005 ? (
+                        <Link className="button small dtfw-sell" href={farmSwapHref(farm.id, { side: "sell", asset: w.asset })} aria-label={`Sell ${w.asset}`}>Sell</Link>
+                      ) : (
+                        <span className="button small dtfw-sell" aria-disabled="true" title={`This DTF holds no ${w.asset}`}>Sell</span>
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+            <tr>
+              <td>
+                <span className="dtfw-market">
+                  <AssetIcon symbol={base} size={22} />
+                  <strong>{base}</strong>
                 </span>
-              </span>
-              <WeightSlider label={t.asset} value={t.weight} onChange={(v) => update(i, v)} />
-              <small className={`targets-delta ${Math.abs(delta) < 0.05 ? "" : delta > 0 ? "positive" : "negative"}`} title="Change from the current weight">
-                {Math.abs(delta) < 0.05 ? "No change" : `${delta > 0 ? "Buy" : "Sell"} ${Math.abs(delta).toFixed(1)}pp`}
-              </small>
-            </li>
-          );
-        })}
-      </ul>
-      <div className={`targets-total ${problem ? "invalid" : ""}`}>
-        <span>Total</span>
-        <span className="targets-total-tools">
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => {
-              const n = targets.length;
-              const each = Math.round((100 / n) * 10) / 10;
-              setTargets(targets.map((t, i) => ({ ...t, weight: i === n - 1 ? Math.round((100 - each * (n - 1)) * 10) / 10 : each })));
-            }}
-          >
-            Split equally
-          </button>
-          <button type="button" className="text-link" disabled={!changed} onClick={() => setTargets(initial)}>
-            Reset
-          </button>
-          <strong>{total.toFixed(1)}%</strong>
-        </span>
+              </td>
+              <td className="mono">{formatUsdCompact((Math.max(0, 100 - allocated) / 100) * farm.tvl)}</td>
+              <td className="mono">{Math.max(0, 100 - allocated).toFixed(1)}%</td>
+              <td className="mono">—</td>
+              <td className="mono">—</td>
+              <td><span className="dtfw-row-note">Base asset</span></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      {(error || problem) && <p className="field-error" role="alert">{error || problem}</p>}
-      <p className="targets-note">
-        <Info size={14} aria-hidden="true" /> Preview: targets are saved on this DTF in this browser. Nothing is sent on-chain.
+      <p className="dtfw-note">
+        <Info size={14} aria-hidden="true" />{" "}
+        {over.length
+          ? `${over.map((w) => w.asset).join(", ")} rose above its cap with price moves. You can sell or hold it, but not buy more until it's back under.`
+          : "Index DTFs don't rebalance. Swap between assets to change the mix, inside each cap."}
       </p>
-      <div className="modal-actions">
-        <button type="button" className="button" onClick={onClose}>Cancel</button>
-        <button type="button" className="button primary" disabled={Boolean(problem) || (!changed && !firstTime)} onClick={save}>
-          {firstTime && !changed ? "Confirm targets" : "Save targets"} <ArrowRight size={15} />
-        </button>
-      </div>
-    </Modal>
+    </section>
   );
 }

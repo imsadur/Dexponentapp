@@ -113,14 +113,35 @@ export function perpetualHealth(farm: Farm) {
   return { direction, marginHealth, liquidationPrice, fundingRate };
 }
 
+/**
+ * An Index DTF's holdings against its indicative allocation. `weight` is the cap: the most of the DTF (% of NAV) the
+ * asset may hold. The manager can hold less (the rest sits in the base asset) but can't buy above it. `flagged` marks
+ * an asset that price moves have lifted above its cap. Once the manager has swapped, current weights come from the
+ * recorded balances; before that, the demo starts each asset a little under its cap.
+ */
 export function indexWeights(farm: Farm) {
-  const driftPattern = [6, -4, -1, -1];
-  const threshold = numberValue(farm, "rebalanceThreshold", 5);
+  const startUnder = [3, 4, 1, 2];
+  const stored = storedSpotBalances(farm);
+  const storedTotal = stored ? Object.values(stored).reduce((sum, v) => sum + Math.max(0, v), 0) : 0;
   return farm.allocations.map((allocation: Allocation, index) => {
-    const current = numberValue(farm, `currentWeight_${allocation.asset}`, allocation.weight + (driftPattern[index] || 0));
+    const current =
+      stored && storedTotal > 0
+        ? (Math.max(0, stored[allocation.asset] ?? 0) / storedTotal) * 100
+        : numberValue(farm, `currentWeight_${allocation.asset}`, Math.max(0, allocation.weight - (startUnder[index] ?? 1)));
     const drift = current - allocation.weight;
-    return { ...allocation, current, drift, flagged: Math.abs(drift) >= threshold };
+    return { ...allocation, current, drift, headroom: Math.max(0, -drift), flagged: drift > 0.05 };
   });
+}
+
+/** Index weights including the base asset that isn't allocated (sums to 100). */
+export function indexHoldingWeights(farm: Farm): { asset: string; weight: number }[] {
+  const base = String(farm.values.asset || "USDC");
+  const rows = indexWeights(farm).map((w) => ({ asset: w.asset, weight: w.current }));
+  const held = rows.find((r) => r.asset === base);
+  const rest = Math.max(0, 100 - rows.reduce((sum, r) => sum + r.weight, 0));
+  if (held) held.weight += rest;
+  else if (rest > 0.005) rows.push({ asset: base, weight: rest });
+  return rows;
 }
 
 /** Spot balances in USD by asset, once the manager has swapped (stored as JSON on the DTF). */

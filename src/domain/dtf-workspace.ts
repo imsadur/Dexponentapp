@@ -1,5 +1,6 @@
 import type { Farm } from "./strategy";
 import { demoTxId, dtfFromFarm, dtfStats } from "./dtf";
+import { feeEarnings } from "./fee-earnings";
 import { farmFinancialMetrics, indexWeights, perpBalances, perpetualHealth, spotComposition } from "./metrics";
 import { logActivity, managerActivity } from "./manager-activity";
 import { findPerpetualMarket, perpetualPair } from "./trading";
@@ -174,7 +175,7 @@ export function dtfHeadline(farm: Farm, managerName: string, now = Date.now()) {
   const withdrawals = lp.filter((t) => t.type === "Withdrawal");
   const netFlows = deposits.reduce((s, t) => s + t.amount, 0) - withdrawals.reduce((s, t) => s + t.amount, 0);
   const stats = farm.source === "local" ? null : dtfStats(dtfFromFarm(farm, managerName), now);
-  const fees = feeRows(farm, now).reduce((s, r) => s + (r.amount ?? 0), 0);
+  const fees = farm.source === "local" ? 0 : feeEarnings(dtfFromFarm(farm, managerName), now).total;
   return {
     tvl: farm.tvl,
     capacity,
@@ -279,7 +280,7 @@ export function capitalSplit(farm: Farm, now = Date.now()) {
 
 /* ---------------------------- Needs attention ------------------------ */
 
-export type AttentionAction = "reduce" | "review-market" | "bridge" | "rebalance" | "trade" | "view-withdrawals";
+export type AttentionAction = "reduce" | "review-market" | "bridge" | "trade" | "view-withdrawals";
 export type AttentionItem = { id: string; tone: "danger" | "warning" | "info"; title: string; detail: string; action?: { label: string; kind: AttentionAction; market?: string } };
 
 export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
@@ -310,19 +311,19 @@ export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
         id: "collateral",
         tone: "warning",
         title: `Little collateral on ${String(farm.values.venue || "Hyperliquid")}`,
-        detail: `${b.onVenue / b.total < 0.01 ? "Under 1%" : `${Math.round((b.onVenue / b.total) * 100)}%`} of TVL is on the venue. Bridge more to trade.`,
+        detail: `${b.onVenue / b.total < 0.01 ? "Under 1%" : `${Math.round((b.onVenue / b.total) * 100)}%`} of NAV is on the venue. Bridge more to trade.`,
         action: { label: "Bridge assets", kind: "bridge" },
       });
   }
   if (farm.type === "INDEX" && !farm.values.liquidatedAt) {
-    const drifted = indexWeights(farm).filter((w) => w.flagged);
-    if (drifted.length)
+    const over = indexWeights(farm).filter((w) => w.flagged);
+    if (over.length)
       items.push({
-        id: "drift",
-        tone: "warning",
-        title: `${drifted.length} asset${drifted.length === 1 ? "" : "s"} drifted past the rebalance threshold`,
-        detail: drifted.map((w) => `${w.asset} ${w.drift >= 0 ? "+" : ""}${w.drift.toFixed(1)}pp`).join(" · "),
-        action: { label: "Rebalance", kind: "rebalance" },
+        id: "over-cap",
+        tone: "info",
+        title: `${over.length} asset${over.length === 1 ? " is" : "s are"} above the indicative allocation after price moves`,
+        detail: `${over.map((w) => `${w.asset} ${w.current.toFixed(1)}% of ${w.weight.toFixed(1)}% cap`).join(" · ")}. You can't buy more until it's back under.`,
+        action: { label: "Swap", kind: "trade" },
       });
   }
   if (farm.values.liquidatedAt)
@@ -330,8 +331,8 @@ export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
       id: "liquidated",
       tone: "info",
       title: `Fully in ${String(farm.values.asset || "USDC")} after liquidation`,
-      detail: "Rebalance to restore the target weights.",
-      action: { label: "Rebalance", kind: "rebalance" },
+      detail: farm.type === "INDEX" ? "Swap back into the index assets, up to each one's indicative allocation." : "Trade to allocate again.",
+      action: { label: "Swap", kind: "trade" },
     });
   if (farm.type === "SPOT") {
     const base = String(farm.values.asset || "USDC");
@@ -341,7 +342,7 @@ export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
   }
   const capacity = Number(farm.values.capacity) || 0;
   if (capacity > 0 && farm.tvl / capacity >= 0.85)
-    items.push({ id: "capacity", tone: "warning", title: `TVL is at ${Math.round((farm.tvl / capacity) * 100)}% of capacity`, detail: `New deposits stop at ${usd(capacity)}.` });
+    items.push({ id: "capacity", tone: "warning", title: `NAV is at ${Math.round((farm.tvl / capacity) * 100)}% of capacity`, detail: `New deposits stop at ${usd(capacity)}.` });
   const pending = lpTransactions(farm, now).filter((t) => t.type === "Withdrawal" && t.status === "Pending");
   if (pending.length) {
     const total = pending.reduce((s, t) => s + t.amount, 0);
@@ -450,55 +451,4 @@ export function timeAgo(at: string | number, now = Date.now()) {
 
 function usd(n: number) {
   return n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(n % 1_000_000 ? 2 : 0)}M` : n >= 10_000 ? `$${(n / 1000).toFixed(1)}K` : `$${Math.round(n).toLocaleString("en-US")}`;
-}
-
-/* --------------------------- Index targets --------------------------- */
-
-/**
- * An Index DTF rebalances toward target weights the manager has set. Launch weights are a starting
- * point; the manager reviews and saves targets before the first rebalance.
- */
-export function targetsSet(farm: Farm) {
-  return farm.type === "INDEX" && farm.allocations.length > 0 && Boolean(farm.values.targetsSetAt);
-}
-
-/** Why Rebalance is unavailable, or null when it can run. */
-export function rebalanceBlocker(farm: Farm): string | null {
-  if (farm.type !== "INDEX") return "Only Index DTFs rebalance.";
-  if (!targetsSet(farm)) return "Set target weights before rebalancing.";
-  if (!indexWeights(farm).some((w) => Math.abs(w.drift) >= 0.1)) return "Weights already match the targets.";
-  return null;
-}
-
-/** Problems with proposed targets, or null when they can be saved. */
-export function targetErrors(targets: { asset: string; weight: number }[]): string | null {
-  if (!targets.length) return "Add at least one asset.";
-  if (targets.some((t) => !Number.isFinite(t.weight) || t.weight < 0 || t.weight > 100)) return "Each weight must be between 0% and 100%.";
-  const total = Math.round(targets.reduce((s, t) => s + t.weight, 0) * 100) / 100;
-  if (total !== 100) return `Weights add up to ${total}%. They must total 100%.`;
-  return null;
-}
-
-/** Saves new target weights on the DTF and logs the change. Throws with a user-facing message. */
-export function applyTargets(farm: Farm, targets: { asset: string; weight: number }[], now = new Date()): Farm {
-  const error = targetErrors(targets);
-  if (error) throw new Error(error);
-  const before = new Map(farm.allocations.map((a) => [a.asset, a.weight]));
-  const changed = targets.filter((t) => Math.abs((before.get(t.asset) ?? 0) - t.weight) >= 0.05);
-  // Current weights stay where they are; only the targets move, so drift shows what a rebalance will do.
-  const current = Object.fromEntries(indexWeights(farm).map((w) => [`currentWeight_${w.asset}`, w.current]));
-  const next: Farm = {
-    ...farm,
-    allocations: targets.map((t) => ({ ...(farm.allocations.find((a) => a.asset === t.asset) ?? {}), asset: t.asset, weight: t.weight })),
-    values: { ...farm.values, ...current, targetsSetAt: now.toISOString() },
-  };
-  return logActivity(
-    next,
-    {
-      kind: "targets",
-      title: "Target weights updated",
-      detail: changed.length ? changed.map((t) => `${t.asset} ${(before.get(t.asset) ?? 0).toFixed(1)}% → ${t.weight.toFixed(1)}%`).join(", ") : "Launch weights confirmed",
-    },
-    now,
-  );
 }

@@ -343,7 +343,7 @@ function LpView({
       )}
       <div className="overview-metrics capital-metrics positions-metrics">
         <Metric
-          label={<LabelTip label="Portfolio value">Sum of shares × NAV per share across open positions. Positions without a price are left out.</LabelTip>}
+          label={<LabelTip label="Portfolio value">Sum of shares × PPS (price per share) across open positions. Positions without a price are left out.</LabelTip>}
           value={visitor ? MISSING : formatUsd(summary.value)}
           caption={
             visitor ? (failed ? "Couldn't load positions" : "Connect a wallet to see your value") : <>
@@ -454,7 +454,7 @@ function LpView({
                         <Tip
                           tip={
                             r.shares !== null && r.nav !== null && !r.closed
-                              ? `${r.shares.toLocaleString("en-US", { maximumFractionDigits: 6 })} shares × ${formatUsdPrecise(r.nav)} NAV = ${formatUsdPrecise(r.value)}`
+                              ? `${r.shares.toLocaleString("en-US", { maximumFractionDigits: 6 })} shares × ${formatUsdPrecise(r.nav)} PPS = ${formatUsdPrecise(r.value)}`
                               : formatUsdPrecise(r.value)
                           }
                         >
@@ -550,7 +550,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 }
 
 const LP_COLUMNS = ["DTF", "Value", "Net deposited", "P&L", "24h", "APY / Return"];
-const MANAGER_COLUMNS = ["DTF", "TVL", "Return", "Yield generated", "Fees earned", "Claimable", "LPs"];
+const MANAGER_COLUMNS = ["DTF", "NAV", "Return", "Yield generated", "Fees earned", "Claimable", "LPs"];
 
 /** The table's header with a nudge in place of rows, so an empty page keeps its structure. */
 function EmptyTable({ columns, children }: { columns: string[]; children: ReactNode }) {
@@ -617,7 +617,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
     <section className="positions-section" aria-label="DTFs you manage">
       <div className="overview-metrics capital-metrics positions-metrics">
         <Metric
-          label={<LabelTip label="TVL">LP capital across your live DTFs. Not your funds.</LabelTip>}
+          label={<LabelTip label="NAV">Net asset value: LP capital across your live DTFs. Not your funds.</LabelTip>}
           value={show(formatUsdCompact(zero ? 0 : s.aum))}
           caption={!connected ? "Connect a wallet to see your DTFs" : failed ? "Couldn't load your DTFs" : zero ? emptyCaption : `${formatCount(live.length)} live DTF${live.length === 1 ? "" : "s"} · not your funds`}
         />
@@ -628,9 +628,9 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
           caption={!connected ? "For LPs · since launch" : zero ? emptyCaption : "For LPs · since launch"}
         />
         <Metric
-          label={<LabelTip label="Fees earned">Your performance fee on positive yield, since launch. Estimated.</LabelTip>}
+          label={<LabelTip label="Fees earned">Your performance, management, entry and exit fees since launch, less anything paid to Dexponent. Estimated.</LabelTip>}
           value={show(formatUsd(zero ? 0 : s.feesEarned))}
-          caption={!connected ? "Estimated · since launch" : zero ? emptyCaption : s.feesEarned > 0 ? "Estimated · since launch" : "Fees accrue only on positive yield"}
+          caption={!connected ? "Estimated · since launch" : zero ? emptyCaption : "Estimated · since launch"}
         />
         <Metric
           label={<LabelTip label="Claimable">Fees earned minus fees already claimed. Claiming opens once the DTF contract is deployed.</LabelTip>}
@@ -657,7 +657,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
             <ConnectEmpty
               icon={<Stack size={20} />}
               title="Your managed DTFs will show up here"
-              body="Connect the wallet you manage DTFs with to see their TVL, yield and fees."
+              body="Connect the wallet you manage DTFs with to see their NAV, yield and fees."
             >
               <Link className="button" href="/app/farms/new/">
                 <Plus size={15} /> Create DTF
@@ -671,7 +671,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
             <thead>
               <tr>
                 <th scope="col">DTF</th>
-                <th scope="col" className="numeric">TVL</th>
+                <th scope="col" className="numeric">NAV</th>
                 <th scope="col" className="numeric">Return</th>
                 <th scope="col" className="numeric">Yield generated</th>
                 <th scope="col" className="numeric">Fees earned</th>
@@ -693,7 +693,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
                         {!r.live && <span className="positions-pill">{r.farm.status === "READY" ? "Ready" : "Not live"}</span>}
                       </DtfCell>
                     </td>
-                    <td className="numeric" data-label="TVL">
+                    <td className="numeric" data-label="NAV">
                       {r.tvl === null ? notLive : <Tip tip={formatUsdPrecise(r.tvl)}>{formatUsdCompact(r.tvl)}</Tip>}
                     </td>
                     <td className="numeric" data-label="Return">{r.live ? <ReturnCell ret={r.ret} /> : notLive}</td>

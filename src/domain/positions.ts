@@ -4,11 +4,11 @@
  * in both places. All inputs are simulated demo data.
  */
 import { dtfFromFarm, dtfStats, type PublicDtf } from "./dtf";
+import { EMPTY_EARNINGS, feeEarnings, type FeeEarnings } from "./fee-earnings";
 import { flowsFor, heldDtfIds, isLocked, positionValueAt, type DtfPortfolio, type LedgerEntry } from "./dtf-portfolio";
 import {
   concentration,
   lpPositionMetrics,
-  performanceFees,
   returnMetric,
   splitTvlChange,
   type LpPositionMetrics,
@@ -86,6 +86,8 @@ export type ManagerRow = ManagerRowInput & {
   yieldGenerated: number | null;
   /** Largest depositor's share of TVL, percent. */
   topDepositorPct: number | null;
+  /** Fee earnings by type (estimated). `feesEarned` is their total. */
+  fees: FeeEarnings;
 };
 
 export function managerRow(farm: Farm, managerName: string, portfolio: DtfPortfolio, now: number): ManagerRow {
@@ -94,6 +96,7 @@ export function managerRow(farm: Farm, managerName: string, portfolio: DtfPortfo
   const stats = live ? dtfStats(dtf, now) : null;
   const position = portfolio.positions[dtf.id];
   const stake = position && stats ? positionValueAt(position, dtf.apy7d, now, stats.nav) ?? 0 : 0;
+  const fees = stats ? feeEarnings(dtf, now) : EMPTY_EARNINGS;
   let netFlows30d: number | null = null;
   if (stats)
     netFlows30d =
@@ -111,7 +114,8 @@ export function managerRow(farm: Farm, managerName: string, portfolio: DtfPortfo
     aumChange24h: stats && stats.tvl24hAgo > 0 ? splitTvlChange(stats.tvl24hAgo, stats.tvl, stats.change24hPct ?? 0) : null,
     netFlows30d,
     depositors: live ? dtf.lps : 0,
-    feesEarned: stats ? performanceFees(stats.yieldGenerated, dtf.performanceFee) : 0,
+    feesEarned: fees.total,
+    fees,
     // TODO(backend): fees claimed per DTF. Nothing can be claimed in the demo, so claimed is zero.
     feesClaimed: 0,
     stake,

@@ -132,7 +132,7 @@ export function DtfStrategies({ network }: { network: string }) {
         <section className="overview-metrics capital-metrics positions-metrics dtf-stats-card" aria-labelledby="dtf-stats-title">
           <h2 id="dtf-stats-title" className="dtf-card-heading">Stats</h2>
           <Metric
-            label={<LabelTip label="TVL">Total value locked across all live DTFs{network === "All Chains" ? "" : ` on ${network}`}.</LabelTip>}
+            label={<LabelTip label="NAV">Net asset value across all live DTFs{network === "All Chains" ? "" : ` on ${network}`}.</LabelTip>}
             value={formatUsdCompact(totals.tvl)}
             caption={network === "All Chains" ? "All chains" : network}
           />
@@ -255,7 +255,7 @@ export function MyPositionCard({ count, value, change24hPct, pnl, pnlPct }: { co
         </Link>
       </h2>
       <Metric
-        label={<LabelTip label="Net value">Current value of your open positions, at each DTF&apos;s latest NAV. The % is the value-weighted change over the last 24 hours.</LabelTip>}
+        label={<LabelTip label="Net value">Current value of your open positions, at each DTF&apos;s latest PPS. The % is the value-weighted change over the last 24 hours.</LabelTip>}
         value={formatUsd(value)}
         caption={<>{formatSignedPct(change24hPct)} <span className="dtf-yours-period">(24h)</span></>}
       />
@@ -301,7 +301,7 @@ export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Per
         </div>
       </div>
       <dl className="dtf-card-rows">
-        <div><dt>TVL</dt><dd>{formatUsdCompact(dtf.tvl)}</dd></div>
+        <div><dt>NAV</dt><dd>{formatUsdCompact(dtf.tvl)}</dd></div>
         <div><dt>LPs</dt><dd>{formatCount(dtf.lps)}</dd></div>
         <div><dt>Age</dt><dd><DtfAge launchedAt={dtf.launchedAt} now={now} /></dd></div>
         {holding && <div className="dtf-card-position"><dt>My position</dt><dd><PositionValue holding={holding} /></dd></div>}
@@ -319,7 +319,7 @@ function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<
           <tr>
             <th scope="col">DTF</th>
             <th scope="col">Type</th>
-            <th scope="col" className="numeric">TVL</th>
+            <th scope="col" className="numeric">NAV</th>
             <th scope="col" className="numeric">
               <LabelTip label="Return">After fees. APY for DTFs 90+ days old, return since launch for younger ones. The small figure is the last 24h.</LabelTip>
             </th>

@@ -1,6 +1,6 @@
 import type { Farm } from "./strategy";
 import { filledOrders, tokenPrice } from "./trading";
-import { indexWeights, perpBalances, spotComposition } from "./metrics";
+import { indexHoldingWeights, perpBalances, spotComposition } from "./metrics";
 
 /**
  * What the DTF holds and what its manager has done. Preview data: holdings are derived from the
@@ -59,7 +59,7 @@ export function holdingsFor(farm: Farm): Holding[] {
   const weights: { asset: string; weight: number }[] = farm.values.liquidatedAt
     ? [{ asset: base, weight: 100 }]
     : farm.type === "INDEX"
-      ? indexWeights(farm).map((w) => ({ asset: w.asset, weight: w.current }))
+      ? indexHoldingWeights(farm)
       : farm.type === "SPOT"
         ? spotComposition(farm).assets.map((a) => ({ asset: a.asset, weight: a.weight }))
         : [{ asset: base, weight: 100 }];
