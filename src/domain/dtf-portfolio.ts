@@ -151,7 +151,14 @@ function lockFor(current: DtfPosition | undefined, days = 0, now: number) {
   return latest > now ? { lockedUntil: new Date(latest).toISOString() } : {};
 }
 
-type TxOptions = { nav?: number | null; ref?: string };
+type TxOptions = {
+  nav?: number | null;
+  ref?: string;
+  /** Fees taken from a withdrawal, USD. The LP receives the amount minus this. */
+  feeUsd?: number;
+  /** False for a Standard withdrawal request: shares leave the position now, funds arrive when it settles. */
+  credit?: boolean;
+};
 
 function entry(dtfId: string, kind: LedgerEntry["kind"], usd: number, nav: number | null | undefined, now: number, ref = ""): LedgerEntry {
   return { dtfId, kind, usd: cents(usd), shares: validNav(nav) ? usd / nav : null, nav: validNav(nav) ? nav : null, at: new Date(now).toISOString(), ref };
@@ -192,15 +199,35 @@ export function applyDeposit(portfolio: DtfPortfolio, dtf: DtfRef, amount: numbe
   };
 }
 
-export function applyWithdraw(portfolio: DtfPortfolio, dtf: DtfRef, amount: number, now = Date.now(), opts: TxOptions = {}): DtfPortfolio {
+/** What redeeming `amount` takes out of a position: value, cost basis and shares. Null if it can't be priced. */
+export function redemption(portfolio: DtfPortfolio, dtf: DtfRef, amount: number, now = Date.now(), nav?: number | null) {
   const current = portfolio.positions[dtf.id];
   // Never price a withdrawal off a missing NAV.
-  const value = positionValueAt(current, dtf.apy7d, now, opts.nav);
-  if (!current || value === null || value <= 0) return portfolio;
+  const value = positionValueAt(current, dtf.apy7d, now, nav);
+  if (!current || value === null || value <= 0) return null;
   const taken = Math.min(amount, value);
+  return {
+    value,
+    taken,
+    costOut: current.costBasis * (taken / value),
+    shares: current.shares !== undefined ? current.shares * (taken / value) : validNav(nav) ? taken / nav : null,
+  };
+}
+
+/** Days since the first deposit into this DTF (for management-fee estimates). */
+export function heldDays(portfolio: DtfPortfolio, dtfId: string, now = Date.now()) {
+  const first = portfolio.ledger.find((e) => e.dtfId === dtfId && e.kind === "deposit");
+  return first ? Math.max(0, (now - Date.parse(first.at)) / 86_400_000) : 0;
+}
+
+export function applyWithdraw(portfolio: DtfPortfolio, dtf: DtfRef, amount: number, now = Date.now(), opts: TxOptions = {}): DtfPortfolio {
+  const current = portfolio.positions[dtf.id];
+  const out = redemption(portfolio, dtf, amount, now, opts.nav);
+  if (!current || !out) return portfolio;
+  const { value, taken, costOut } = out;
+  const received = cents(taken - Math.min(taken, Math.max(0, opts.feeUsd ?? 0)));
   const remaining = cents(value - taken);
   const positions = { ...portfolio.positions };
-  const costOut = current.costBasis * (taken / value);
   if (remaining < 0.01) delete positions[dtf.id];
   else
     positions[dtf.id] = {
@@ -211,10 +238,44 @@ export function applyWithdraw(portfolio: DtfPortfolio, dtf: DtfRef, amount: numb
       ...(current.shares !== undefined ? { shares: current.shares * (remaining / value) } : {}),
     };
   return {
-    balances: { ...portfolio.balances, [dtf.baseAsset]: cents(balanceOf(portfolio, dtf.baseAsset) + taken) },
+    balances: opts.credit === false ? portfolio.balances : { ...portfolio.balances, [dtf.baseAsset]: cents(balanceOf(portfolio, dtf.baseAsset) + received) },
     positions,
-    realized: cents(portfolio.realized + taken - costOut),
-    ledger: [...portfolio.ledger, entry(dtf.id, "withdraw", taken, opts.nav, now, opts.ref)],
+    realized: cents(portfolio.realized + received - costOut),
+    ledger: [...portfolio.ledger, entry(dtf.id, "withdraw", received, opts.nav, now, opts.ref)],
+  };
+}
+
+/** Pays a settled withdrawal into the wallet balance. */
+export const creditBalance = (portfolio: DtfPortfolio, asset: string, amount: number): DtfPortfolio => ({
+  ...portfolio,
+  balances: { ...portfolio.balances, [asset]: cents(balanceOf(portfolio, asset) + amount) },
+});
+
+/**
+ * Undoes a cancelled Standard request: its shares, value and cost basis go back into the position
+ * and its ledger entry is removed.
+ */
+export function restoreWithdrawal(
+  portfolio: DtfPortfolio,
+  /** `id` is the request id, also used as its ledger ref. */
+  request: { id: string; dtfId: string; grossUsd: number; netUsd: number; costOut: number; shares: number | null },
+  now = Date.now(),
+): DtfPortfolio {
+  const current = portfolio.positions[request.dtfId];
+  return {
+    ...portfolio,
+    realized: cents(portfolio.realized - (request.netUsd - request.costOut)) || 0,
+    ledger: portfolio.ledger.filter((e) => !(e.dtfId === request.dtfId && e.kind === "withdraw" && e.ref === request.id)),
+    positions: {
+      ...portfolio.positions,
+      [request.dtfId]: {
+        costBasis: cents((current?.costBasis ?? 0) + request.costOut),
+        value: cents((current?.value ?? 0) + request.grossUsd),
+        valuedAt: new Date(now).toISOString(),
+        ...(current?.lockedUntil ? { lockedUntil: current.lockedUntil } : {}),
+        ...(request.shares !== null ? { shares: (current?.shares ?? 0) + request.shares } : current?.shares !== undefined ? { shares: current.shares } : {}),
+      },
+    },
   };
 }
 

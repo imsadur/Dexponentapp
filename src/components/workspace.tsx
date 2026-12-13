@@ -102,6 +102,7 @@ import {
 } from "./ui";
 import { useApp } from "./provider";
 import { Wizard, draftProgress } from "./wizard";
+import { ManagerWithdrawals } from "./withdrawal-ui";
 import { relativeTime } from "@/domain/notifications";
 import { SupportCenter, type SupportTarget } from "./support-center";
 import { NotificationsPanel, useNotifications } from "./notifications-panel";
@@ -1133,6 +1134,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
           caption="Estimated · since launch"
         />
       </div>
+      {connected && live.length > 0 && <ManagerWithdrawals dtfs={live.map((row) => row.dtf)} />}
       <div className="dashboard-middle">
         <section className="panel portfolio-panel">
           <div className="panel-heading">

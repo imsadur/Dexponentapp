@@ -833,7 +833,14 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
     rows: [
       R("Base token", String(v.asset)),
       R("Minimum deposit", v.minDeposit === undefined || v.minDeposit === "" ? "—" : `$${Number(v.minDeposit).toLocaleString("en-US")}`),
-      ...pick([["Performance fee", "performanceFee"], ["Management fee", "managementFee"]]),
+      ...pick([
+        ["Performance fee", "performanceFee"],
+        ["Management fee", "managementFee"],
+        ["Entry fee", "entryFee"],
+        ["Exit fee", "exitFee"],
+        ["Instant withdrawal fee", "earlyExitFee"],
+        ["Cooldown", "cooldownDays"],
+      ]),
     ],
   });
   sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore")] });

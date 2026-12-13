@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PERP_SYMBOLS, PERP_VENUES } from "./venues";
+import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_LIMITS_BPS, INSTANT_FEE_MIN_PCT, bpsToPct, type VaultFeeKey } from "./fees";
 
 export type StrategyType = "INDEX" | "SPOT" | "PERPETUAL";
 export type FarmStatus =
@@ -118,6 +119,11 @@ const number = (
   kind: "number",
   step: 0.1,
 });
+/** A vault fee field; its maximum is the vault contract's limit. Fees go in 1 bps (0.01%) steps. */
+const feeField = (key: VaultFeeKey, label: string, unit: string): Field => ({
+  ...number(key, label, 0, bpsToPct(FEE_LIMITS_BPS[key]), unit, true),
+  step: 0.01,
+});
 /** Networks where DTFs can be created. */
 export const NETWORKS = ["Base", "Solana"] as const;
 const LEGACY_NETWORKS = new Set(["Arbitrum", "Ethereum"]);
@@ -138,8 +144,12 @@ const common: Field[] = [
   { ...select("visibility", "Visibility", ["Public", "Private"]), help: "Shown to LPs on the DTF page." },
   select("risk", "Risk profile", ["Balanced", "Conservative", "Aggressive"]),
   number("assumedApr", "Assumed annual gross return", -80, 100, "%", true),
-  number("managementFee", "Management fee", 0, 10, "% / year", true),
-  number("performanceFee", "Performance fee", 0, 50, "% of gains", true),
+  feeField("managementFee", "Management fee", "% / year"),
+  feeField("performanceFee", "Performance fee", "% of gains"),
+  feeField("entryFee", "Entry fee", "%"),
+  feeField("exitFee", "Exit fee", "%"),
+  { ...feeField("earlyExitFee", "Instant withdrawal fee", "%"), min: INSTANT_FEE_MIN_PCT },
+  { ...number("cooldownDays", "Cooldown", COOLDOWN_MIN_DAYS, COOLDOWN_MAX_DAYS, "days", true), step: 1 },
 ];
 const protocolOptions: Record<StrategyType, string[]> = {
   INDEX: ["Uniswap", "Aerodrome", "Jupiter"],
@@ -250,6 +260,10 @@ const baseDefaults: Values = {
   risk: "Balanced",
   managementFee: 1,
   performanceFee: 10,
+  entryFee: 0,
+  exitFee: 0,
+  earlyExitFee: INSTANT_FEE_MIN_PCT,
+  cooldownDays: 7,
   allocationMethod: "Custom Weight",
   rebalance: "Monthly",
   minWeight: 5,
@@ -567,7 +581,7 @@ export function makeFarm(
     network: t.networks[0],
     values: {
       ...t.defaults,
-      // The create flow doesn't ask for a management fee, so new DTFs don't charge one.
+      // New DTFs start without a management fee; the manager can set one in Advanced settings.
       managementFee: 0,
       tokenName: String(t.defaults.name ?? t.name),
       minDeposit: 100,
@@ -595,7 +609,8 @@ export function validateStrategy(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const f of t.fields) {
-    const value = values[f.key];
+    // Drafts saved before a field existed use the template's default for it.
+    const value = values[f.key] ?? t.defaults[f.key];
     if (f.kind === "number" || f.kind === "range") {
       if (
         value === "" ||

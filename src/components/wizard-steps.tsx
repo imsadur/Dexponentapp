@@ -21,6 +21,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
 import { type Farm, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
+import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_TOOLTIPS } from "@/domain/fees";
+import { PENALTY_COPY } from "@/domain/withdrawals";
 import {
   DTF_MAX_LEVERAGE,
   NETWORK_INFO,
@@ -68,6 +70,10 @@ const LAID_OUT = new Set([
   "risk",
   "managementFee",
   "performanceFee",
+  "entryFee",
+  "exitFee",
+  "earlyExitFee",
+  "cooldownDays",
   "protocol",
   "venue",
   "underlying",
@@ -81,7 +87,7 @@ const LAID_OUT = new Set([
   "rebalance",
 ]);
 /** Fields the creation flow doesn't ask for: they keep the template's defaults. */
-export const NOT_ASKED = new Set(["direction", "margin", "managementFee", "capacity"]);
+export const NOT_ASKED = new Set(["direction", "margin", "capacity"]);
 /** Keys the Details step doesn't show, so their template defaults apply as they are. */
 export const hiddenDetailKeys = (t: StrategyTemplate) =>
   new Set(t.fields.filter((f) => !LAID_OUT.has(f.key) || NOT_ASKED.has(f.key)).map((f) => f.key));
@@ -108,6 +114,8 @@ export function detailsErrors(farm: Farm, values: Values): Record<string, string
   if (farm.type === "PERPETUAL" && !parseMarkets(values.markets, values).length) errors.markets = "Add at least one market.";
   const min = Number(values.minDeposit);
   if (!Number.isFinite(min) || min < 1) errors.minDeposit = "Set a minimum deposit of at least $1.";
+  const cooldown = values.cooldownDays;
+  if (cooldown !== undefined && cooldown !== "" && !Number.isInteger(Number(cooldown))) errors.cooldownDays = "Use whole days.";
   return errors;
 }
 
@@ -602,6 +610,7 @@ export function DetailsStep({
 
         <PerformanceFee values={values} set={set} error={errors.performanceFee} t={t} />
 
+        <AdvancedSettings values={values} set={set} errors={errors} t={t} />
       </Section>
 
       <Section eyebrow="Visibility" title="Who can find it">
@@ -905,6 +914,78 @@ export function WeightSlider({ label, value, onChange, min = 0, max = 100 }: { l
         <span>%</span>
       </span>
     </span>
+  );
+}
+
+const ADVANCED_GROUPS: { title: string; sub: string; fields: { key: string; help: string }[]; note?: string }[] = [
+  {
+    title: "Fees",
+    sub: "Management, entry and exit fees start at 0%. The instant withdrawal fee is 5–10%: LPs pay it only to skip the cooldown.",
+    fields: [
+      { key: "managementFee", help: FEE_TOOLTIPS.management },
+      { key: "entryFee", help: FEE_TOOLTIPS.entry },
+      { key: "exitFee", help: FEE_TOOLTIPS.exit },
+      { key: "earlyExitFee", help: FEE_TOOLTIPS.earlyExit },
+    ],
+  },
+  {
+    title: "Withdrawals",
+    sub: "Not a fee: the withdrawal settlement time. Standard withdrawals are completed within it.",
+    fields: [{ key: "cooldownDays", help: `From ${COOLDOWN_MIN_DAYS} to ${COOLDOWN_MAX_DAYS} days. LPs who choose Instant skip it and pay the instant withdrawal fee.` }],
+    note: `You process Standard withdrawal requests from your Overview. ${PENALTY_COPY}`,
+  },
+];
+
+/** Collapsed by default; opens on its own when one of its fields has an error. */
+function AdvancedSettings({ values, set, errors, t }: { values: Values; set: (p: Values) => void; errors: Record<string, string>; t: StrategyTemplate }) {
+  const [open, setOpen] = useState(false);
+  const hasError = ADVANCED_GROUPS.some((g) => g.fields.some((f) => errors[f.key]));
+  return (
+    <details className="ws-advanced" open={open || hasError} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span className="ws-advanced-copy">
+          <strong>Advanced settings</strong>
+          <small>Management, entry, exit and instant withdrawal fees · cooldown</small>
+        </span>
+        <CaretDown size={14} aria-hidden="true" />
+      </summary>
+      <div className="ws-advanced-body">
+        {ADVANCED_GROUPS.map((group) => (
+          <fieldset key={group.title} className="ws-advanced-group">
+            <legend>{group.title}</legend>
+            <p className="ws-help">{group.sub}</p>
+            <div className="ws-grid-2">
+              {group.fields.map(({ key, help }) => {
+                const f = t.fields.find((x) => x.key === key);
+                return f ? <LimitField key={key} field={f} value={values[key] ?? t.defaults[key]} error={errors[key]} help={help} onChange={(v) => set({ [key]: v })} /> : null;
+              })}
+            </div>
+            {group.note && (
+              <p className="ws-note">
+                <Info size={14} aria-hidden="true" />
+                <span>{group.note}</span>
+              </p>
+            )}
+          </fieldset>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** A number field with its allowed range beside the label and its unit inside the input. */
+function LimitField({ field: f, value, error, help, onChange }: { field: Field; value: string | number | undefined; error?: string; help: string; onChange: (v: number | "") => void }) {
+  const id = `ws-${f.key}`;
+  const unit = f.unit === "days" ? " days" : "%";
+  return (
+    <div className="ws-field">
+      <Label htmlFor={id} aside={`${f.min}–${f.max}${unit}`}>{f.label}</Label>
+      <div className="ws-affix" data-invalid={!!error}>
+        <input id={id} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} aria-invalid={!!error} value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
+        <span>{f.unit}</span>
+      </div>
+      {error ? <ErrorText>{error}</ErrorText> : <Help>{help}</Help>}
+    </div>
   );
 }
 

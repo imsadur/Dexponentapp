@@ -51,10 +51,13 @@ import {
   applyWithdraw,
   balanceOf,
   depositError,
+  heldDays,
   isLocked,
   parseAmount,
+  redemption,
   withdrawError,
 } from "@/domain/dtf-portfolio";
+import { accruedFees, dueAtFor, instantLiquidity, withdrawalQuote, type WithdrawalKind, type WithdrawalRequest } from "@/domain/withdrawals";
 import {
   formatCount,
   formatDate,
@@ -67,6 +70,18 @@ import {
   MISSING,
   toneOf,
 } from "@/domain/format";
+import {
+  FEE_TOOLTIPS,
+  COOLDOWN_MAX_DAYS,
+  COOLDOWN_TOOLTIP,
+  formatCooldown,
+  depositFeePct,
+  earlyExitTooltip,
+  estimateShares,
+  formatFeePct,
+  vaultFees,
+  type VaultFees,
+} from "@/domain/fees";
 import { isManagedFarm, lpRow, type LpRow } from "@/domain/positions";
 import { farmDetailHref, strategyHref } from "@/domain/routes";
 import { DtfChart } from "./dtf-chart";
@@ -85,12 +100,33 @@ import { useApp } from "./provider";
 import { PrivateDtfGate, PrivateShareButton, PrivateTag } from "./private-share";
 import { useDtfViewer } from "./use-dtf-viewer";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
+import { useWithdrawals } from "./use-withdrawals";
+import { LpWithdrawalItem, WithdrawOptions, recentRequests, useCancelWithdrawal } from "./withdrawal-ui";
 import { Missing, Pct } from "./positions";
 import { AssetIcon, EmptyState, LabelTip, NetworkIcon, Tip } from "./ui";
 import { PageSkeleton } from "./loaders";
 
-const withdrawHelp = (dtf: PublicDtf) =>
-  `${dtf.lockupDays > 0 ? `Each deposit unlocks ${dtf.lockupDays} days after it is made; a new deposit restarts the lock. ` : ""}Paid from the ${dtf.bufferPct}% buffer. Larger requests are paid as the manager unwinds positions.`;
+/** Cooldown row: the withdrawal settlement time this DTF's manager set. */
+function CooldownRow({ fees }: { fees: VaultFees }) {
+  return (
+    <div>
+      <dt><LabelTip label="Cooldown">{COOLDOWN_TOOLTIP}</LabelTip></dt>
+      <dd>{formatCooldown(fees.cooldownDays)}</dd>
+    </div>
+  );
+}
+
+/** Lock-in row, only for DTFs that have one. */
+function LockInRow({ dtf }: { dtf: PublicDtf }) {
+  if (dtf.lockupDays <= 0) return null;
+  return (
+    <div>
+      <dt><LabelTip label="Lock-in">New deposits can't be withdrawn until the lock-in ends. The cooldown starts after you request a withdrawal.</LabelTip></dt>
+      <dd>{formatCount(dtf.lockupDays)} days</dd>
+    </div>
+  );
+}
+
 
 const shortHash = (value: string, start = 6, end = 4) => `${value.slice(0, start)}…${value.slice(-end)}`;
 const dateLabel = (launchedAt: string) => formatDate(launchedAt);
@@ -204,8 +240,15 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
   const app = useApp();
   // The manager's own Farm, when they're viewing it (only they can share a private DTF).
   const ownFarm = dtf.farmId ? app.myFarms.find((f) => f.id === dtf.farmId) : undefined;
-  const { portfolio, save, connected, loaded } = useDtfPortfolio();
+  const { portfolio, save, connected, loaded, wallet } = useDtfPortfolio();
   const [now, setNow] = useState(() => Date.now());
+  const withdrawals = useWithdrawals();
+  // This wallet's withdrawal requests on this DTF: pending, plus those settled in the last 7 days.
+  const myRequests = useMemo(
+    () => (wallet ? recentRequests(withdrawals.requests.filter((r) => r.dtfId === dtf.id && r.lp.toLowerCase() === wallet.toLowerCase()), withdrawals.now, 7) : []),
+    [withdrawals.requests, withdrawals.now, dtf.id, wallet],
+  );
+  const cancelRequest = useCancelWithdrawal(() => setNow(Date.now()));
   const history = useMemo(() => dtfHistory(dtf, now), [dtf, now]);
   const stats = useMemo(() => dtfStats(dtf, now), [dtf, now]);
   const contract = dtfContract(dtf);
@@ -214,7 +257,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
   // Manager data is gated on the connected wallet owning the DTF, never on the URL.
   const farm = dtf.farmId ? app.myFarms.find((f) => f.id === dtf.farmId && isManagedFarm(f)) : undefined;
   const lp = useMemo(() => lpRow(dtf, portfolio, now, managedIds), [dtf, portfolio, now, managedIds]);
-  const isLP = connected && (Boolean(portfolio.positions[dtf.id]) || lp.entries.length > 0);
+  const isLP = connected && (Boolean(portfolio.positions[dtf.id]) || lp.entries.length > 0 || myRequests.length > 0);
   const [params, setParams] = useState<{ view: Panel | null; action: Mode | null }>({ view: null, action: null });
   useEffect(() => setParams(readParams()), []);
 
@@ -317,7 +360,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
                   save={save}
                   onRecorded={() => setNow(Date.now())}
                 />
-            {isLP && <PositionCard dtf={dtf} row={lp} />}
+            {isLP && <PositionCard dtf={dtf} row={lp} requests={myRequests} now={withdrawals.now} onCancel={cancelRequest} />}
           </div>
           <div className="dtfd-about">
             {/* Manage link only for the DTF's own manager; gated on workspace ownership, not the URL. */}
@@ -445,8 +488,10 @@ function PerformanceSection({ dtf, history }: { dtf: PublicDtf; history: ReturnT
               intraday={range === "24H" || range === "7D"}
               label={`${metricTabs.find((t) => t.id === metric)?.label} over the ${rangeText[range]}`}
               target={target}
+              targetTag={false}
               onHover={setHover}
             />
+            {target && <TargetLegend metric={metric} tone={tone} shown={shown} target={target.points} format={format} />}
           </>
         ) : (
           <div className="dtfd-chart-placeholder">
@@ -459,6 +504,32 @@ function PerformanceSection({ dtf, history }: { dtf: PublicDtf; history: ReturnT
         )}
       </div>
     </section>
+  );
+}
+
+/** Legend under the Return / APY chart: current vs target at the hovered (or latest) point. */
+function TargetLegend({ metric, tone, shown, target, format }: { metric: DtfMetric; tone: "up" | "down"; shown: SeriesPoint; target: SeriesPoint[]; format: (value: number) => string }) {
+  const goal = target.find((p) => p.time === shown.time)?.value ?? target.at(-1)?.value ?? 0;
+  const diff = shown.value - goal;
+  const name = metric === "apy" ? "Target APR" : "Target";
+  return (
+    <div className="dtfd-chart-legend" aria-label="Current compared with target">
+      <span className={`dtfd-legend-item current ${tone}`}>
+        <i aria-hidden="true" /> Current <strong>{format(shown.value)}</strong>
+      </span>
+      <span className="dtfd-legend-item target">
+        <i aria-hidden="true" />{" "}
+        <LabelTip label={name}>
+          {metric === "apy"
+            ? "The manager's yearly target. Returns are not guaranteed."
+            : "Return the DTF would have earned growing exactly at its target APR over this range. Returns are not guaranteed."}
+        </LabelTip>{" "}
+        <strong>{format(goal)}</strong>
+      </span>
+      <span className={`dtfd-legend-diff ${diff < 0 ? "negative" : "positive"}`}>
+        {Math.abs(diff) < 0.005 ? "On target" : `${diff > 0 ? "Ahead of" : "Behind"} target by ${Math.abs(diff).toFixed(2)} pts`}
+      </span>
+    </div>
   );
 }
 
@@ -602,6 +673,7 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
   const copy = useCopy();
   const uploads = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId)?.documents : undefined;
   const docs = dtfDocuments(dtf, uploads);
+  const fees = vaultFees(dtf);
   return (
     <section className="dtfd-section" id="dtf-terms" aria-labelledby="dtf-details-title">
       <div className="dtfd-section-head"><h2 id="dtf-details-title">DTF details</h2></div>
@@ -620,16 +692,28 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
           </div>
         </DetailGroup>
         <DetailGroup title="Terms">
-          {dtf.managementFee > 0 && <div><dt><LabelTip label="Management fee">Charged yearly on TVL.</LabelTip></dt><dd>{formatPct(dtf.managementFee, dtf.managementFee % 1 ? 2 : 0)} / year</dd></div>}
-          <div id="dtf-fees"><dt><LabelTip label="Performance fee">Share of positive yield taken by the manager. Returns shown are after fees.</LabelTip></dt><dd>{formatPct(dtf.performanceFee, dtf.performanceFee % 1 ? 2 : 0)} of gains</dd></div>
           <div><dt>Minimum deposit</dt><dd>{formatCount(minDepositFor(dtf.minDeposit))} {dtf.baseAsset}</dd></div>
           <div><dt><LabelTip label="Visibility">Set by the manager. Public DTFs are open to any LP; private DTFs are shared by the manager.</LabelTip></dt><dd>{dtf.visibility ?? "Public"}</dd></div>
         </DetailGroup>
-        <DetailGroup title="Liquidity">
+        <DetailGroup title="Fees">
           <div>
-            <dt><LabelTip label="Withdrawals">{withdrawHelp(dtf)}</LabelTip></dt>
-            <dd>{dtf.lockupDays > 0 ? `${formatCount(dtf.lockupDays)}-day lock-in` : "Anytime"}</dd>
+            <dt><LabelTip label="Performance fee">{FEE_TOOLTIPS.performance}</LabelTip></dt>
+            <dd>{fees.performanceFee === null ? formatFeePct(null) : `${formatFeePct(fees.performanceFee)} of profits`}</dd>
           </div>
+          <div>
+            <dt><LabelTip label="Management fee">{FEE_TOOLTIPS.management}</LabelTip></dt>
+            <dd>{fees.managementFee === null ? formatFeePct(null) : `${formatFeePct(fees.managementFee)} / year`}</dd>
+          </div>
+          <div><dt><LabelTip label="Entry fee">{FEE_TOOLTIPS.entry}</LabelTip></dt><dd>{formatFeePct(fees.entryFee)}</dd></div>
+          <div><dt><LabelTip label="Exit fee">{FEE_TOOLTIPS.exit}</LabelTip></dt><dd>{formatFeePct(fees.exitFee)}</dd></div>
+          <div>
+            <dt><LabelTip label="Instant withdrawal fee">{earlyExitTooltip(fees.cooldownDays)}</LabelTip></dt>
+            <dd>{fees.earlyExitFee === null ? formatFeePct(null) : `~${formatFeePct(fees.earlyExitFee)}`}</dd>
+          </div>
+        </DetailGroup>
+        <DetailGroup title="Liquidity">
+          <CooldownRow fees={fees} />
+          <LockInRow dtf={dtf} />
           <div><dt><LabelTip label="Liquidity buffer">Share of TVL always kept idle to pay withdrawals.</LabelTip></dt><dd>{dtf.bufferPct}% minimum</dd></div>
           <div><dt>Deposits</dt><dd>Open · no cap</dd></div>
         </DetailGroup>
@@ -661,6 +745,81 @@ function DetailGroup({ title, children }: { title: string; children: ReactNode }
       <h3 id={id}>{title}</h3>
       <dl>{children}</dl>
     </section>
+  );
+}
+
+/** Key facts under the deposit amount: estimated shares, fees and withdrawal terms. */
+function DepositInfo({ dtf, fees, depositFee, shares, nav }: { dtf: PublicDtf; fees: VaultFees; depositFee: number | null; shares: number | null; nav: number | null }) {
+  const sharesText = shares === null ? MISSING : `~${shares.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $${dtf.symbol}`;
+  return (
+    <dl className="dtfd-summary dtfd-deposit-info" aria-label="Deposit summary">
+      <div>
+        <dt>You receive</dt>
+        <dd aria-live="polite">
+          {shares === null || nav === null ? sharesText : (
+            <Tip tip={`Estimate at ${formatUsdPrecise(nav)} NAV per share after fees. The share price can change before you confirm.`}>{sharesText}</Tip>
+          )}
+        </dd>
+      </div>
+      <FeesRow fees={fees} depositFee={depositFee} />
+      <CooldownRow fees={fees} />
+      <LockInRow dtf={dtf} />
+    </dl>
+  );
+}
+
+/** Fees row of the deposit pad: the fee charged on this deposit, with "View fees" opening every vault fee below the row. */
+function FeesRow({ fees, depositFee }: { fees: VaultFees; depositFee: number | null }) {
+  const [open, setOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const popId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (!rowRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const pct = (value: number | null, suffix = "") => (value === null ? MISSING : `${formatFeePct(value)}${suffix}`);
+  const rows: [string, string, string][] = [
+    ["Entry fee", pct(fees.entryFee), FEE_TOOLTIPS.entry],
+    ["Protocol fee", pct(fees.protocolFee), FEE_TOOLTIPS.protocol],
+    ["Exit fee", pct(fees.exitFee), FEE_TOOLTIPS.exit],
+    ["Instant withdrawal fee", fees.earlyExitFee === null ? MISSING : `~${formatFeePct(fees.earlyExitFee)}`, earlyExitTooltip(fees.cooldownDays)],
+    ["Performance fee", pct(fees.performanceFee, " of profits"), FEE_TOOLTIPS.performance],
+    ["Management fee", pct(fees.managementFee, " / year"), FEE_TOOLTIPS.management],
+  ];
+  return (
+    <div className="dtfd-fees-row" ref={rowRef}>
+      <dt><LabelTip label="Fees">{FEE_TOOLTIPS.depositFees}</LabelTip></dt>
+      <dd>
+        {pct(depositFee)}
+        <button type="button" className="dtfd-fee-toggle" aria-expanded={open} aria-controls={popId} onClick={() => setOpen((v) => !v)}>
+          View fees
+        </button>
+      </dd>
+      {open && (
+        <section id={popId} className="dtfd-fee-pop" aria-label="All fees">
+          <dl>
+            {rows.map(([label, value, tip]) => (
+              <div key={label} title={tip}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>Charged on this deposit: <strong>{pct(depositFee)}</strong> (entry + protocol).</p>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -749,7 +908,19 @@ function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
 
 /* ------------------------------ Side column ------------------------------- */
 
-export function PositionCard({ dtf, row }: { dtf: PublicDtf; row: LpRow }) {
+export function PositionCard({
+  dtf,
+  row,
+  requests = [],
+  now = Date.now(),
+  onCancel,
+}: {
+  dtf: PublicDtf;
+  row: LpRow;
+  requests?: WithdrawalRequest[];
+  now?: number;
+  onCancel?: (request: WithdrawalRequest) => void;
+}) {
   const withdrawableDiffers = row.lockedUntil && row.value !== null && row.value > 0;
   return (
     <section className="dtfd-card dtfd-position" aria-labelledby="dtf-position">
@@ -802,11 +973,84 @@ export function PositionCard({ dtf, row }: { dtf: PublicDtf; row: LpRow }) {
           </div>
         )}
       </dl>
+      {requests.length > 0 && (
+        <div className="wd-position" aria-label={`Withdrawals from ${dtf.name}`}>
+          <h3>Withdrawals</h3>
+          <ul className="wd-list">
+            {requests.map((r) => (
+              <LpWithdrawalItem key={r.id} request={r} now={now} onCancel={onCancel} />
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
 
 export type Mode = "deposit" | "withdraw";
+
+/** Withdraw pad summary: shares redeemed, fees, what the LP receives and when. */
+function WithdrawSummary({
+  dtf,
+  fees,
+  kind,
+  amount,
+  nav,
+  valid,
+  cooldownDays,
+  unlocks,
+}: {
+  dtf: PublicDtf;
+  fees: VaultFees;
+  kind: WithdrawalKind;
+  amount: number;
+  nav: number | null;
+  valid: boolean;
+  cooldownDays: number;
+  unlocks?: string;
+}) {
+  const quote = withdrawalQuote(amount, fees, kind);
+  // Rate only, for the resting state before an amount is entered.
+  const rate = withdrawalQuote(1, fees, kind);
+  const asset = dtf.baseAsset;
+  const show = valid && quote !== null;
+  return (
+    <dl className="dtfd-summary">
+      {show && nav !== null && (
+        <div>
+          <dt>Shares redeemed</dt>
+          <dd>
+            <Tip tip={`At ${formatUsdPrecise(nav)} NAV per share`}>
+              ≈ {(amount / nav).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${dtf.symbol}
+            </Tip>
+          </dd>
+        </div>
+      )}
+      {unlocks && <div><dt>Unlocks</dt><dd>{unlockDate(unlocks)}</dd></div>}
+      <div>
+        <dt>
+          <LabelTip label="Fees">
+            {rate ? rate.parts.map((p) => `${p.label} ${formatFeePct(p.pct)}`).join(" + ") + "." : "Fee data unavailable."}
+            {kind === "standard" ? " No instant withdrawal fee on Standard." : ""}
+          </LabelTip>
+        </dt>
+        <dd>{rate === null ? MISSING : show ? `${formatFeePct(quote.feePct)} · ${tokenAmount(quote.feeUsd, asset)}` : formatFeePct(rate.feePct)}</dd>
+      </div>
+      <div>
+        <dt>You receive</dt>
+        <dd aria-live="polite">{show ? `≈ ${tokenAmount(quote.netUsd, asset)}` : MISSING}</dd>
+      </div>
+      <div>
+        <dt>
+          <LabelTip label="Arrives">
+            {kind === "instant" ? "Instant withdrawals are paid at once from the DTF's idle funds." : COOLDOWN_TOOLTIP}
+          </LabelTip>
+        </dt>
+        <dd>{kind === "instant" ? "Now" : `By ${formatDate(Date.now() + cooldownDays * 86_400_000)} · ${formatCooldown(cooldownDays)}`}</dd>
+      </div>
+    </dl>
+  );
+}
 
 const unlockDate = (iso: string) => formatDate(iso);
 
@@ -835,6 +1079,8 @@ export function TradeCard({
 }) {
   const app = useApp();
   const [mode, setMode] = useState<Mode>(initialMode);
+  const [kind, setKind] = useState<WithdrawalKind>("standard");
+  const withdrawals = useWithdrawals();
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -849,17 +1095,34 @@ export function TradeCard({
   const priceMissing = heldValue === null;
   const held = heldValue ?? 0;
   const amount = parseAmount(text);
-  const error =
+  const fees = useMemo(() => vaultFees(dtf), [dtf]);
+  // Instant withdrawals are paid from the DTF's idle funds, so they can't exceed them.
+  const liquidity = instantLiquidity(dtf.tvl, dtfUtilization(dtf));
+  const quote = mode === "withdraw" ? withdrawalQuote(amount, fees, kind) : null;
+  const cooldownDays = Math.max(1, fees.cooldownDays ?? COOLDOWN_MAX_DAYS);
+  const baseError =
     mode === "deposit"
       ? depositError(amount, { balance, asset, min: dtf.minDeposit })
       : priceMissing
         ? "Price unavailable"
         : withdrawError(amount, held, { lockedUntil: position?.lockedUntil });
+  const error =
+    baseError ??
+    (mode === "withdraw"
+      ? kind === "instant" && amount > liquidity
+        ? "Exceeds instant liquidity"
+        : !quote
+          ? "Fee data unavailable"
+          : null
+      : null);
   // "Enter an amount" is the resting state, not a mistake: don't paint the input red for it.
   const invalid = Boolean(error) && text !== "" && error !== "Enter an amount";
   const locked = mode === "withdraw" && isLocked(position);
+  const depositFee = depositFeePct(fees);
+  // Live estimate while typing; "—" for an empty or invalid amount.
+  const shares = mode === "deposit" && !invalid ? estimateShares(amount, nav, fees) : null;
   const pickBase = mode === "deposit" ? balance : held;
-  const verb = mode === "deposit" ? "Deposit" : "Withdraw";
+  const verb = mode === "deposit" ? "Deposit" : kind === "instant" ? "Withdraw instantly" : "Request withdrawal";
 
   function switchMode(next: Mode) {
     if (pending) return;
@@ -882,22 +1145,57 @@ export function TradeCard({
     }
     setPending(true);
     const current = mode;
+    const chosen = kind;
     const value = amount;
     timer.current = window.setTimeout(() => {
       try {
         const now = Date.now();
         const ref = demoHash(`${dtf.id}:${current}:${now}`);
-        save(
-          current === "deposit"
-            ? applyDeposit(portfolio, dtf, value, now, { nav, ref })
-            : applyWithdraw(portfolio, dtf, value, now, { nav, ref }),
-        );
+        if (current === "deposit") {
+          save(applyDeposit(portfolio, dtf, value, now, { nav, ref }));
+          app.notify({ kind: "success", title: "Deposit recorded", body: `${tokenAmount(value, asset)} · ${dtf.name}` });
+        } else {
+          const q = withdrawalQuote(value, fees, chosen);
+          const out = redemption(portfolio, dtf, value, now, nav);
+          if (!q || !out || !app.wallet) throw new Error("unpriced");
+          const instant = chosen === "instant";
+          const requestedAt = new Date(now).toISOString();
+          const request: WithdrawalRequest = {
+            id: ref,
+            dtfId: dtf.id,
+            dtfName: dtf.name,
+            asset,
+            lp: app.wallet,
+            kind: chosen,
+            status: instant ? "completed" : "pending",
+            grossUsd: Math.round(out.taken * 100) / 100,
+            feePct: q.feePct,
+            feeUsd: q.feeUsd,
+            netUsd: q.netUsd,
+            shares: out.shares,
+            nav,
+            costOut: out.costOut,
+            cooldownDays,
+            requestedAt,
+            dueAt: instant ? requestedAt : dueAtFor(now, cooldownDays),
+            ...(instant ? { settledBy: "protocol" as const, settledAt: requestedAt, credited: true } : {}),
+            accrued: accruedFees(out.taken, out.costOut, heldDays(portfolio, dtf.id, now), fees),
+          };
+          // Standard: shares leave the position now; the funds arrive when the request is settled.
+          save(applyWithdraw(portfolio, dtf, value, now, { nav, ref, feeUsd: q.feeUsd, credit: instant }));
+          try {
+            withdrawals.add(request);
+          } catch (error) {
+            save(portfolio);
+            throw error;
+          }
+          app.notify(
+            instant
+              ? { kind: "success", title: "Withdrawal complete", body: `${tokenAmount(q.netUsd, asset)} sent to your wallet · ${dtf.name}` }
+              : { kind: "success", title: "Withdrawal requested", body: `${tokenAmount(q.netUsd, asset)} arrives by ${formatDate(request.dueAt)} · ${dtf.name}` },
+          );
+        }
         onRecorded();
-        app.notify({
-          kind: "success",
-          title: current === "deposit" ? "Deposit recorded" : "Withdrawal recorded",
-          body: `${tokenAmount(value, asset)} · ${dtf.name}`,
-        });
         setText("");
       } catch {
         app.notify({ kind: "error", title: `${current === "deposit" ? "Deposit" : "Withdrawal"} failed`, body: "Nothing was recorded. Allow site storage and try again." });
@@ -924,7 +1222,7 @@ export function TradeCard({
         disabled={!loaded || pending || Boolean(error)}
         aria-describedby={invalid ? errorId : undefined}
       >
-        {pending ? <><SpinnerGap size={16} className="spin" /> {mode === "deposit" ? "Depositing…" : "Withdrawing…"}</> : empty ? verb : error ?? verb}
+        {pending ? <><SpinnerGap size={16} className="spin" /> {mode === "deposit" ? "Depositing…" : kind === "instant" ? "Withdrawing…" : "Submitting request…"}</> : empty ? verb : error ?? verb}
       </button>
     );
   }
@@ -970,6 +1268,7 @@ export function TradeCard({
           <span className="dtfd-token"><AssetIcon symbol={asset} size={20} /> {asset}</span>
         </div>
         {invalid && <span className="sr-only" id={errorId} role="alert">{error}</span>}
+        {mode === "deposit" && <DepositInfo dtf={dtf} fees={fees} depositFee={depositFee} shares={shares} nav={nav} />}
         {app.walletError && !app.wallet && (
           <p className="dtfd-error" role="alert">
             <WarningCircle size={14} /> {app.walletError.startsWith("No browser wallet") ? "No wallet found." : app.walletError}{" "}
@@ -977,29 +1276,30 @@ export function TradeCard({
           </p>
         )}
 
-        <dl className="dtfd-summary">
-          {Number.isFinite(amount) && amount > 0 && nav !== null && !error && (
-            <div>
-              <dt>{mode === "deposit" ? "You receive" : "Shares redeemed"}</dt>
-              <dd>
-                <Tip tip={`At ${formatUsdPrecise(nav)} NAV per share`}>
-                  ≈ {(amount / nav).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${dtf.symbol}
-                </Tip>
-              </dd>
-            </div>
-          )}
-          {mode === "deposit" ? (
-            <div><dt>Withdrawals</dt><dd>{dtf.lockupDays > 0 ? `Lock-in ${dtf.lockupDays} days` : "Anytime"}</dd></div>
-          ) : (
-            <>
-              {position?.lockedUntil && locked ? (
-                <div><dt>Unlocks</dt><dd>{unlockDate(position.lockedUntil)}</dd></div>
-              ) : (
-                <div><dt>You receive</dt><dd>{Number.isFinite(amount) && amount > 0 ? `≈ ${tokenAmount(amount, asset)}` : "—"}</dd></div>
-              )}
-            </>
-          )}
-        </dl>
+        {mode === "withdraw" && (
+          <>
+            <WithdrawOptions
+              kind={kind}
+              onChange={setKind}
+              cooldownDays={fees.cooldownDays}
+              instantFeePct={fees.earlyExitFee}
+              liquidity={liquidity}
+              amount={amount}
+              asset={asset}
+              disabled={!connected || pending || locked}
+            />
+            <WithdrawSummary
+              dtf={dtf}
+              fees={fees}
+              kind={kind}
+              amount={amount}
+              nav={nav}
+              valid={!error}
+              cooldownDays={cooldownDays}
+              unlocks={position?.lockedUntil && locked ? position.lockedUntil : undefined}
+            />
+          </>
+        )}
 
         {cta}
         <p className="dtfd-hint center">

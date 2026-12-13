@@ -27,6 +27,8 @@ import { ConnectWalletButton, ManagerNudge } from "./sign-in-gate";
 import { PreviewScenarioBar } from "./preview-scenarios";
 import { PageSkeleton } from "./loaders";
 import { LabelTip, Metric, NetworkIcon, PageHeading, Tip } from "./ui";
+import { useWithdrawals } from "./use-withdrawals";
+import { LpWithdrawalsPanel } from "./withdrawal-ui";
 
 type TypeFilter = StrategyType | "ALL";
 
@@ -305,6 +307,11 @@ function LpView({
   onRetry: () => void;
 }) {
   const router = useRouter();
+  const withdrawals = useWithdrawals();
+  // Pending withdrawal per DTF for this wallet (shown as a pill on its row).
+  const pendingByDtf = new Map<string, number>();
+  for (const r of withdrawals.requests)
+    if (connected && r.status === "pending" && r.lp.toLowerCase() === wallet.toLowerCase()) pendingByDtf.set(r.dtfId, (pendingByDtf.get(r.dtfId) ?? 0) + r.netUsd);
   const [type, setType] = useState<TypeFilter>("ALL");
   const [query, setQuery] = useState("");
   const [showClosed, setShowClosed] = useState(false);
@@ -368,6 +375,8 @@ function LpView({
           caption="value-weighted · APY or since launch"
         />
       </div>
+
+      {connected && !failed && <LpWithdrawalsPanel wallet={wallet} />}
 
       <div className="positions-table-head">
         <h2>
@@ -435,6 +444,7 @@ function LpView({
                         {r.yourDtf && <span className="positions-pill own">Your DTF</span>}
                         {r.closed && <span className="positions-pill">Closed</span>}
                         {r.lockedUntil && <span className="positions-pill amber">Locked until {shortDate(r.lockedUntil)}</span>}
+                        {pendingByDtf.has(r.dtf.id) && <span className="positions-pill amber">Withdrawing {formatUsd(pendingByDtf.get(r.dtf.id)!)}</span>}
                       </DtfCell>
                     </td>
                     <td className="numeric" data-label="Value">

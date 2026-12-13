@@ -26,19 +26,19 @@ const SECTIONS: Record<StrategyType, Section[]> = {
     { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
     { title: "Market", keys: ["asset", "protocol", "allocationMethod", "rebalance"] },
     { title: "Weight limits", keys: ["minWeight", "maxWeight"] },
-    { title: "Fees", keys: ["managementFee", "performanceFee", "assumedApr"] },
+    { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
   SPOT: [
     { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
     { title: "Market", keys: ["asset", "protocol", "pool", "strategy"] },
     { title: "Yield & limits", keys: ["minApy", "harvest", "rebalanceThreshold", "slippage", "maxExposure"] },
-    { title: "Fees", keys: ["managementFee", "performanceFee", "assumedApr"] },
+    { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
   PERPETUAL: [
     { title: "Basics", keys: ["name", "description", "visibility", "capacity", "asset"] },
     { title: "Position", keys: ["direction", "leverage", "margin", "quoteAsset", "entry", "exit"] },
     { title: "Controls", keys: ["fundingThreshold", "stopLoss", "takeProfit", "maxDrawdown", "rebalanceThreshold"] },
-    { title: "Fees", keys: ["managementFee", "performanceFee", "assumedApr"] },
+    { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
 };
 

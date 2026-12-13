@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { emptyPortfolio, parsePortfolio, portfolioKey, type DtfPortfolio } from "@/domain/dtf-portfolio";
 import { useApp } from "./provider";
+import { PORTFOLIO_EVENT } from "./use-withdrawals";
 
 /** Positions belong to the wallet that made them, not to a sign-in. */
 const walletKey = (address: string) => portfolioKey(`wallet:${address}`);
@@ -47,8 +48,16 @@ export function useDtfPortfolio() {
     const onStorage = (event: StorageEvent) => {
       if (event.key === key) setPortfolio(parsePortfolio(event.newValue));
     };
+    // A settled withdrawal can pay this wallet from another part of the page (same tab).
+    const onLocal = (event: Event) => {
+      if ((event as CustomEvent<{ key: string }>).detail?.key === key) setPortfolio(parsePortfolio(localStorage.getItem(key)));
+    };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(PORTFOLIO_EVENT, onLocal);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(PORTFOLIO_EVENT, onLocal);
+    };
   }, [key, ready, session, attempt]);
 
   /** Reads the positions again (after a failed load). */
@@ -60,6 +69,7 @@ export function useDtfPortfolio() {
       if (!key) throw new Error("Connect a wallet to deposit.");
       localStorage.setItem(key, JSON.stringify(next));
       setPortfolio(next);
+      window.dispatchEvent(new CustomEvent(PORTFOLIO_EVENT, { detail: { key } }));
     },
     [key],
   );

@@ -29,6 +29,7 @@ export function DtfChart({
   intraday,
   label,
   target,
+  targetTag = true,
   onHover,
 }: {
   points: SeriesPoint[];
@@ -39,6 +40,8 @@ export function DtfChart({
   label: string;
   /** Dashed reference line (e.g. target pace), labelled at its right end. */
   target?: { points: SeriesPoint[]; label: string };
+  /** Label the target line at its right end. Off when a legend under the chart names it. */
+  targetTag?: boolean;
   onHover: (point: SeriesPoint | null) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -152,7 +155,7 @@ export function DtfChart({
   return (
     <div className="dtfd-chart-wrap">
       <div ref={container} className="dtfd-chart-canvas" role="img" aria-label={target ? `${label}. ${target.label}` : label} />
-      {target && <span ref={tag} className="dtfd-chart-tag" aria-hidden="true">{target.label}</span>}
+      {target && targetTag && <span ref={tag} className="dtfd-chart-tag" aria-hidden="true">{target.label}</span>}
     </div>
   );
 }

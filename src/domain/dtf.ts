@@ -33,6 +33,13 @@ export type PublicDtf = {
   trending: number;
   managementFee: number;
   performanceFee: number;
+  /** One-time fees in %, from the vault config. Unset = not published yet (shown as "—"). */
+  entryFee?: number;
+  exitFee?: number;
+  /** Extra fee for withdrawing before the cooldown ends, in %. */
+  earlyExitFee?: number;
+  /** Withdrawal cooldown (settlement time) in days, set by the DTF manager. */
+  cooldownDays?: number;
   /** Smallest deposit the manager accepts, in the base token. Unset = platform minimum. */
   minDeposit?: number;
   /** Takes directional (non-hedged) positions. Only meaningful for PERPETUAL. */
@@ -76,7 +83,11 @@ const catalogue: CatalogueRow[] = [
   { id: "dtf-alt-basket", name: "Large Cap Alt Basket", symbol: "LCALT", type: "INDEX", manager: "Meridian Partners", network: "Solana", baseAsset: "USDC", tvl: 520_000, targetApr: 14, bufferPct: 10, lockupDays: 0, apy7d: null, change30d: 1.1, risk: "HIGH", assets: ["SOL", "AVAX", "LINK", "DOGE", "UNI", "AAVE", "ARB", "OP"], lps: 37, launchedAt: "2026-11-19", trending: 42, managementFee: 1, performanceFee: 10 },
 ];
 
+// Demo vault settings for the demo catalogue (like every other catalogue figure).
+const DEMO_ONE_TIME_FEES = { entryFee: 0.5, exitFee: 0.5, earlyExitFee: 5.5, cooldownDays: 7 };
+
 export const demoDtfCatalogue: PublicDtf[] = catalogue.map((d) => ({
+  ...DEMO_ONE_TIME_FEES,
   ...d,
   description: describe(d.type, d.manager, d.network, d.baseAsset),
 }));
@@ -128,6 +139,11 @@ export function farmHoldings(farm: Farm): string[] {
   return [...new Set(assets.filter(Boolean))];
 }
 
+const optionalNumber = (value: unknown) => {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+};
+
 /** Lists an active workspace Farm as a public DTF. */
 export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
   const assets = farmHoldings(farm);
@@ -163,6 +179,11 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     trending: 100,
     managementFee: Number(farm.values.managementFee) || 0,
     performanceFee: Number(farm.values.performanceFee) || 0,
+    // One-time fees and holding period, when the Farm's config sets them (the builder doesn't yet).
+    entryFee: optionalNumber(farm.values.entryFee),
+    exitFee: optionalNumber(farm.values.exitFee),
+    earlyExitFee: optionalNumber(farm.values.earlyExitFee),
+    cooldownDays: optionalNumber(farm.values.cooldownDays),
     minDeposit: Number(farm.values.minDeposit) > 0 ? Number(farm.values.minDeposit) : undefined,
     weights: weights?.length ? weights : undefined,
     audit:
