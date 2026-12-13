@@ -191,4 +191,4 @@ export const sortRequests = (requests: WithdrawalRequest[]) =>
 
 /** Penalty copy, shared by the manager dashboard and the creation flow. */
 export const PENALTY_COPY =
-  "If a request isn't processed before its cooldown ends, Dexponent completes it automatically and you pay a penalty: the performance fee on that withdrawal goes to Dexponent, and its management fee is split 50/50 with Dexponent.";
+  "If a request isn't processed before its cooldown ends, the protocol liquidates holdings to complete it and you pay a penalty: the performance fee on that withdrawal goes to Dexponent, and its management fee is split 50/50 with Dexponent.";

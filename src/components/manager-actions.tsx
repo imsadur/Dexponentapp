@@ -1,9 +1,10 @@
 "use client";
-import { ArrowDown, Info, Warning } from "@phosphor-icons/react";
+import { ArrowDown, ArrowsClockwise, Info, Warning } from "@phosphor-icons/react";
 import { useState, type CSSProperties } from "react";
 import type { Farm } from "@/domain/strategy";
 import { holdingsFor, type ManagerActivity } from "@/domain/manager-activity";
 import { formatUsdCompact } from "@/domain/format";
+import { rebalancePlan } from "@/domain/swap";
 import { AssetIcon } from "./ui";
 
 /**
@@ -115,5 +116,61 @@ export function FarmHoldings({ farm }: { farm: Farm }) {
         </table>
       </div>
     </section>
+  );
+}
+
+/**
+ * Rebalanced: shows the trades that take the DTF back to its indicative allocation, then executes them
+ * (preview: balances update locally and the rebalance is logged in activity; nothing is sent on-chain).
+ */
+export function RebalanceForm({ farm, onCancel, onConfirm }: { farm: Farm; onCancel: () => void; onConfirm: () => void }) {
+  const plan = rebalancePlan(farm);
+  const nothing = plan.tradedUsd < 1;
+  const legs = plan.legs.filter((l) => Math.abs(l.deltaUsd) > 1 || l.target > 0);
+  return (
+    <div className="mgr-form">
+      <p>
+        Trades {farm.name || "this DTF"} back to its indicative allocation. Tokens above their target are sold, tokens below are
+        bought, and tokens outside the allocation are sold to {String(farm.values.asset || "USDC")}.
+      </p>
+      <div className="mgr-table-wrap">
+        <table className="mgr-table rebalance-table">
+          <thead>
+            <tr>
+              <th scope="col">Token</th>
+              <th scope="col" className="numeric">Current</th>
+              <th scope="col" className="numeric">Target</th>
+              <th scope="col" className="numeric">Trade</th>
+            </tr>
+          </thead>
+          <tbody>
+            {legs.map((l) => (
+              <tr key={l.asset}>
+                <td><span className="mgr-chip-inline"><AssetIcon symbol={l.asset} size={18} /> {l.asset}</span></td>
+                <td className="numeric">{l.current.toFixed(1)}%</td>
+                <td className="numeric">{l.target.toFixed(l.target % 1 ? 1 : 0)}%</td>
+                <td className={`numeric ${l.deltaUsd > 1 ? "positive" : l.deltaUsd < -1 ? "negative" : ""}`}>
+                  {Math.abs(l.deltaUsd) <= 1 ? "—" : `${l.deltaUsd > 0 ? "Buy" : "Sell"} ${formatUsdCompact(Math.abs(l.deltaUsd))}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dl className="mgr-estimates">
+        <div><dt>Largest drift</dt><dd>{plan.maxDrift.toFixed(1)}%</dd></div>
+        <div><dt>Value traded</dt><dd>{formatUsdCompact(plan.tradedUsd)}</dd></div>
+        <div><dt>Est. route fee</dt><dd>{formatUsdCompact(plan.feeUsd)}</dd></div>
+      </dl>
+      <p className="mgr-note">
+        <Info size={14} aria-hidden="true" /> Preview environment: reference prices. Balances update here and the rebalance is logged in activity. No transaction is sent.
+      </p>
+      <div className="modal-actions">
+        <button className="button" onClick={onCancel}>Cancel</button>
+        <button className="button primary" disabled={nothing} title={nothing ? "Already at the indicative allocation" : undefined} onClick={onConfirm}>
+          <ArrowsClockwise size={16} /> {nothing ? "Already balanced" : "Rebalance"}
+        </button>
+      </div>
+    </div>
   );
 }

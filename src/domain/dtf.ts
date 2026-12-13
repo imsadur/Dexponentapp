@@ -1,4 +1,4 @@
-import type { Farm, RiskLevel, StrategyType } from "./strategy";
+import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
 
 /**
  * A public DTF (decentralised token fund) listing shown to LPs.
@@ -61,7 +61,7 @@ export type DtfSort = "trending" | "top";
 
 export const DTF_PAGE_SIZE = 9;
 
-const typeName = (type: StrategyType) => (type === "PERPETUAL" ? "Perpetual" : type === "INDEX" ? "Index" : "Spot");
+const typeName = (type: StrategyType) => (type === "PERPETUAL" ? "Perpetual" : type === "INDEX" ? "Index" : type === "DEGEN" ? "Degen" : type === "REBALANCED" ? "Rebalanced" : type === "SUPER" ? "Super" : "Spot");
 
 const describe = (type: StrategyType, manager: string, network: string, base: string) =>
   `${typeName(type)} DTF managed by ${manager} on ${network}, settled in ${base}.`;
@@ -105,6 +105,12 @@ export const dtfManagers: Record<string, { bio: string; since: number }> = {
 export function dtfLongDescription(dtf: PublicDtf) {
   const held = dtf.assets.filter((a) => a !== dtf.baseAsset);
   const list = (held.length ? held : dtf.assets).join(", ");
+  if (dtf.type === "DEGEN")
+    return `${dtf.name} swaps ${dtf.baseAsset} deposits into Solana tokens (${list}), including memecoins and new launches. These tokens are extremely volatile: they can lose most of their value within hours, and liquidity can disappear. You can lose your entire deposit. Each token has an indicative allocation the manager can't buy above.`;
+  if (dtf.type === "SUPER")
+    return `${dtf.name} holds ${list} on Base at target weights set at launch. Its manager has full access: they can swap between supported tokens, rebalance back to the targets, and may also trade leveraged perpetual markets on Hyperliquid. Leverage can magnify losses, so your deposit can fall sharply as well as rise.`;
+  if (dtf.type === "REBALANCED")
+    return `${dtf.name} converts ${dtf.baseAsset} deposits into ${list} on Base, at target weights set at launch. Prices move the mix away from those targets; the manager rebalances it back and can also swap into other supported Base tokens in between. Your deposit moves with the market value of what it holds, so it can fall as well as rise.`;
   if (dtf.type === "INDEX")
     return `${dtf.name} converts ${dtf.baseAsset} deposits into ${list}. Each asset has an indicative allocation: the most of the DTF it can hold. The manager can hold less of an asset, but can't buy above its cap. Your deposit moves with the market value of these assets, so it can fall as well as rise.`;
   if (dtf.type === "SPOT")
@@ -150,7 +156,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
   const lps = Number(farm.values.activeLps) || farm.lpPositions?.length || 0;
   const buffer = Number(farm.values.bufferPct);
   const weights =
-    farm.type === "INDEX"
+    isBasketType(farm.type)
       ? farm.allocations.map((a) => ({ asset: a.asset, weight: a.weight }))
       : farm.type === "SPOT"
         ? Object.keys(farm.values)
@@ -411,7 +417,7 @@ export const INDICATIVE_NOTE = "The DTF manager can't go above this allocation. 
  * Uses the manager's weights when known; otherwise a demo split. Whole percentages that total 100.
  */
 export function indicativeAllocation(dtf: PublicDtf): { asset: string; cap: number }[] {
-  if (dtf.type !== "INDEX") return [];
+  if (!isBasketType(dtf.type)) return [];
   if (dtf.weights?.length) return dtf.weights.map((w) => ({ asset: w.asset, cap: w.weight }));
   const next = rng(`${dtf.id}:allocation`);
   const raw = dtf.assets.map(() => 0.6 + next());
@@ -430,7 +436,7 @@ export function dtfAllocation(dtf: PublicDtf): AllocationRow[] {
   let rows: Omit<AllocationRow, "share">[] = [];
   let weights: number[] = [];
 
-  if (dtf.type === "INDEX") {
+  if (isBasketType(dtf.type)) {
     const caps = indicativeAllocation(dtf);
     weights = caps.map((c) => c.cap);
     rows = caps.map((c) => ({ id: c.asset, label: c.asset, venue: "Spot holding", asset: c.asset, apy: null }));
@@ -663,6 +669,8 @@ export type DtfStats = {
   return30dPct: number;
   /** Positive and negative yield earned on LP capital since launch, USD. */
   yieldGenerated: number;
+  /** The part of `yieldGenerated` earned in the last 30 days, USD. */
+  yield30d: number;
 };
 
 const statsCache = new Map<string, DtfStats>();
@@ -680,13 +688,18 @@ export function dtfStats(dtf: PublicDtf, now = Date.now()): DtfStats {
   let peak = 0;
   let drawdown = 0;
   let generated = 0;
+  let generated30d = 0;
+  const month = at(720);
   for (let i = 0; i < live.length; i += 1) {
     peak = Math.max(peak, live[i].price);
     drawdown = Math.max(drawdown, 1 - live[i].price / peak);
-    if (i > 0) generated += live[i - 1].tvl * (live[i].price / live[i - 1].price - 1);
+    if (i > 0) {
+      const step = live[i - 1].tvl * (live[i].price / live[i - 1].price - 1);
+      generated += step;
+      if (live[i].time > month.time) generated30d += step;
+    }
   }
   const day = at(24);
-  const month = at(720);
   const stats: DtfStats = {
     nav: Number.isFinite(nav) && nav > 0 ? nav : null,
     ageDays: ageInDays(dtf.launchedAt, now),
@@ -698,6 +711,7 @@ export function dtfStats(dtf: PublicDtf, now = Date.now()): DtfStats {
     tvl30dAgo: month.live ? month.tvl : 0,
     return30dPct: month.live ? (last.price / month.price - 1) * 100 : (last.price / launch.price - 1) * 100,
     yieldGenerated: generated,
+    yield30d: generated30d,
   };
   if (statsCache.size > 500) statsCache.clear();
   statsCache.set(key, stats);

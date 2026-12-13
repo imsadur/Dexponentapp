@@ -8,13 +8,16 @@ import {
   Check,
   CheckCircle as CheckCircle2,
   Clock,
-  FileDoc as FileCheck2,
   FloppyDisk as Save,
   Info,
+  WarningOctagon,
   X,
 } from "@phosphor-icons/react";
 import {
   families,
+  FEATURE_LABELS,
+  farmFeatures,
+  isBasketType,
   makeFarm,
   riskFor,
   simulate,
@@ -37,6 +40,8 @@ import { detailsErrors, DetailsStep, hiddenDetailKeys, NOT_ASKED, IDENTITY_KEYS,
 import { accessKey, type AccessRecord } from "@/domain/access";
 import { useAccessStatus } from "./notifications-panel";
 import { PageSkeleton } from "./loaders";
+import { DegenRiskAlert } from "./degen-risk";
+import { StrategyGraphic } from "./strategy-graphics";
 
 import {
   Badge,
@@ -46,7 +51,6 @@ import {
   money,
   NetworkIcon,
   Notice,
-  StrategyIcon,
   TemplateIcon,
 } from "./ui";
 
@@ -461,35 +465,47 @@ export function Wizard({ farmId }: { farmId?: string }) {
       </div>
       {step === 0 && (
         <div className={`strategy-selection-stage ${type ? "has-selection" : ""}`}>
+          {/* Card grid, three per row: network, graphic, name, what it does. */}
           <div className="family-grid creation-families">
             {families.map((f) => (
               <button
                 key={f.type}
+                type="button"
                 aria-pressed={type === f.type}
                 className={`family-card ${f.type.toLowerCase()} ${type === f.type ? "selected" : ""}`}
                 onClick={() => chooseType(f.type)}
               >
                 <div className="card-top">
-                  <span className="icon-tile">
-                    <StrategyIcon type={f.type} size={27} />
+                  <span className="family-meta">
+                    <span className="family-network">
+                      <NetworkIcon network={f.network} size={16} />
+                      {f.network}
+                    </span>
+                    {f.type === "SUPER" && <span className="family-network">+ Hyperliquid</span>}
+                    {f.type === "DEGEN" && (
+                      <span className="family-risk">
+                        <WarningOctagon size={12} weight="fill" aria-hidden="true" /> High risk
+                      </span>
+                    )}
                   </span>
-                  <span className="selection-dot">
+                  <span className="selection-dot" aria-hidden="true">
                     {type === f.type && <Check size={13} />}
                   </span>
                 </div>
                 <div className="family-illustration strategy-card-detail">
-                  <StrategyMini type={f.type} />
+                  <StrategyGraphic type={f.type} />
                 </div>
                 <h2>{f.title}</h2>
                 <p className="strategy-card-detail">{f.description}</p>
-                <div className="family-use strategy-card-detail">{f.use}</div>
               </button>
             ))}
           </div>
+          {type === "DEGEN" && <DegenRiskAlert />}
         </div>
       )}
       {stage === 3 && farm && t && (
         <div className="review-deploy">
+          {farm.type === "DEGEN" && <DegenRiskAlert />}
           {underReview && (
             <div className="review-pending" role="status">
               <Clock size={22} aria-hidden="true" />
@@ -614,7 +630,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
                     {String(values.name || "").trim() || "Untitled DTF"}
                   </h2>
                   <p>
-                    <span className={`dtf-type ${farm.type.toLowerCase()}`}>{farm.type === "PERPETUAL" ? "Perp" : farm.type === "INDEX" ? "Index" : "Spot"}</span>
+                    <span className={`dtf-type ${farm.type.toLowerCase()}`}>{farm.type === "PERPETUAL" ? "Perp" : typeName[farm.type]}</span>
                     <span className="dtf-card-network" title={farm.network}>
                       <NetworkIcon network={farm.network} size={14} />
                       <span className="sr-only">{farm.network}</span>
@@ -651,7 +667,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
                     <div><dt>Base token</dt><dd className="token-line"><AssetIcon symbol={String(values.asset)} size={16} />{String(values.asset)}</dd></div>
                   </>
                 )}
-                {farm.type === "INDEX" && (
+                {isBasketType(farm.type) && (
                   <div><dt>Assets</dt><dd><AssetList symbols={allocations.map((a) => a.asset)} size={16} /></dd></div>
                 )}
                 <div><dt>Performance fee</dt><dd>{`${values.performanceFee}%`}</dd></div>
@@ -715,7 +731,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
     </div>
   );
 }
-const typeName: Record<StrategyType, string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual" };
+const typeName: Record<StrategyType, string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual", DEGEN: "Degen", REBALANCED: "Rebalanced", SUPER: "Super" };
 
 function ReadyItem({ done, action, children }: { done: boolean; action?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -802,8 +818,17 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
             ],
           };
   const sections: ReviewSection[] = [market];
-  if (farm.type === "INDEX")
-    sections.push({ title: "Indicative allocation", step: 2, rows: allocations.map((a) => R(a.asset, `Up to ${a.weight}%`)) });
+  if (isBasketType(farm.type))
+  if (farm.type === "SUPER")
+    sections.push({
+      title: "Manager features",
+      step: 2,
+      rows: [
+        R("Turned on", farmFeatures(farm).map((f) => FEATURE_LABELS[f].title).join(" · ") || "None"),
+        ...(farmFeatures(farm).includes("perps") ? [R("Max perp leverage", `${Number(farm.values.leverage) || 1}× on Hyperliquid`)] : []),
+      ],
+    });
+    sections.push({ title: "Indicative allocation", step: 2, rows: allocations.map((a) => R(a.asset, farm.type === "REBALANCED" || farm.type === "SUPER" ? `Target ${a.weight}%` : `Up to ${a.weight}%`)) });
   const sizing: ReviewSection = {
     title: farm.type === "PERPETUAL" ? "Leverage" : "Capital",
     step: 2,
@@ -847,32 +872,3 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
   return sections;
 }
 
-function StrategyMini({ type }: { type: StrategyType }) {
-  return type === "INDEX" ? (
-    <div className="mini-index">
-      <AssetIcon symbol="WBTC" size={34} />
-      <AssetIcon symbol="ETH" size={34} />
-      <AssetIcon symbol="USDC" size={34} />
-      <div />
-      <span className="mini-base">
-        <LayersIcon />
-      </span>
-    </div>
-  ) : type === "SPOT" ? (
-    <div className="mini-spot">
-      {[25, 42, 37, 65, 59, 85, 100].map((h, i) => (
-        <span key={i} style={{ height: h }} />
-      ))}
-    </div>
-  ) : (
-    <div className="mini-perp">
-      <svg viewBox="0 0 220 110" aria-hidden="true">
-        <path d="M0 75L35 65L65 80L100 40L135 52L165 20L210 30" />
-        <path d="M0 35L35 45L65 30L100 70L135 58L165 90L210 80" />
-      </svg>
-    </div>
-  );
-}
-function LayersIcon() {
-  return <FileCheck2 size={18} />;
-}

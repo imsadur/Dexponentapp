@@ -107,6 +107,7 @@ import { LpWithdrawalItem, WithdrawOptions, recentRequests, useCancelWithdrawal 
 import { Missing, Pct } from "./positions";
 import { AssetIcon, EmptyState, LabelTip, NetworkIcon, Tip } from "./ui";
 import { PageSkeleton } from "./loaders";
+import { DegenRiskAlert } from "./degen-risk";
 
 /** Cooldown row: the withdrawal settlement time this DTF's manager set. */
 function CooldownRow({ fees }: { fees: VaultFees }) {
@@ -308,6 +309,8 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
               </div>
             </dl>
           </header>
+
+          {dtf.type === "DEGEN" && <DegenRiskAlert variant="lp" />}
 
           <dl className="dtfd-stats three">
             <div>
@@ -539,8 +542,8 @@ function TargetLegend({ metric, tone, shown, target, format }: { metric: DtfMetr
 
 function AllocationSection({ dtf }: { dtf: PublicDtf }) {
   const rows = useMemo(() => dtfAllocation(dtf), [dtf]);
-  const caps = useMemo(() => new Map(indicativeAllocation(dtf).map((c) => [c.asset, c.cap])), [dtf]);
-  const capped = caps.size > 0;
+  const caps = useMemo(() => indicativeAllocation(dtf), [dtf]);
+  const capped = caps.length > 0;
   const hasRates = rows.some((row) => row.apy !== null);
   return (
     <section className="dtfd-section" aria-labelledby="dtf-allocation">
@@ -548,17 +551,38 @@ function AllocationSection({ dtf }: { dtf: PublicDtf }) {
         <h2 id="dtf-allocation">Allocation</h2>
       </div>
       <div className="dtfd-table-wrap">
+        {capped ? (
+          // Index DTFs: only the indicative allocation set at creation (each asset's maximum).
+          <table className="dtfd-table">
+            <thead>
+              <tr>
+                <th scope="col">Asset</th>
+                <th scope="col" className="numeric">
+                  Allocation <LabelTip label="(Indicative)">{INDICATIVE_NOTE}</LabelTip>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {caps.map((cap) => (
+                <tr key={cap.asset}>
+                  <td>
+                    <span className="dtfd-market">
+                      <AssetIcon symbol={cap.asset} size={26} />
+                      <span><strong>{cap.asset}</strong></span>
+                    </span>
+                  </td>
+                  <td className="numeric"><strong className="dtfd-cap">{dtf.type === "REBALANCED" || dtf.type === "SUPER" ? `Target ${cap.cap}%` : `Up to ${cap.cap}%`}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
         <table className="dtfd-table">
           <thead>
             <tr>
-              <th scope="col">Market</th>
+              <th scope="col">Asset</th>
               {hasRates && <th scope="col" className="numeric">APY</th>}
-              <th scope="col" className="numeric">Share</th>
-              {capped && (
-                <th scope="col" className="numeric">
-                  <LabelTip label="Indicative allocation">{INDICATIVE_NOTE}</LabelTip>
-                </th>
-              )}
+              <th scope="col" className="numeric">Allocation</th>
             </tr>
           </thead>
           <tbody>
@@ -574,20 +598,16 @@ function AllocationSection({ dtf }: { dtf: PublicDtf }) {
                 <td className="numeric">
                   <span className="dtfd-share"><strong>{row.share.toFixed(2)}%</strong><small>{formatUsdCompact((row.share / 100) * dtf.tvl)}</small></span>
                 </td>
-                {capped && (
-                  <td className="numeric">
-                    {caps.has(row.asset) && row.id !== "idle" ? <strong className="dtfd-cap">Up to {caps.get(row.asset)}%</strong> : <span className="muted">—</span>}
-                  </td>
-                )}
               </tr>
             ))}
           </tbody>
         </table>
+        )}
       </div>
       {capped && (
         <p className="dtfd-cap-note" role="note">
           <Info size={15} aria-hidden="true" />
-          <span><strong>Indicative allocation is a maximum.</strong> {INDICATIVE_NOTE} The rest is held in {dtf.baseAsset}.</span>
+          <span><strong>Indicative allocation is a maximum.</strong> {INDICATIVE_NOTE} Capital not in these assets is held in {dtf.baseAsset}.</span>
         </p>
       )}
       <p className="dtfd-note"><Info size={13} /> {hasRates ? "Market rates are shown before DTF fees." : "Spot holdings earn price movement rather than yield."}</p>

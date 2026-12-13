@@ -1,4 +1,4 @@
-import type { Farm } from "./strategy";
+import { hasFeature, type Farm } from "./strategy";
 
 export type PerpetualMarket = {
   base: string;
@@ -54,15 +54,28 @@ export const marketPair = (market: Pick<PerpetualMarket, "base" | "quote">) =>
 
 const STABLES = new Set(["USDC", "USDT", "DAI", "USDE", "PYUSD"]);
 export const isStable = (symbol: string) => STABLES.has(symbol.toUpperCase());
-/** Reference USD price for a token (stables at $1, wrapped BTC/ETH at the underlying). Preview data. */
+/**
+ * Reference prices for Solana tokens without a perp market here (Degen DTFs). Preview data, not live quotes:
+ * [USD price, 24h change %].
+ */
+const SOLANA_REFERENCE: Record<string, [number, number]> = {
+  JUP: [0.92, 3.4], BONK: [0.0000238, -6.8], WIF: [1.42, 9.1], POPCAT: [0.61, -4.2], PENGU: [0.031, 12.5],
+  TRUMP: [9.8, -2.7], FARTCOIN: [0.94, 15.3], MEW: [0.0052, -8.9], BOME: [0.0031, 4.6], PNUT: [0.27, -11.4],
+  RAY: [3.1, 2.2], JTO: [2.35, 1.1], PYTH: [0.16, -1.9], ORCA: [2.6, 0.8], RENDER: [4.9, 3.7], HNT: [3.4, -0.6], W: [0.11, 2.9],
+  // Base tokens without a perp market here (Rebalanced DTFs). Same caveat: reference data for the preview.
+  AERO: [1.12, 2.6], UNI: [9.8, 1.4], AAVE: [285.4, 0.9], COMP: [58.4, -0.8], MORPHO: [2.05, 4.2], VIRTUAL: [1.62, -3.5], WELL: [0.042, 3.1],
+};
+/** Reference USD price for a token (stables at $1, wrapped BTC/ETH incl. cbBTC/cbETH at the underlying). Preview data. */
 export function tokenPrice(symbol: string): number | null {
   if (isStable(symbol)) return 1;
-  return findPerpetualMarket(`${symbol.toUpperCase().replace(/^W(?=BTC|ETH)/, "")}/USDC`)?.price ?? null;
+  const key = symbol.toUpperCase();
+  return findPerpetualMarket(`${key.replace(/^(W|CB)(?=BTC|ETH)/, "")}/USDC`)?.price ?? SOLANA_REFERENCE[key]?.[0] ?? null;
 }
 /** 24h change in percent for a token, from the same reference markets. */
 export function tokenChange(symbol: string): number {
   if (isStable(symbol)) return 0;
-  return findPerpetualMarket(`${symbol.toUpperCase().replace(/^W(?=BTC|ETH)/, "")}/USDC`)?.change ?? 0;
+  const key = symbol.toUpperCase();
+  return findPerpetualMarket(`${key.replace(/^(W|CB)(?=BTC|ETH)/, "")}/USDC`)?.change ?? SOLANA_REFERENCE[key]?.[1] ?? 0;
 }
 
 export function findPerpetualMarket(pair: string) {
@@ -121,8 +134,8 @@ export function perpetualPair(farm: Farm) {
 }
 
 export function placeDemoOrder(farm: Farm, order: DemoOrder): Farm {
-  if (farm.type !== "PERPETUAL")
-    throw new Error("Trading is available only for Perpetual DTFs.");
+  if (farm.type !== "PERPETUAL" && !(farm.type === "SUPER" && hasFeature(farm, "perps")))
+    throw new Error("Perp trading is available only for Perpetual DTFs and Super DTFs with perps turned on.");
   if (farm.status !== "ACTIVE")
     throw new Error("Resume this DTF before placing a trade.");
   if (!Number.isFinite(order.size) || order.size <= 0)

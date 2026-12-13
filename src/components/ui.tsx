@@ -25,6 +25,9 @@ import {
   Percent,
   Target,
   Umbrella,
+  ArrowsClockwise,
+  Crown,
+  Fire,
   type Icon,
 } from "@phosphor-icons/react";
 import {
@@ -52,8 +55,13 @@ import {
   TokenPYUSD,
   TokenRAY,
   TokenUSDE,
+  TokenPOPCAT,
+  TokenHNT,
+  TokenRNDR,
+  ExchangeHyperliquid,
 } from "@web3icons/react";
 import {
+  isBasketType,
   type Allocation,
   type RiskLevel,
   type StrategyType,
@@ -89,6 +97,9 @@ const TOKEN_LOGOS: Partial<Record<string, typeof TokenAAVE>> = {
   PYUSD: TokenPYUSD,
   RAY: TokenRAY,
   USDE: TokenUSDE,
+  POPCAT: TokenPOPCAT,
+  HNT: TokenHNT,
+  RENDER: TokenRNDR,
 };
 
 export function Brand() {
@@ -151,6 +162,8 @@ export function NetworkIcon({ network, size = 24 }: { network: string; size?: nu
     >
       {logos[network] ? (
         <img src={logos[network]} alt="" />
+      ) : network === "Hyperliquid" ? (
+        <ExchangeHyperliquid variant="background" size={size} />
       ) : (
         <Layers3 size={Math.max(12, size - 8)} />
       )}
@@ -171,6 +184,9 @@ const TEMPLATE_ICONS: Record<string, Icon> = {
   "funding-capture": Percent,
   "market-neutral": Target,
   "hedged-yield": Umbrella,
+  "solana-degen": Fire,
+  "rebalanced-base": ArrowsClockwise,
+  "super-base": Crown,
 };
 
 /** Icon for a template, falling back to its strategy type icon. */
@@ -190,6 +206,12 @@ export function StrategyIcon({
     <Layers3 size={size} />
   ) : type === "SPOT" ? (
     <TrendingUp size={size} />
+  ) : type === "DEGEN" ? (
+    <Fire size={size} />
+  ) : type === "REBALANCED" ? (
+    <ArrowsClockwise size={size} />
+  ) : type === "SUPER" ? (
+    <Crown size={size} />
   ) : (
     <Zap size={size} />
   );
@@ -557,6 +579,12 @@ export function StrategyFlow({
   const steps =
     type === "INDEX"
       ? ["Indicative allocation", "Capped swaps"]
+      : type === "DEGEN"
+        ? ["Solana tokens", "Swaps on Jupiter"]
+      : type === "REBALANCED"
+        ? ["Target allocation", "Swap & rebalance"]
+      : type === "SUPER"
+        ? ["Target allocation", "Swap, rebalance & perps"]
       : type === "SPOT"
         ? [String(values.strategy || "Lending"), "Harvest & compound"]
         : [
@@ -594,7 +622,7 @@ export function StrategyFlow({
           <strong>{steps[0]}</strong>
         </div>
       </div>
-      {type === "INDEX" ? (
+      {isBasketType(type) ? (
         <>
           <div className="flow-branches" />
           <div className="asset-branches">

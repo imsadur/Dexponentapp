@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ChartLineUp as Activity,
+  ArrowsClockwise,
   ArrowsLeftRight,
   Bridge,
   CurrencyCircleDollar,
@@ -52,6 +53,7 @@ import {
 import { PerpTradingChart } from "@/components/perp-trading-chart";
 import {
   families,
+  hasFeature,
   simulate,
   templateById,
   templates,
@@ -126,14 +128,13 @@ import {
   MISSING,
   toneOf,
 } from "@/domain/format";
-import { dtfHistory, dtfStats } from "@/domain/dtf";
+import { dtfHistory } from "@/domain/dtf";
 import { managerRows, type ManagerRow } from "@/domain/positions";
 import { managerSummary } from "@/domain/position-metrics";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
-import { FarmHoldings, LiquidateForm } from "./manager-actions";
+import { FarmHoldings, LiquidateForm, RebalanceForm } from "./manager-actions";
 import { PerpBridge, SpotSwap } from "./swap-pages";
-import { EarningsCard, useEarnings } from "./earnings-card";
-import type { PublicDtf } from "@/domain/dtf";
+import { KeyStatsRow } from "./key-stats";
 import { WalletSwap } from "./wallet-swap";
 import { WalletSettings } from "./wallet-settings";
 import { TeamSettings } from "./team-settings";
@@ -142,9 +143,9 @@ import { IdleGuard, SecurityPanel, VerifyHost } from "./security-settings";
 import { LOGIN_PROMPT_EVENT, SignInDialog, loginMessageFor, type LoginPrompt } from "./sign-in-dialog";
 import { chainFor } from "@/domain/uniswap";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
-import { venueOf } from "@/domain/swap";
+import { applyRebalance, venueOf } from "@/domain/swap";
 import { PreviewScenarioBar } from "./preview-scenarios";
-import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, OverviewTab, TransactionsTab, type DtfTab } from "./manage-dtf";
+import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, OverviewTab, TransactionsTab, WithdrawalsTab, type DtfTab } from "./manage-dtf";
 import { type AttentionAction, type LedgerKind } from "@/domain/dtf-workspace";
 import { BrandLoader, OfflineBanner, PagePreviewBar, PageSkeleton, StatusPage, isPagePreview, type SkeletonVariant } from "./loaders";
 import { logActivity, type ManagerActivity } from "@/domain/manager-activity";
@@ -1041,10 +1042,6 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
   const live = rows.filter((row) => row.live);
   const liveDtfs = useMemo(() => rows.filter((row) => row.live).map((row) => row.dtf), [rows]);
   const aum = summary.aum;
-  const aum30dAgo = live.reduce((sum, row) => sum + dtfStats(row.dtf, now).tvl30dAgo, 0);
-  // No live DTFs (or no wallet): show zeros rather than dashes, with a nudge below.
-  const aumChange = live.length ? aum - aum30dAgo : 0;
-  const aumChangePct = aumChange !== null && aum30dAgo > 0 ? (aumChange / aum30dAgo) * 100 : null;
   const series = useMemo(() => aumSeries(rows, now, range), [rows, now, range]);
   const values = series.map((point) => point.value);
   const first = values[0] ?? 0;
@@ -1111,37 +1108,13 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
           </Link>
         </OverviewBanner>
       ) : null}
-      <div className="overview-metrics capital-metrics positions-metrics">
-        <Metric
-          label={<LabelTip label="AUM">Total NAV across your live DTFs.</LabelTip>}
-          value={connected ? formatUsdCompact(aum) : MISSING}
-          caption={connected ? `${formatCount(live.length)} active DTF${live.length === 1 ? "" : "s"}` : "Connect a wallet to see your DTFs"}
-        />
-        <Metric
-          label={<LabelTip label="AUM change · 30D">Change in NAV over the last 30 days, from LP flows and performance together.</LabelTip>}
-          value={connected ? formatSignedUsd(aumChange, true) : MISSING}
-          tone={connected ? toneOf(aumChange) : undefined}
-          caption={connected ? <><span className={toneOf(aumChangePct) ?? ""}>{formatSignedPct(aumChangePct ?? 0)}</span> 30D</> : "LP flows and performance"}
-        />
-        <Metric
-          label={<LabelTip label="Net flows · 30D">LP deposits minus withdrawals over the last 30 days.</LabelTip>}
-          value={connected ? formatSignedUsd(live.length ? summary.netFlows30d : 0, true) : MISSING}
-          tone={connected ? toneOf(live.length ? summary.netFlows30d : 0) : undefined}
-          caption="Deposits minus withdrawals"
-        />
-        <Metric
-          label={<LabelTip label="Fees earned">Estimated performance, management, entry and exit fees since launch, at each DTF&apos;s configured rates. Not yet claimed.</LabelTip>}
-          value={connected ? formatUsdCompact(live.length ? summary.feesEarned : 0) : MISSING}
-          caption="Estimated · since launch"
-        />
-      </div>
-      {connected && live.length > 0 && <OverviewEarnings dtfs={liveDtfs} now={now} />}
+      <KeyStatsRow dtfs={connected ? liveDtfs : []} now={now} scope="overview" emptyCaption={connected ? "No live DTFs yet" : "Connect a wallet to see your DTFs"} />
       {connected && live.length > 0 && <ManagerWithdrawals dtfs={liveDtfs} />}
       <div className="dashboard-middle">
         <section className="panel portfolio-panel">
           <div className="panel-heading">
             <div>
-              <h3>AUM</h3>
+              <h3>NAV</h3>
               <p>NAV across your live DTFs</p>
             </div>
             <div className="segmented" role="group" aria-label="Chart range">
@@ -1168,7 +1141,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
           {series.length > 1 ? (
             <>
               <div className="chart-with-axis">
-                <PerformanceChart points={values} label="AUM over time" />
+                <PerformanceChart points={values} label="NAV over time" />
                 <div className="chart-y">
                   <span>{formatUsdCompact(max)}</span>
                   <span>{formatUsdCompact((max + min) / 2)}</span>
@@ -1189,9 +1162,9 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
               title={connected ? "No live DTFs" : "No wallet connected"}
               description={
                 !connected
-                  ? "Connect your wallet to see AUM for the DTFs you manage."
+                  ? "Connect your wallet to see NAV for the DTFs you manage."
                   : network === "All Chains"
-                    ? "AUM appears once a DTF is live."
+                    ? "NAV appears once a DTF is live."
                     : `You have no live DTFs on ${network}.`
               }
             />
@@ -1412,7 +1385,7 @@ function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow
   );
 }
 
-const typeFilters = ["ALL", "INDEX", "SPOT", "PERPETUAL"] as const;
+const typeFilters = ["ALL", "INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"] as const;
 
 function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
   const app = useApp();
@@ -1638,7 +1611,7 @@ function TemplateLibrary({
   const t = id ? templateById(id) : null;
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("type");
-    if (q && ["INDEX", "SPOT", "PERPETUAL"].includes(q)) setFilter(q);
+    if (q && ["INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"].includes(q)) setFilter(q);
   }, []);
   if (id && !t)
     return (
@@ -1681,7 +1654,7 @@ function TemplateLibrary({
       )}
       <div className="library-toolbar">
         <div className="tabs">
-          {["ALL", "INDEX", "SPOT", "PERPETUAL"].map((s) => (
+          {["ALL", "INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"].map((s) => (
             <button
               key={s}
               className={s === filter ? "active" : ""}
@@ -1765,7 +1738,7 @@ function BridgeComingSoon() {
   );
 }
 
-type DetailAction = "" | "Liquidate";
+type DetailAction = "" | "Liquidate" | "Rebalance";
 
 function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }) {
   const app = useApp();
@@ -1802,6 +1775,17 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
     app.toast("Recorded in preview. No transaction was sent.");
     closeAction();
   }
+  /** Rebalance: balances move back to the indicative allocation (preview, logged in activity). */
+  function rebalance() {
+    if (!farm) return;
+    try {
+      app.saveFarm(applyRebalance(farm));
+      app.toast("Rebalanced in preview. No transaction was sent.");
+    } catch (e) {
+      app.toast(e instanceof Error ? e.message : "Couldn't rebalance. Try again.");
+    }
+    closeAction();
+  }
   function openTab(next: DtfTab, filter: "all" | LedgerKind = "all") {
     setLedgerFilter(filter);
     setActiveTab(next);
@@ -1810,8 +1794,9 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
     if (!farm) return;
     if (kind === "bridge") router.push(farmBridgeHref(farm.id));
     else if (kind === "trade") router.push(farmSwapHref(farm.id));
+    else if (kind === "rebalance") setAction("Rebalance");
     else if (kind === "reduce" || kind === "review-market") router.push(farmTradeHref(farm.id, market));
-    else if (kind === "view-withdrawals") openTab("Transactions", "withdrawal");
+    else if (kind === "view-withdrawals") openTab("Withdrawals");
   }
   // Signed out: the page stays viewable, but every action needs an account.
   const signedOut = app.ready && !app.session;
@@ -1827,7 +1812,22 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
       {/* Index DTFs don't rebalance: the manager swaps, inside each asset's indicative allocation. */}
       <Link className="button primary" href={farmSwapHref(id, { side: "swap" })}><ArrowsLeftRight size={16} /> Swap</Link>
     </>
-  ) : farm.type === "SPOT" ? (
+  ) : farm.type === "SUPER" ? (
+    // Super DTFs: every action the manager turned on at creation.
+    <>
+      {hasFeature(farm, "rebalance") && <button className="button" onClick={() => setAction("Rebalance")}><ArrowsClockwise size={16} /> Rebalance</button>}
+      {hasFeature(farm, "perps") && <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge</Link>}
+      {hasFeature(farm, "swap") && <Link className={`button ${hasFeature(farm, "perps") ? "" : "primary"}`} href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Swap</Link>}
+      {hasFeature(farm, "perps") && <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade perps</Link>}
+    </>
+  ) : farm.type === "REBALANCED" ? (
+    // Rebalanced DTFs: swap freely between supported tokens, then rebalance back to the indicative allocation.
+    <>
+      <button className="button" onClick={() => setAction("Rebalance")}><ArrowsClockwise size={16} /> Rebalance</button>
+      <Link className="button primary" href={farmSwapHref(id, { side: "swap" })}><ArrowsLeftRight size={16} /> Swap</Link>
+    </>
+  ) : farm.type === "SPOT" || farm.type === "DEGEN" ? (
+    // Degen DTFs only swap: Trade opens the swap page (Buy / Sell / Swap).
     <Link className="button primary" href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Trade</Link>
   ) : (
     <>
@@ -1852,11 +1852,17 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
       {activeTab === "Details" && <DetailsTab farm={farm} />}
       {activeTab === "Assets" && <AssetsTab farm={farm} />}
       {activeTab === "Transactions" && <TransactionsTab key={ledgerFilter} farm={farm} initialFilter={ledgerFilter} />}
+      {activeTab === "Withdrawals" && <WithdrawalsTab farm={farm} />}
       {activeTab === "Activity" && <ActivityTab farm={farm} />}
       {activeTab === "Holdings" && <FarmHoldings farm={farm} />}
-      {action && (
+      {action === "Liquidate" && (
         <Modal title={`Liquidate ${farm.name}`} onClose={closeAction}>
           <LiquidateForm farm={farm} onCancel={closeAction} onConfirm={recordAction} />
+        </Modal>
+      )}
+      {action === "Rebalance" && (
+        <Modal title={`Rebalance ${farm.name}`} onClose={closeAction}>
+          <RebalanceForm farm={farm} onCancel={closeAction} onConfirm={rebalance} />
         </Modal>
       )}
     </div>
@@ -1949,11 +1955,11 @@ export function TradingDashboard({ farmId, initialPair = "" }: { farmId: string;
   }, []);
 
   if (!app.ready) return <PageSkeleton variant="trade" />;
-  if (!farm || farm.type !== "PERPETUAL")
+  if (!farm || !(farm.type === "PERPETUAL" || (farm.type === "SUPER" && hasFeature(farm, "perps"))))
     return (
       <EmptyState
         title="Perpetual DTF not found"
-        description="Open trading from an active Perpetual DTF in your workspace."
+        description="Open trading from an active Perpetual DTF, or a Super DTF with perp trading on."
         href="/app/farms"
         label="View My DTFs"
       />
@@ -2843,8 +2849,3 @@ function Resources({ onOpenSupport }: { onOpenSupport: (target?: Omit<SupportTar
   );
 }
 
-/** Overview: the manager's fee earnings across live DTFs. */
-function OverviewEarnings({ dtfs, now }: { dtfs: PublicDtf[]; now: number }) {
-  const earnings = useEarnings(dtfs, now);
-  return <EarningsCard earnings={earnings} scope="across your live DTFs" />;
-}

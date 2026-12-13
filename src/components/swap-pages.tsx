@@ -2,7 +2,7 @@
 import { ArrowLeft, ArrowsDownUp, ArrowsLeftRight, CaretDown, ClockCounterClockwise, Info, SlidersHorizontal, Wallet } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Farm } from "@/domain/strategy";
+import { hasFeature, type Farm } from "@/domain/strategy";
 import { formatUsdCompact } from "@/domain/format";
 import { perpBalances } from "@/domain/metrics";
 import { farmBridgeHref, farmDetailHref } from "@/domain/routes";
@@ -30,6 +30,7 @@ import { managerActivity } from "@/domain/manager-activity";
 import { venueByName } from "@/domain/venues";
 import { SWAP_HISTORY_EVENT, useApp } from "./provider";
 import { AssetIcon, EmptyState, NetworkIcon } from "./ui";
+import { DegenRiskAlert } from "./degen-risk";
 
 /**
  * Full-page manager tools for a live DTF: Spot trading (market buy, sell and swap) and Perp collateral bridge.
@@ -97,8 +98,8 @@ const TRADE_TABS: { id: TradeSide; label: string }[] = [
 type RunState = { phase: "idle" } | { phase: "pending" } | { phase: "done"; text: string } | { phase: "error"; text: string };
 
 export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId: string; openSide?: string | null; openAsset?: string | null }) {
-  // Spot and Index DTFs trade here. An Index DTF trades only its own assets, inside each indicative allocation cap.
-  const { app, farm } = useManagedFarm(farmId, "SPOT", "INDEX");
+  // Spot, Index and Degen DTFs trade here. Index and Degen trade only their own tokens, inside each indicative allocation cap.
+  const { app, farm } = useManagedFarm(farmId, "SPOT", "INDEX", "DEGEN", "REBALANCED", "SUPER");
   const tokens = farm ? swapTokens(farm) : [];
   const base = farm ? String(farm.values.asset || "USDC") : "USDC";
   // Buy and Sell trade a market token against the DTF's base asset; Swap trades any pair.
@@ -134,7 +135,7 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
   }, [farm, base, markets, openSide, openAsset]);
 
   if (!farm)
-    return <EmptyState title="DTF not found" description="Open Trade from a Spot or Index DTF you manage." href="/app/farms" label="View My DTFs" />;
+    return <EmptyState title="DTF not found" description="Open Trade from a Spot, Index or Degen DTF you manage." href="/app/farms" label="View My DTFs" />;
 
   // Fall back to a token this DTF can trade when the default isn't one of them.
   const market = markets.includes(asset) ? asset : markets[0] ?? base;
@@ -203,6 +204,7 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
 
   return (
     <PageFrame farm={farm} title="Trade">
+      {farm.type === "DEGEN" && <DegenRiskAlert variant="trade" />}
       <section className="swap-card" aria-label="Trade">
         <div className="swap-card-top">
           {view === "history" ? (
@@ -407,14 +409,17 @@ function NetworkPill({ name }: { name: string }) {
 }
 
 export function PerpBridge({ farmId }: { farmId: string }) {
-  const { app, farm } = useManagedFarm(farmId, "PERPETUAL");
+  const managed = useManagedFarm(farmId, "PERPETUAL", "SUPER");
+  const { app } = managed;
+  // Super DTFs bridge margin only when perp trading is turned on.
+  const farm = managed.farm && (managed.farm.type === "PERPETUAL" || hasFeature(managed.farm, "perps")) ? managed.farm : undefined;
   const [direction, setDirection] = useState<BridgeDirection>("in");
   const [amount, setAmount] = useState("");
   const [run, setRun] = useState<RunState>({ phase: "idle" });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   if (!farm)
-    return <EmptyState title="Perpetual DTF not found" description="Open Bridge from a Perpetual DTF you manage." href="/app/farms" label="View My DTFs" />;
+    return <EmptyState title="Perpetual DTF not found" description="Open Bridge from a Perpetual DTF, or a Super DTF with perp trading on." href="/app/farms" label="View My DTFs" />;
 
   const asset = String(farm.values.asset || "USDC");
   const venue = venueOf(farm);

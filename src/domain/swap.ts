@@ -1,4 +1,4 @@
-import type { Farm } from "./strategy";
+import { REBALANCED_TOKENS, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
 import { indexHoldingWeights, indexWeights, perpBalances, spotComposition } from "./metrics";
 import { logActivity } from "./manager-activity";
 import { tokenPrice } from "./trading";
@@ -14,11 +14,17 @@ export const SWAP_TOKENS = ["USDC", "USDT", "ETH", "WBTC", "SOL", "ARB", "LINK"]
 export const SWAP_FEE = 0.001;
 export const SLIPPAGE_OPTIONS = [0.1, 0.5, 1] as const;
 
-/** USD value held per asset (Spot and Index DTFs). */
+/** Super DTFs keep part of their NAV as perp margin on the venue; that part isn't a spot holding. */
+export function venueUsd(farm: Farm) {
+  return farm.type === "SUPER" ? Math.max(0, Number(farm.values.venueBalance) || 0) : 0;
+}
+
+/** USD value held per asset (Spot and basket DTFs). Excludes a Super DTF's perp margin on the venue. */
 export function spotBalancesUsd(farm: Farm): Record<string, number> {
   const out: Record<string, number> = {};
-  const rows = farm.type === "INDEX" ? indexHoldingWeights(farm) : spotComposition(farm).assets;
-  for (const a of rows) out[a.asset] = (out[a.asset] ?? 0) + (farm.tvl * a.weight) / 100;
+  const spotTvl = Math.max(0, farm.tvl - venueUsd(farm));
+  const rows = isBasketType(farm.type) ? indexHoldingWeights(farm) : spotComposition(farm).assets;
+  for (const a of rows) out[a.asset] = (out[a.asset] ?? 0) + (spotTvl * a.weight) / 100;
   return out;
 }
 
@@ -30,8 +36,11 @@ export function spotBalanceUnits(farm: Farm, symbol: string) {
 }
 
 export function swapTokens(farm: Farm) {
-  // An Index DTF trades only its own assets and its base asset.
-  if (farm.type === "INDEX") return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset)]));
+  // Rebalanced and Super DTFs can sell anything they hold and buy any supported Base token.
+  if (isTargetBasket(farm.type))
+    return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset), ...Object.keys(spotBalancesUsd(farm)), ...REBALANCED_TOKENS]));
+  // Index and Degen DTFs trade only their own tokens and their base asset.
+  if (isBasketType(farm.type)) return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset)]));
   return Array.from(new Set([...spotComposition(farm).assets.map((a) => a.asset), ...SWAP_TOKENS]));
 }
 
@@ -42,7 +51,8 @@ export type IndexCap = { asset: string; cap: number; current: number; after: num
  * can't buy it above its cap (% of NAV after the trade). Null when no cap applies (not an Index, or buying the base).
  */
 export function indexCapCheck(farm: Farm, from: string, to: string, amountIn: number): IndexCap | null {
-  if (farm.type !== "INDEX" || to === String(farm.values.asset || "USDC")) return null;
+  // Rebalanced: the allocation is a target to rebalance back to, not a cap, so swaps aren't blocked.
+  if (!isBasketType(farm.type) || isTargetBasket(farm.type) || to === String(farm.values.asset || "USDC")) return null;
   const w = indexWeights(farm).find((x) => x.asset === to);
   const cap = w?.weight ?? 0;
   const current = w?.current ?? 0;
@@ -92,13 +102,14 @@ export function tradeStart(base: string, markets: string[], side: string | null,
 export function applySwap(farm: Farm, from: string, to: string, amountIn: number, now = new Date(), side: TradeSide = "swap"): Farm {
   const quote = quoteSwap(from, to, amountIn);
   if (!quote) throw new Error("Enter an amount and choose two different tokens.");
+  if (farm.type === "SUPER" && !hasFeature(farm, "swap")) throw new Error("Swaps are turned off for this DTF.");
   const balances = spotBalancesUsd(farm);
   if ((balances[from] ?? 0) + 1e-6 < quote.usdIn) throw new Error(`Insufficient ${from} in this DTF.`);
   const cap = indexCapCheck(farm, from, to, amountIn);
   if (cap && !cap.ok) throw new Error(capMessage(cap));
   balances[from] = (balances[from] ?? 0) - quote.usdIn;
   balances[to] = (balances[to] ?? 0) + quote.usdOut;
-  const tvl = Object.values(balances).reduce((s, v) => s + v, 0);
+  const tvl = Object.values(balances).reduce((s, v) => s + v, 0) + venueUsd(farm);
   const values: Farm["values"] = { ...farm.values, spotBalances: JSON.stringify(balances) };
   // Buying back into assets ends the "fully in base" state after a liquidation.
   delete values.liquidatedAt;
@@ -109,6 +120,62 @@ export function applySwap(farm: Farm, from: string, to: string, amountIn: number
       kind: "trade",
       title: side === "buy" ? `Bought ${to}` : side === "sell" ? `Sold ${from}` : `Swapped ${from} → ${to}`,
       detail: `${fmtUnits(amountIn)} ${from} for ${fmtUnits(quote.amountOut)} ${to}`,
+    },
+    now,
+  );
+}
+
+export type RebalanceLeg = { asset: string; current: number; target: number; currentUsd: number; targetUsd: number; deltaUsd: number };
+export type RebalancePlan = { legs: RebalanceLeg[]; tradedUsd: number; feeUsd: number; maxDrift: number };
+
+/**
+ * What a rebalance would trade to bring a Rebalanced DTF back to its indicative allocation. Tokens outside the
+ * allocation are sold; whatever the allocation leaves unassigned stays in the base asset.
+ */
+export function rebalancePlan(farm: Farm): RebalancePlan {
+  const base = String(farm.values.asset || "USDC");
+  const balances = spotBalancesUsd(farm);
+  const total = Object.values(balances).reduce((s, v) => s + Math.max(0, v), 0) || farm.tvl;
+  const targets: Record<string, number> = {};
+  for (const a of farm.allocations) targets[a.asset] = (targets[a.asset] ?? 0) + a.weight;
+  const allocated = Object.values(targets).reduce((s, v) => s + v, 0);
+  targets[base] = (targets[base] ?? 0) + Math.max(0, 100 - allocated);
+  const assets = Array.from(new Set([...farm.allocations.map((a) => a.asset), ...Object.keys(balances), base]));
+  const legs = assets
+    .map((asset) => {
+      const currentUsd = Math.max(0, balances[asset] ?? 0);
+      const target = targets[asset] ?? 0;
+      const targetUsd = (target / 100) * total;
+      return { asset, current: total ? (currentUsd / total) * 100 : 0, target, currentUsd, targetUsd, deltaUsd: targetUsd - currentUsd };
+    })
+    .filter((l) => l.currentUsd > 0.005 || l.target > 0);
+  // Every dollar bought is a dollar sold: count the buy side once, charged at the route fee.
+  const tradedUsd = legs.reduce((s, l) => s + (l.deltaUsd > 1 ? l.deltaUsd : 0), 0);
+  const maxDrift = legs.reduce((m, l) => Math.max(m, Math.abs(l.current - l.target)), 0);
+  return { legs, tradedUsd, feeUsd: tradedUsd * SWAP_FEE, maxDrift };
+}
+
+/** Executes a rebalance: balances move to the target weights, net of the route fee. */
+export function applyRebalance(farm: Farm, now = new Date()): Farm {
+  if (!isTargetBasket(farm.type) || !hasFeature(farm, "rebalance")) throw new Error("Rebalancing isn't available for this DTF.");
+  const plan = rebalancePlan(farm);
+  if (plan.tradedUsd < 1) throw new Error("Already at the indicative allocation. Nothing to trade.");
+  const balances: Record<string, number> = {};
+  // The route fee comes out of the whole DTF, so every token lands on its target weight of what's left.
+  const total = plan.legs.reduce((s, l) => s + l.currentUsd, 0);
+  const keep = total > 0 ? Math.max(0, total - plan.feeUsd) / total : 0;
+  for (const l of plan.legs) if (l.targetUsd > 0.005) balances[l.asset] = l.targetUsd * keep;
+  const tvl = Object.values(balances).reduce((s, v) => s + v, 0) + venueUsd(farm);
+  const { liquidatedAt: _cleared, ...kept } = farm.values;
+  void _cleared;
+  const values: Farm["values"] = { ...kept, spotBalances: JSON.stringify(balances), lastRebalancedAt: now.toISOString() };
+  const trades = plan.legs.filter((l) => Math.abs(l.deltaUsd) > 1).length;
+  return logActivity(
+    { ...farm, tvl, values },
+    {
+      kind: "rebalance",
+      title: "Rebalanced to indicative allocation",
+      detail: `${trades} trade${trades === 1 ? "" : "s"} · $${Math.round(plan.tradedUsd).toLocaleString("en-US")} moved · max drift ${plan.maxDrift.toFixed(1)}%`,
     },
     now,
   );
@@ -126,6 +193,8 @@ export function bridgeQuote(direction: BridgeDirection, amount: number) {
 
 /** The most that can be bridged in a direction. */
 export function bridgeMax(farm: Farm, direction: BridgeDirection) {
+  if (farm.type === "SUPER")
+    return direction === "in" ? Math.max(0, spotBalancesUsd(farm)[String(farm.values.asset || "USDC")] ?? 0) : venueUsd(farm);
   const b = perpBalances(farm);
   return direction === "in" ? b.available : b.onVenue;
 }
@@ -137,9 +206,19 @@ export function applyBridge(farm: Farm, direction: BridgeDirection, amount: numb
   if (amount > max + 1e-6) throw new Error(direction === "in" ? "More than is available to bridge." : `More than is on ${venueOf(farm)}.`);
   const b = perpBalances(farm);
   const { fee, receive } = bridgeQuote(direction, amount);
-  const venueBalance = direction === "in" ? b.onVenue + receive : b.onVenue - amount;
-  const next: Farm = { ...farm, tvl: farm.tvl - fee, values: { ...farm.values, venueBalance } };
   const asset = String(farm.values.asset || "USDC");
+  let next: Farm;
+  if (farm.type === "SUPER") {
+    // Margin leaves (or returns to) the DTF's base-token holding on Base.
+    const balances = spotBalancesUsd(farm);
+    const onVenue = venueUsd(farm);
+    balances[asset] = (balances[asset] ?? 0) + (direction === "in" ? -amount : receive);
+    const venueBalance = direction === "in" ? onVenue + receive : onVenue - amount;
+    next = { ...farm, tvl: farm.tvl - fee, values: { ...farm.values, venueBalance, spotBalances: JSON.stringify(balances) } };
+  } else {
+    const venueBalance = direction === "in" ? b.onVenue + receive : b.onVenue - amount;
+    next = { ...farm, tvl: farm.tvl - fee, values: { ...farm.values, venueBalance } };
+  }
   return logActivity(
     next,
     {

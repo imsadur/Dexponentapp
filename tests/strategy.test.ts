@@ -55,7 +55,15 @@ test("library has four templates per strategy type with distinct theses", () => 
   assert.equal(new Set(templates.map((t) => t.description)).size, templates.length);
   for (const t of templates) {
     assert.ok(t.description.split(/\s+/).length <= 14, t.name);
-    assert.deepEqual(t.networks, ["Base", "Solana"], t.name);
+    assert.deepEqual(t.networks, t.type === "DEGEN" ? ["Solana"] : t.type === "REBALANCED" || t.type === "SUPER" ? ["Base"] : ["Base", "Solana"], t.name);
+  }
+});
+test("Degen is a Solana-only, swap-only basket marked very high risk", () => {
+  const degen = templates.filter((t) => t.type === "DEGEN");
+  assert.ok(degen.length >= 1);
+  for (const t of degen) {
+    assert.equal(t.risk, "CRITICAL", t.name);
+    assert.deepEqual(t.protocols, ["Jupiter"], t.name);
   }
 });
 test("retired template ids resolve to a current template", () => {

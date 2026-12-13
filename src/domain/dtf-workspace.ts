@@ -1,10 +1,11 @@
-import type { Farm } from "./strategy";
+import { hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
 import { demoTxId, dtfFromFarm, dtfStats } from "./dtf";
 import { feeEarnings } from "./fee-earnings";
 import { farmFinancialMetrics, indexWeights, perpBalances, perpetualHealth, spotComposition } from "./metrics";
 import { logActivity, managerActivity } from "./manager-activity";
 import { findPerpetualMarket, perpetualPair } from "./trading";
 import { parseMarkets, parseNetworks } from "./venues";
+import { rebalancePlan } from "./swap";
 
 /**
  * Everything the manager's DTF workspace shows, derived from the DTF. Preview data: LP flows,
@@ -271,7 +272,7 @@ export function capitalSplit(farm: Farm, now = Date.now()) {
   deployed = Math.min(deployed, Math.max(0, farm.tvl - pending));
   const idle = Math.max(0, farm.tvl - deployed - pending);
   const rows: CapitalRow[] = [
-    { label: farm.type === "INDEX" ? "In index assets" : "In positions", value: deployed, tone: "deployed" },
+    { label: farm.type === "INDEX" ? "In index assets" : farm.type === "DEGEN" || farm.type === "REBALANCED" || farm.type === "SUPER" ? "In tokens" : "In positions", value: deployed, tone: "deployed" },
     { label: `Idle ${base}`, value: idle, tone: "idle" },
     { label: "Pending withdrawals", value: pending, tone: "pending" },
   ];
@@ -280,7 +281,7 @@ export function capitalSplit(farm: Farm, now = Date.now()) {
 
 /* ---------------------------- Needs attention ------------------------ */
 
-export type AttentionAction = "reduce" | "review-market" | "bridge" | "trade" | "view-withdrawals";
+export type AttentionAction = "reduce" | "review-market" | "bridge" | "trade" | "rebalance" | "view-withdrawals";
 export type AttentionItem = { id: string; tone: "danger" | "warning" | "info"; title: string; detail: string; action?: { label: string; kind: AttentionAction; market?: string } };
 
 export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
@@ -315,7 +316,19 @@ export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
         action: { label: "Bridge assets", kind: "bridge" },
       });
   }
-  if (farm.type === "INDEX" && !farm.values.liquidatedAt) {
+  if (isTargetBasket(farm.type) && hasFeature(farm, "rebalance") && !farm.values.liquidatedAt) {
+    // Targets, not caps: flag drift past the manager's alert threshold and offer a rebalance.
+    const threshold = Number(farm.values.rebalanceThreshold) || 5;
+    const drifted = rebalancePlan(farm).legs.filter((l) => Math.abs(l.current - l.target) >= threshold);
+    if (drifted.length)
+      items.push({
+        id: "drift",
+        tone: "warning",
+        title: `${drifted.length} token${drifted.length === 1 ? " has" : "s have"} drifted ${threshold}% or more from target`,
+        detail: `${drifted.map((l) => `${l.asset} ${l.current.toFixed(1)}% vs ${l.target.toFixed(l.target % 1 ? 1 : 0)}% target`).join(" · ")}.`,
+        action: { label: "Rebalance", kind: "rebalance" },
+      });
+  } else if (isBasketType(farm.type) && !farm.values.liquidatedAt) {
     const over = indexWeights(farm).filter((w) => w.flagged);
     if (over.length)
       items.push({
@@ -331,7 +344,7 @@ export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
       id: "liquidated",
       tone: "info",
       title: `Fully in ${String(farm.values.asset || "USDC")} after liquidation`,
-      detail: farm.type === "INDEX" ? "Swap back into the index assets, up to each one's indicative allocation." : "Trade to allocate again.",
+      detail: isTargetBasket(farm.type) ? "Rebalance to return to the indicative allocation, or swap back in." : isBasketType(farm.type) ? "Swap back into the basket's tokens, up to each one's indicative allocation." : "Trade to allocate again.",
       action: { label: "Swap", kind: "trade" },
     });
   if (farm.type === "SPOT") {

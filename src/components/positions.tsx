@@ -16,7 +16,7 @@ import {
   MISSING,
   toneOf,
 } from "@/domain/format";
-import { lpSummary, managerSummary, type ReturnMetric } from "@/domain/position-metrics";
+import { lpSummary, type ReturnMetric } from "@/domain/position-metrics";
 import { isManagedFarm, lpRows, managerRows, type LpRow, type ManagerRow } from "@/domain/positions";
 import { farmDetailHref, strategyHref } from "@/domain/routes";
 import type { StrategyType } from "@/domain/strategy";
@@ -29,6 +29,7 @@ import { PageSkeleton } from "./loaders";
 import { LabelTip, Metric, NetworkIcon, PageHeading, Tip } from "./ui";
 import { useWithdrawals } from "./use-withdrawals";
 import { LpWithdrawalsPanel } from "./withdrawal-ui";
+import { EARNING_ROWS, useEarnings } from "./earnings-card";
 
 type TypeFilter = StrategyType | "ALL";
 
@@ -36,8 +37,8 @@ type TypeFilter = StrategyType | "ALL";
 const FILTER_THRESHOLD = 8;
 const SMALL_BALANCE = 1;
 
-const typeFilters: TypeFilter[] = ["ALL", "PERPETUAL", "SPOT", "INDEX"];
-const typeFilterLabel: Record<TypeFilter, string> = { ALL: "All types", PERPETUAL: "Perp", SPOT: "Spot", INDEX: "Index" };
+const typeFilters: TypeFilter[] = ["ALL", "PERPETUAL", "SPOT", "INDEX", "DEGEN", "REBALANCED", "SUPER"];
+const typeFilterLabel: Record<TypeFilter, string> = { ALL: "All types", PERPETUAL: "Perp", SPOT: "Spot", INDEX: "Index", DEGEN: "Degen", REBALANCED: "Rebalanced", SUPER: "Super" };
 const shortDate = (iso: string) => formatDate(iso);
 export const positionsDetailHref = (id: string, view: "position" | "manage", extra = "") =>
   `${strategyHref(id)}&view=${view}&from=${view === "manage" ? "manager" : "lp"}${extra}`;
@@ -178,7 +179,7 @@ export function Positions({ network }: { network: string }) {
         {role === "lp" ? (
           <LpView rows={data.lp} directory={data.directory} now={data.now} connected={data.connected} wallet={data.wallet} failed={data.lpFailed} onRetry={data.retry} />
         ) : (
-          <ManagerView rows={data.managed} connected={data.connected} failed={data.managerFailed} onRetry={data.retry} />
+          <ManagerView rows={data.managed} now={data.now} connected={data.connected} failed={data.managerFailed} onRetry={data.retry} />
         )}
       </div>
       {data.connected && <PricesUpdated at={data.now} onRefresh={data.refresh} />}
@@ -550,7 +551,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
 }
 
 const LP_COLUMNS = ["DTF", "Value", "Net deposited", "P&L", "24h", "APY / Return"];
-const MANAGER_COLUMNS = ["DTF", "NAV", "Return", "Yield generated", "Fees earned", "Claimable", "LPs"];
+const MANAGER_COLUMNS = ["DTF", "NAV", "Return", "Fees earned"];
 
 /** The table's header with a nudge in place of rows, so an empty page keeps its structure. */
 function EmptyTable({ columns, children }: { columns: string[]; children: ReactNode }) {
@@ -601,43 +602,44 @@ function DepositNudge({ connected }: { connected: boolean }) {
 
 /* --------------------------------- Manager -------------------------------- */
 
-/** DTFs the user runs: TVL, yield generated for LPs, and the fees that yield earned the manager. */
-function ManagerView({ rows, connected, failed = false, onRetry }: { rows: ManagerRow[]; connected: boolean; failed?: boolean; onRetry: () => void }) {
+/** DTFs the user runs: the manager's fee earnings first, then each DTF's NAV, return and fees. */
+function ManagerView({ rows, now, connected, failed = false, onRetry }: { rows: ManagerRow[]; now: number; connected: boolean; failed?: boolean; onRetry: () => void }) {
   const router = useRouter();
   const live = rows.filter((r) => r.live);
-  const s = managerSummary(live);
-  const yieldTotal = live.reduce((sum, r) => sum + (r.yieldGenerated ?? 0), 0);
-  const empty = !live.length;
-  // No wallet: "—". Wallet but no live DTF: zeros.
-  const zero = !connected || empty;
-  const show = (text: string) => (connected && !failed ? text : MISSING);
-  const emptyCaption = failed ? "Unavailable right now" : "Appears once a DTF is live";
+  const liveDtfs = useMemo(() => rows.filter((r) => r.live).map((r) => r.dtf), [rows]);
+  const earnings = useEarnings(liveDtfs, now);
+  const zero = !connected || !live.length;
+  const ready = connected && !failed;
+  const usd = (n: number) => (ready ? formatUsd(zero ? 0 : Math.round(n * 100) / 100) : MISSING);
+  const caption = !connected
+    ? "Connect a wallet to see your DTFs"
+    : failed
+      ? "Couldn't load your DTFs"
+      : zero
+        ? "Appears once a DTF is live"
+        : `Estimated · since launch · ${formatCount(live.length)} live DTF${live.length === 1 ? "" : "s"}`;
 
   return (
     <section className="positions-section" aria-label="DTFs you manage">
-      <div className="overview-metrics capital-metrics positions-metrics">
+      <section className="overview-metrics capital-metrics manager-earnings" aria-label="Your earnings">
         <Metric
-          label={<LabelTip label="NAV">Net asset value: LP capital across your live DTFs. Not your funds.</LabelTip>}
-          value={show(formatUsdCompact(zero ? 0 : s.aum))}
-          caption={!connected ? "Connect a wallet to see your DTFs" : failed ? "Couldn't load your DTFs" : zero ? emptyCaption : `${formatCount(live.length)} live DTF${live.length === 1 ? "" : "s"} · not your funds`}
+          label={<LabelTip label="Total fees earned">Your performance, management, entry and exit fees across your live DTFs since launch, less anything paid to Dexponent on withdrawals. Estimated from simulated history; not yet claimed.</LabelTip>}
+          value={usd(earnings.total)}
+          caption={caption}
         />
-        <Metric
-          label={<LabelTip label="Yield generated">Yield earned for LPs since each DTF launched, after fees. Estimated from simulated history.</LabelTip>}
-          value={show(formatSignedUsd(zero ? 0 : yieldTotal, true))}
-          tone={zero ? undefined : toneOf(yieldTotal)}
-          caption={!connected ? "For LPs · since launch" : zero ? emptyCaption : "For LPs · since launch"}
-        />
-        <Metric
-          label={<LabelTip label="Fees earned">Your performance, management, entry and exit fees since launch, less anything paid to Dexponent. Estimated.</LabelTip>}
-          value={show(formatUsd(zero ? 0 : s.feesEarned))}
-          caption={!connected ? "Estimated · since launch" : zero ? emptyCaption : "Estimated · since launch"}
-        />
-        <Metric
-          label={<LabelTip label="Claimable">Fees earned minus fees already claimed. Claiming opens once the DTF contract is deployed.</LabelTip>}
-          value={show(formatUsd(zero ? 0 : s.claimable))}
-          caption={!connected ? "Claim opens after contract deployment" : zero ? emptyCaption : "Claim opens after contract deployment"}
-        />
-      </div>
+        <dl className="manager-earnings-breakdown">
+          {EARNING_ROWS.map((row) => (
+            <div key={row.key}>
+              <dt><LabelTip label={row.label}>{row.tip}</LabelTip></dt>
+              <dd>{usd(earnings[row.key])}</dd>
+            </div>
+          ))}
+          <div>
+            <dt><LabelTip label="Paid to Dexponent">Your accrued fees that went to Dexponent: liquidated withdrawals and Instant withdrawals.</LabelTip></dt>
+            <dd className={ready && !zero && earnings.penalties > 0 ? "negative" : ""}>{ready && !zero && earnings.penalties > 0 ? `−${usd(earnings.penalties)}` : usd(0)}</dd>
+          </div>
+        </dl>
+      </section>
 
       <div className="positions-table-head">
         <h2>
@@ -657,7 +659,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
             <ConnectEmpty
               icon={<Stack size={20} />}
               title="Your managed DTFs will show up here"
-              body="Connect the wallet you manage DTFs with to see their NAV, yield and fees."
+              body="Connect the wallet you manage DTFs with to see their NAV and the fees you earn."
             >
               <Link className="button" href="/app/farms/new/">
                 <Plus size={15} /> Create DTF
@@ -673,10 +675,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
                 <th scope="col">DTF</th>
                 <th scope="col" className="numeric">NAV</th>
                 <th scope="col" className="numeric">Return</th>
-                <th scope="col" className="numeric">Yield generated</th>
                 <th scope="col" className="numeric">Fees earned</th>
-                <th scope="col" className="numeric">Claimable</th>
-                <th scope="col" className="numeric">LPs</th>
                 <th scope="col">
                   <span className="sr-only">Open</span>
                 </th>
@@ -697,10 +696,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
                       {r.tvl === null ? notLive : <Tip tip={formatUsdPrecise(r.tvl)}>{formatUsdCompact(r.tvl)}</Tip>}
                     </td>
                     <td className="numeric" data-label="Return">{r.live ? <ReturnCell ret={r.ret} /> : notLive}</td>
-                    <td className="numeric" data-label="Yield generated">{r.live ? <Signed value={r.yieldGenerated} compact /> : notLive}</td>
                     <td className="numeric" data-label="Fees earned">{r.live ? formatUsd(r.feesEarned) : notLive}</td>
-                    <td className="numeric" data-label="Claimable">{r.live ? formatUsd(Math.max(0, r.feesEarned - r.feesClaimed)) : notLive}</td>
-                    <td className="numeric" data-label="LPs">{r.live ? formatCount(r.depositors) : notLive}</td>
                     <td className="positions-caret">
                       <CaretRight size={14} aria-hidden="true" />
                     </td>
@@ -712,7 +708,7 @@ function ManagerView({ rows, connected, failed = false, onRetry }: { rows: Manag
         </div>
       )}
       {rows.length > 0 && (
-        <p className="table-footnote">Yield and fees are estimated from each DTF&apos;s fee rate and history. Nothing has been claimed.</p>
+        <p className="table-footnote">Fees are estimated from each DTF&apos;s fee rates and simulated history, before anything paid to Dexponent. Nothing has been claimed.</p>
       )}
     </section>
   );

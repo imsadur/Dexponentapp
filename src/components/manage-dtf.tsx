@@ -22,17 +22,17 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import type { Farm } from "@/domain/strategy";
+import { hasFeature, isBasketType, isTargetBasket, type Farm } from "@/domain/strategy";
 import { INDICATIVE_NOTE, cleanTicker, demoAddress, dtfFromFarm, dtfHistory, dtfStats, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
 import { formatCount, formatSignedPct, formatSignedUsd, formatUsdCompact, MISSING, toneOf } from "@/domain/format";
 import { indexWeights, spotComposition } from "@/domain/metrics";
 import { farmSwapHref, farmTradeHref, strategyHref } from "@/domain/routes";
+import { applyRebalance, rebalancePlan } from "@/domain/swap";
 import { findPerpetualMarket, marketPair, placeDemoOrder } from "@/domain/trading";
 import { linkLabel, parseLinks, parseMarkets, parseNetworks, venueByName } from "@/domain/venues";
 import {
   activityFeed,
   dayLabel,
-  dtfHeadline,
   dtfLedger,
   perpPosition,
   timeAgo,
@@ -43,10 +43,12 @@ import {
   type PerpPosition,
 } from "@/domain/dtf-workspace";
 import { DocIcon, docExt } from "./doc-icons";
-import { EarningsCard, useEarnings } from "./earnings-card";
+import { KeyStatsRow } from "./key-stats";
+import { DtfWithdrawals } from "./withdrawal-ui";
 import { ContractLink, ShareMenu } from "./dtf-detail";
 import { AssetStack, DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
+import { RebalanceForm } from "./manager-actions";
 import { PrivateShareButton } from "./private-share";
 import { requestLogin } from "./sign-in-dialog";
 import { TradingViewPerformanceChart } from "./tradingview-performance-chart";
@@ -57,10 +59,10 @@ import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon } fro
  * Transactions and Activity tabs. Preview data throughout; see domain/dtf-workspace.
  */
 
-export const DTF_TABS = ["Overview", "Details", "Assets", "Transactions", "Activity", "Holdings"] as const;
+export const DTF_TABS = ["Overview", "Details", "Assets", "Transactions", "Withdrawals", "Activity", "Holdings"] as const;
 export type DtfTab = (typeof DTF_TABS)[number];
 
-const typeName: Record<Farm["type"], string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual" };
+const typeName: Record<Farm["type"], string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual", DEGEN: "Degen", REBALANCED: "Rebalanced", SUPER: "Super" };
 const short = (value: string, start = 6, end = 4) => (value.length > start + end + 1 ? `${value.slice(0, start)}…${value.slice(-end)}` : value);
 const ticker = (farm: Farm) => cleanTicker(farm.values.tokenSymbol) || tickerFromName(farm.name || "DTF");
 
@@ -140,59 +142,15 @@ export function DtfHeader({ farm, status, actions }: { farm: Farm; status: React
   );
 }
 
+/** Key stats and the green "Your earnings" card for this DTF, as on the manager Overview. */
 export function DtfStats({ farm }: { farm: Farm }) {
   const app = useApp();
   const [now] = useState(() => Date.now());
-  const h = useMemo(() => dtfHeadline(farm, app.profile.name, now), [farm, app.profile.name, now]);
-  const local = farm.source === "local";
-  return (
-    <section className="dtfw-stats" aria-label="Key figures">
-      <div>
-        <span className="dtfw-stat-label">NAV</span>
-        <strong>{local ? MISSING : formatUsdCompact(h.tvl)}</strong>
-        <small>
-          {h.tvlChange24h === null ? (
-            "24h change unavailable"
-          ) : (
-            <>
-              <span className={toneOf(h.tvlChange24h) ?? ""}>{formatSignedPct(h.tvlChange24h)}</span> 24h
-            </>
-          )}
-        </small>
-      </div>
-      <div>
-        <span className="dtfw-stat-label">30D return</span>
-        <strong className={toneOf(h.return30d) ?? ""}>{h.return30d === null ? MISSING : formatSignedPct(h.return30d)}</strong>
-        <small>After fees · simulated</small>
-      </div>
-      <div>
-        <span className="dtfw-stat-label">Yield</span>
-        <strong className={h.yieldGenerated === null ? "" : toneOf(h.yieldGenerated) ?? ""}>{h.yieldGenerated === null ? MISSING : formatSignedUsd(h.yieldGenerated, true)}</strong>
-        <small>Generated for LPs since launch · simulated</small>
-      </div>
-      <div>
-        <span className="dtfw-stat-label">LPs</span>
-        <strong>{local ? MISSING : formatCount(h.lps)}</strong>
-        <small>+{h.newLps7d} this week</small>
-      </div>
-      <div>
-        <span className="dtfw-stat-label">Fees earned</span>
-        <strong>{local ? MISSING : formatUsdCompact(h.feesEarned)}</strong>
-        <small>Since launch · all fee types · estimated</small>
-      </div>
-    </section>
-  );
+  const dtfs = useMemo(() => (farm.source === "local" ? [] : [dtfFromFarm(farm, app.profile.name)]), [farm, app.profile.name]);
+  return <KeyStatsRow dtfs={dtfs} now={now} scope="dtf" emptyCaption="Not deployed yet" />;
 }
 
 /* ------------------------------ Overview ------------------------------ */
-
-/** This DTF's fee earnings, as the green card on the manager Overview. */
-function DtfEarnings({ farm, now }: { farm: Farm; now: number }) {
-  const app = useApp();
-  const dtfs = useMemo(() => [dtfFromFarm(farm, app.profile.name)], [farm, app.profile.name]);
-  const earnings = useEarnings(dtfs, now);
-  return <EarningsCard earnings={earnings} scope="on this DTF" />;
-}
 
 export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (kind: AttentionAction, market?: string) => void; onTab: (tab: DtfTab, filter?: LedgerKind) => void }) {
   const [now] = useState(() => Date.now());
@@ -202,9 +160,8 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
     return <EmptyState title="Performance begins after deployment" description="This DTF isn't deployed yet, so it holds no assets and has no activity." />;
   return (
     <div className="dtfw-overview">
-      <DtfEarnings farm={farm} now={now} />
       {/* Perp: markets first; open positions follow them, or drop to the end of the page while there are none. */}
-      {farm.type === "PERPETUAL" ? <DtfPairs farm={farm} /> : farm.type === "INDEX" ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
+      {farm.type === "PERPETUAL" ? <DtfPairs farm={farm} /> : isTargetBasket(farm.type) ? <RebalancedAllocation farm={farm} /> : isBasketType(farm.type) ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
       {farm.type === "PERPETUAL" && hasPosition && <PerpPositions farm={farm} />}
 
       <div className="dtfw-split">
@@ -536,7 +493,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
             </span>,
           ],
         ]
-      : farm.type === "INDEX"
+      : isBasketType(farm.type)
         ? [
             ["Protocol", String(farm.values.protocol || MISSING)],
             [
@@ -835,6 +792,16 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
   );
 }
 
+/* ------------------------------ Withdrawals ------------------------------ */
+
+/** LP withdrawal requests on this DTF, with the liquidity available to pay them. */
+export function WithdrawalsTab({ farm }: { farm: Farm }) {
+  const app = useApp();
+  const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
+  if (farm.source === "local") return <EmptyState title="No withdrawal requests yet" description="LP withdrawal requests appear here once the DTF is live." />;
+  return <DtfWithdrawals dtf={dtf} />;
+}
+
 /* ------------------------------ Activity ------------------------------ */
 
 const FEED_FILTERS: { id: "all" | FeedCategory; label: string }[] = [
@@ -1017,7 +984,8 @@ function DtfPairs({ farm }: { farm: Farm }) {
 }
 
 export function AssetsTab({ farm }: { farm: Farm }) {
-  if (farm.type === "INDEX") return <IndexAllocation farm={farm} />;
+  if (isTargetBasket(farm.type)) return <RebalancedAllocation farm={farm} />;
+  if (isBasketType(farm.type)) return <IndexAllocation farm={farm} />;
   if (farm.type === "PERPETUAL") return <DtfPairs farm={farm} />;
   return <SpotHoldingsSummary farm={farm} />;
 }
@@ -1118,6 +1086,133 @@ function IndexAllocation({ farm }: { farm: Farm }) {
           ? `${over.map((w) => w.asset).join(", ")} rose above its cap with price moves. You can sell or hold it, but not buy more until it's back under.`
           : "Index DTFs don't rebalance. Swap between assets to change the mix, inside each cap."}
       </p>
+    </section>
+  );
+}
+
+/**
+ * Rebalanced DTFs: holdings against the indicative allocation, read as targets. Swaps can move the mix anywhere
+ * (including tokens outside the allocation); Rebalance trades it back. Drift beyond the alert threshold is flagged.
+ */
+function RebalancedAllocation({ farm }: { farm: Farm }) {
+  const app = useApp();
+  const [open, setOpen] = useState(false);
+  const plan = useMemo(() => rebalancePlan(farm), [farm]);
+  const threshold = Number(farm.values.rebalanceThreshold) || 5;
+  const drifted = plan.legs.filter((l) => Math.abs(l.current - l.target) >= threshold);
+  const last = typeof farm.values.lastRebalancedAt === "string" ? farm.values.lastRebalancedAt : "";
+  const base = String(farm.values.asset || "USDC");
+  // Super DTFs show only the actions the manager turned on.
+  const canRebalance = hasFeature(farm, "rebalance");
+  const canSwap = hasFeature(farm, "swap");
+  const canPerps = farm.type === "SUPER" && hasFeature(farm, "perps");
+  function confirm() {
+    try {
+      app.saveFarm(applyRebalance(farm));
+      app.toast("Rebalanced in preview. No transaction was sent.");
+    } catch (e) {
+      app.toast(e instanceof Error ? e.message : "Couldn't rebalance. Try again.");
+    }
+    setOpen(false);
+  }
+  return (
+    <section className="dtfw-section">
+      <div className="dtfw-section-head">
+        <div>
+          <h2>Holdings vs. indicative allocation</h2>
+          <p>
+            Targets set at launch.
+            {canSwap ? " Swap into any supported token" : ""}
+            {canSwap && canRebalance ? ", then rebalance back to the targets." : canRebalance ? " Rebalance back to them when prices move." : canSwap ? "." : ""}
+            {canPerps ? " Perp positions are on the trading page." : ""}
+          </p>
+        </div>
+        <span className="dtfw-row-actions">
+          {canRebalance && (
+            <button className="button small" onClick={() => setOpen(true)}>
+              <ArrowsClockwise size={14} /> Rebalance
+            </button>
+          )}
+          {canSwap && (
+            <Link className={`button small ${canPerps ? "" : "primary"}`} href={farmSwapHref(farm.id, { side: "swap" })}>
+              <ArrowsLeftRight size={14} /> Swap
+            </Link>
+          )}
+          {canPerps && (
+            <Link className="button small primary" href={farmTradeHref(farm.id)}>
+              <ArrowUpRight size={14} /> Trade perps
+            </Link>
+          )}
+        </span>
+      </div>
+      <div className="panel dtfw-table-wrap">
+        <table className="dtfw-table index-cap-table">
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Value</th>
+              <th>Current</th>
+              <th><LabelTip label="Indicative allocation">Target weight for each token, set at launch. Rebalance trades the DTF back to these weights. Not a guarantee of future holdings.</LabelTip></th>
+              <th>Drift</th>
+              <th><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.legs.map((l) => {
+              const drift = l.current - l.target;
+              const off = Math.abs(drift) >= threshold;
+              const isBase = l.asset === base;
+              return (
+                <tr key={l.asset}>
+                  <td>
+                    <span className="dtfw-market">
+                      <AssetIcon symbol={l.asset} size={22} />
+                      <strong>{l.asset}</strong>
+                    </span>
+                  </td>
+                  <td className="mono">{formatUsdCompact(l.currentUsd)}</td>
+                  <td>
+                    <span className="dtfw-lev">
+                      <span className="mono">{l.current.toFixed(1)}%</span>
+                      <span className="dtfw-lev-bar index-cap-bar" aria-hidden="true">
+                        <i style={{ width: `${l.target ? Math.min(100, (l.current / l.target) * 100) : l.current > 0 ? 100 : 0}%` }} />
+                      </span>
+                    </span>
+                  </td>
+                  <td className="mono">{l.target > 0 ? `${l.target.toFixed(l.target % 1 ? 1 : 0)}%` : isBase ? "0%" : "Not in allocation"}</td>
+                  <td className={`mono ${off ? "warning-text" : ""}`}>{`${drift >= 0 ? "+" : "−"}${Math.abs(drift).toFixed(1)}%`}</td>
+                  <td>
+                    {isBase || !canSwap ? (
+                      <span className="dtfw-row-note">{isBase ? "Base asset" : ""}</span>
+                    ) : (
+                      <span className="dtfw-row-actions">
+                        <Link className="button small dtfw-buy" href={farmSwapHref(farm.id, { side: "buy", asset: l.asset })} aria-label={`Buy ${l.asset}`}>Buy</Link>
+                        {l.currentUsd > 0.005 ? (
+                          <Link className="button small dtfw-sell" href={farmSwapHref(farm.id, { side: "sell", asset: l.asset })} aria-label={`Sell ${l.asset}`}>Sell</Link>
+                        ) : (
+                          <span className="button small dtfw-sell" aria-disabled="true" title={`This DTF holds no ${l.asset}`}>Sell</span>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="dtfw-note">
+        <Info size={14} aria-hidden="true" />{" "}
+        {drifted.length
+          ? `${drifted.map((l) => l.asset).join(", ")} ${drifted.length === 1 ? "is" : "are"} ${threshold}% or more away from target.${canRebalance ? " Rebalance to bring the DTF back." : ""}`
+          : `Within ${threshold}% of every target.`}
+        {last ? ` Last rebalanced ${new Date(last).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}.` : ""}
+      </p>
+      {open && (
+        <Modal title={`Rebalance ${farm.name}`} onClose={() => setOpen(false)}>
+          <RebalanceForm farm={farm} onCancel={() => setOpen(false)} onConfirm={confirm} />
+        </Modal>
+      )}
     </section>
   );
 }

@@ -538,7 +538,7 @@ function MemberModal({
                         <AssetIcon symbol={String(f.values.tokenSymbol || f.name).slice(0, 3)} size={22} />
                         <span>
                           <strong>{f.name}</strong>
-                          <small>{f.type === "PERPETUAL" ? "Perpetual" : f.type === "INDEX" ? "Index" : "Spot"} · {f.network}</small>
+                          <small>{f.type === "PERPETUAL" ? "Perpetual" : f.type === "INDEX" ? "Index" : f.type === "DEGEN" ? "Degen" : f.type === "REBALANCED" ? "Rebalanced" : f.type === "SUPER" ? "Super" : "Spot"} · {f.network}</small>
                         </span>
                       </label>
                     </li>

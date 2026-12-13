@@ -12,6 +12,15 @@ const numberValue = (farm: Farm, key: string, fallback = 0) => {
  * network for pending withdrawals; the rest is available to bridge to the venue.
  */
 export function perpBalances(farm: Farm) {
+  if (farm.type === "SUPER") {
+    // Super: only the base token held on Base can be bridged; the rest of the NAV is in other tokens.
+    const total = Math.max(0, farm.tvl);
+    const onVenue = Math.min(total, Math.max(0, numberValue(farm, "venueBalance", 0)));
+    const base = String(farm.values.asset || "USDC");
+    const stored = storedSpotBalances(farm);
+    const baseUsd = stored ? Math.max(0, stored[base] ?? 0) : ((indexHoldingWeights(farm).find((r) => r.asset === base)?.weight ?? 0) / 100) * (total - onVenue);
+    return { total, onVenue, buffer: 0, available: Math.max(0, baseUsd) };
+  }
   const total = Math.max(0, farm.tvl);
   const onVenue = Math.min(total, Math.max(0, numberValue(farm, "venueBalance", numberValue(farm, "margin"))));
   const buffer = Math.min(total - onVenue, Math.max(0, numberValue(farm, "lockedUsd")));
@@ -46,7 +55,7 @@ export function portfolioMetrics(farms: Farm[]) {
   const byAddress = new Map<string, number>();
   providers.forEach(({ address, depositedUsd }) => byAddress.set(address, (byAddress.get(address) || 0) + depositedUsd));
   const largestDepositor = Math.max(0, ...byAddress.values());
-  const allocation = (["INDEX", "SPOT", "PERPETUAL"] as StrategyType[]).map((type) => ({
+  const allocation = (["INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"] as StrategyType[]).map((type) => ({
     type,
     amount: active.filter((farm) => farm.type === type).reduce((sum, farm) => sum + farm.tvl, 0),
   }));
@@ -136,6 +145,13 @@ export function indexWeights(farm: Farm) {
 /** Index weights including the base asset that isn't allocated (sums to 100). */
 export function indexHoldingWeights(farm: Farm): { asset: string; weight: number }[] {
   const base = String(farm.values.asset || "USDC");
+  // Rebalanced DTFs can swap into tokens outside the allocation: report every stored balance.
+  const stored = farm.type === "REBALANCED" || farm.type === "SUPER" ? storedSpotBalances(farm) : null;
+  const storedTotal = stored ? Object.values(stored).reduce((sum, v) => sum + Math.max(0, v), 0) : 0;
+  if (stored && storedTotal > 0)
+    return Object.entries(stored)
+      .filter(([, v]) => v > 0.005)
+      .map(([asset, v]) => ({ asset, weight: (v / storedTotal) * 100 }));
   const rows = indexWeights(farm).map((w) => ({ asset: w.asset, weight: w.current }));
   const held = rows.find((r) => r.asset === base);
   const rest = Math.max(0, 100 - rows.reduce((sum, r) => sum + r.weight, 0));

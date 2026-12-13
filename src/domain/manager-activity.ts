@@ -1,4 +1,4 @@
-import type { Farm } from "./strategy";
+import { isBasketType, type Farm } from "./strategy";
 import { filledOrders, tokenPrice } from "./trading";
 import { indexHoldingWeights, perpBalances, spotComposition } from "./metrics";
 
@@ -58,7 +58,7 @@ export function holdingsFor(farm: Farm): Holding[] {
 
   const weights: { asset: string; weight: number }[] = farm.values.liquidatedAt
     ? [{ asset: base, weight: 100 }]
-    : farm.type === "INDEX"
+    : isBasketType(farm.type)
       ? indexHoldingWeights(farm)
       : farm.type === "SPOT"
         ? spotComposition(farm).assets.map((a) => ({ asset: a.asset, weight: a.weight }))

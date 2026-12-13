@@ -2,7 +2,46 @@ import { z } from "zod";
 import { PERP_SYMBOLS, PERP_VENUES } from "./venues";
 import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_LIMITS_BPS, INSTANT_FEE_MIN_PCT, bpsToPct, type VaultFeeKey } from "./fees";
 
-export type StrategyType = "INDEX" | "SPOT" | "PERPETUAL";
+export type StrategyType = "INDEX" | "SPOT" | "PERPETUAL" | "DEGEN" | "REBALANCED" | "SUPER";
+/** Index, Degen, Rebalanced and Super DTFs hold a basket of tokens under an indicative allocation. */
+export const isBasketType = (type: StrategyType) => type === "INDEX" || type === "DEGEN" || type === "REBALANCED" || type === "SUPER";
+/** Baskets whose allocation is a target (swaps aren't capped; the manager can rebalance back). */
+export const isTargetBasket = (type: StrategyType) => type === "REBALANCED" || type === "SUPER";
+
+/**
+ * Manager features a DTF type allows. Super DTFs pick theirs at creation (stored as a comma list in
+ * `values.features`); every other type has a fixed set.
+ */
+export const MANAGER_FEATURES = ["swap", "rebalance", "perps"] as const;
+export type ManagerFeature = (typeof MANAGER_FEATURES)[number];
+export const FEATURE_LABELS: Record<ManagerFeature, { title: string; detail: string }> = {
+  swap: { title: "Swap, buy & sell", detail: "Trade between any supported Base tokens, uncapped." },
+  rebalance: { title: "Rebalance", detail: "Trade the DTF back to its target weights in one step." },
+  perps: { title: "Perp trading", detail: "Long or short perpetual markets on Hyperliquid, with leverage. Bridge margin first." },
+};
+export function farmFeatures(farm: { type: StrategyType; values: Values }): ManagerFeature[] {
+  if (farm.type === "SUPER") {
+    const raw = farm.values.features;
+    const picked = typeof raw === "string" ? raw.split(",").map((f) => f.trim()) : [...MANAGER_FEATURES];
+    return MANAGER_FEATURES.filter((f) => picked.includes(f));
+  }
+  if (farm.type === "PERPETUAL") return ["perps"];
+  if (farm.type === "REBALANCED") return ["swap", "rebalance"];
+  return ["swap"];
+}
+export const hasFeature = (farm: { type: StrategyType; values: Values }, feature: ManagerFeature) => farmFeatures(farm).includes(feature);
+/**
+ * Solana tokens a Degen DTF can hold. Memecoins and new launches are volatile and can lose most of their value fast.
+ * Preview list; a live build would read Jupiter's verified token list.
+ */
+export const DEGEN_TOKENS = ["SOL", "JUP", "BONK", "WIF", "POPCAT", "PENGU", "TRUMP", "FARTCOIN", "MEW", "BOME", "PNUT", "RAY", "JTO", "PYTH", "ORCA", "RENDER", "HNT", "W"];
+export const DEGEN_MAX_ASSETS = 10;
+/**
+ * Base tokens a Rebalanced DTF can hold and swap into. Its indicative allocation is a target, not a cap: the manager
+ * can swap into any of these, then Rebalance to return to the target weights. Preview list.
+ */
+export const REBALANCED_TOKENS = ["ETH", "cbBTC", "cbETH", "LINK", "AERO", "UNI", "AAVE", "COMP", "MORPHO", "VIRTUAL", "WELL", "DAI"];
+export const REBALANCED_MAX_ASSETS = 10;
 export type FarmStatus =
   | "DRAFT"
   | "SIMULATION"
@@ -155,6 +194,9 @@ const protocolOptions: Record<StrategyType, string[]> = {
   INDEX: ["Uniswap", "Aerodrome", "Jupiter"],
   SPOT: ["Aave", "Morpho", "Aerodrome", "Kamino"],
   PERPETUAL: ["Hyperliquid", "Drift"],
+  DEGEN: ["Jupiter"],
+  REBALANCED: ["Aerodrome", "Uniswap"],
+  SUPER: ["Aerodrome", "Uniswap"],
 };
 const indexFields: Field[] = [
   select("allocationMethod", "Allocation method", [
@@ -166,6 +208,12 @@ const indexFields: Field[] = [
   number("minWeight", "Minimum asset weight", 0, 50, "%", true),
   number("maxWeight", "Maximum asset weight", 25, 100, "%", true),
 ];
+const rebalancedFields: Field[] = [
+  ...indexFields,
+  number("rebalanceThreshold", "Drift alert", 1, 50, "%", true),
+];
+// Super's features and max perp leverage are set with dedicated controls in the builder.
+const superFields: Field[] = rebalancedFields;
 const spotFields: Field[] = [
   select("pool", "Pool", [
     "USDC lending market",
@@ -227,6 +275,8 @@ export const families: {
   description: string;
   use: string;
   risk: RiskLevel;
+  /** Where it runs, shown on the strategy card: a chain, or the venue for perps. */
+  network: string;
 }[] = [
   {
     type: "INDEX",
@@ -234,6 +284,7 @@ export const families: {
     description: "A basket of assets, each capped at an indicative allocation.",
     use: "Capped multi-asset baskets",
     risk: "MEDIUM",
+    network: "Base",
   },
   {
     type: "SPOT",
@@ -241,6 +292,7 @@ export const families: {
     description: "Lending and liquidity yield from spot markets.",
     use: "Lending, liquidity & compounding",
     risk: "LOW",
+    network: "Base",
   },
   {
     type: "PERPETUAL",
@@ -248,6 +300,31 @@ export const families: {
     description: "Hedged or directional positions on perpetual markets.",
     use: "Hedging, funding & leverage",
     risk: "HIGH",
+    network: "Hyperliquid",
+  },
+  {
+    type: "DEGEN",
+    title: "Degen",
+    description: "Memecoins and new Solana tokens, traded by swapping.",
+    use: "Memecoins & new launches · swap only",
+    risk: "CRITICAL",
+    network: "Solana",
+  },
+  {
+    type: "REBALANCED",
+    title: "Rebalanced",
+    description: "Target weights you can rebalance back to, plus free swaps.",
+    use: "Target mix · rebalance & swap",
+    risk: "MEDIUM",
+    network: "Base",
+  },
+  {
+    type: "SUPER",
+    title: "Super",
+    description: "Full manager access: swap, buy & sell, rebalance and perp trading.",
+    use: "Pick the features you need · all actions",
+    risk: "HIGH",
+    network: "Base",
   },
 ];
 
@@ -298,6 +375,8 @@ type TemplateSpec = {
   protocols: string[];
   allocations?: Allocation[];
   defaults: Values;
+  /** Networks it can launch on; all of NETWORKS when not set. */
+  networks?: string[];
 };
 
 const specs: TemplateSpec[] = [
@@ -486,6 +565,83 @@ const specs: TemplateSpec[] = [
     },
   },
   {
+    id: "solana-degen",
+    name: "Solana Degen",
+    type: "DEGEN",
+    description: "A basket of Solana memecoins and new tokens, traded by swapping on Jupiter.",
+    risk: "CRITICAL",
+    assets: ["SOL", "BONK", "WIF", "POPCAT"],
+    protocols: ["Jupiter"],
+    networks: ["Solana"],
+    allocations: [
+      { asset: "SOL", weight: 40 },
+      { asset: "BONK", weight: 20 },
+      { asset: "WIF", weight: 20 },
+      { asset: "POPCAT", weight: 20 },
+    ],
+    defaults: {
+      assumedApr: 30,
+      protocol: "Jupiter",
+      risk: "Aggressive",
+      minWeight: 0,
+      maxWeight: 100,
+      performanceFee: 20,
+    },
+  },
+  {
+    id: "rebalanced-base",
+    name: "Rebalanced",
+    type: "REBALANCED",
+    description: "ETH, cbBTC and Base DeFi held at target weights, rebalanced when they drift.",
+    risk: "MEDIUM",
+    assets: ["ETH", "cbBTC", "AERO", "LINK"],
+    protocols: ["Aerodrome", "Uniswap"],
+    networks: ["Base"],
+    allocations: [
+      { asset: "ETH", weight: 35 },
+      { asset: "cbBTC", weight: 35 },
+      { asset: "AERO", weight: 15 },
+      { asset: "LINK", weight: 15 },
+    ],
+    defaults: {
+      assumedApr: 12,
+      protocol: "Aerodrome",
+      minWeight: 0,
+      maxWeight: 100,
+      rebalanceThreshold: 5,
+      performanceFee: 15,
+    },
+  },
+  {
+    id: "super-base",
+    name: "Super",
+    type: "SUPER",
+    description: "Base tokens plus Hyperliquid perps, with every manager action switched on.",
+    risk: "HIGH",
+    assets: ["ETH", "cbBTC", "AERO", "LINK"],
+    protocols: ["Aerodrome", "Uniswap", "Hyperliquid"],
+    networks: ["Base"],
+    allocations: [
+      { asset: "ETH", weight: 30 },
+      { asset: "cbBTC", weight: 30 },
+      { asset: "AERO", weight: 20 },
+      { asset: "LINK", weight: 20 },
+    ],
+    defaults: {
+      assumedApr: 16,
+      protocol: "Aerodrome",
+      venue: "Hyperliquid",
+      underlying: "ETH",
+      quoteAsset: "USDC",
+      leverage: 3,
+      features: "swap,rebalance,perps",
+      minWeight: 0,
+      maxWeight: 100,
+      rebalanceThreshold: 5,
+      performanceFee: 20,
+    },
+  },
+  {
     id: "hedged-yield",
     name: "Hedged Yield",
     type: "PERPETUAL",
@@ -510,9 +666,9 @@ export const templates: StrategyTemplate[] = specs.map((spec) => ({
   type: spec.type,
   description: spec.description,
   risk: spec.risk,
-  complexity: spec.type === "PERPETUAL" ? "Advanced" : "Standard",
+  complexity: spec.type === "PERPETUAL" || spec.type === "DEGEN" || spec.type === "SUPER" ? "Advanced" : "Standard",
   assets: spec.assets,
-  networks: [...NETWORKS],
+  networks: spec.networks ?? [...NETWORKS],
   protocols: spec.protocols,
   allocations: spec.allocations,
   defaults: {
@@ -524,7 +680,11 @@ export const templates: StrategyTemplate[] = specs.map((spec) => ({
   fields: [
     ...common.slice(0, 3),
     select("protocol", "Protocol", protocolOptions[spec.type]),
-    ...(spec.type === "INDEX"
+    ...(spec.type === "SUPER"
+      ? superFields
+      : spec.type === "REBALANCED"
+      ? rebalancedFields
+      : isBasketType(spec.type)
       ? indexFields
       : spec.type === "SPOT"
         ? spotFields
@@ -627,7 +787,15 @@ export function validateStrategy(
     errors.name = "Use 60 characters or fewer.";
   if (!t.networks.includes(network))
     errors.network = "This template is not available on this network.";
-  if (t.type === "INDEX") {
+  if (isBasketType(t.type)) {
+    if (t.type === "DEGEN" && allocations.length > DEGEN_MAX_ASSETS)
+      errors.allocations = `A Degen DTF can hold up to ${DEGEN_MAX_ASSETS} tokens.`;
+    if (t.type === "SUPER" && !farmFeatures({ type: t.type, values }).length)
+      errors.features = "Turn on at least one manager feature.";
+    if (t.type === "SUPER" && farmFeatures({ type: t.type, values }).includes("perps") && !(Number(values.leverage) >= 1 && Number(values.leverage) <= 10))
+      errors.features = "Max perp leverage must be between 1× and 10×.";
+    if (isTargetBasket(t.type) && allocations.length > REBALANCED_MAX_ASSETS)
+      errors.allocations = `A Rebalanced DTF can hold up to ${REBALANCED_MAX_ASSETS} tokens.`;
     if (
       !allocations.length ||
       Math.abs(allocations.reduce((s, a) => s + a.weight, 0) - 100) > 0.01
@@ -653,6 +821,8 @@ export function validateStrategy(
   return errors;
 }
 export function riskFor(t: StrategyTemplate, v: Values): RiskLevel {
+  // Memecoins can lose most of their value in hours: always the top risk level.
+  if (t.type === "DEGEN") return "CRITICAL";
   if (t.type === "PERPETUAL" && Number(v.leverage) >= 5) return "CRITICAL";
   if (t.type === "PERPETUAL" && Number(v.leverage) >= 3) return "HIGH";
   return v.risk === "Aggressive" && t.risk !== "CRITICAL" ? "HIGH" : t.risk;
@@ -686,7 +856,7 @@ export function simulate(
   );
   const daily = apr / 100 / 365;
   const amplitude =
-    (type === "INDEX" ? 0.006 : type === "SPOT" ? 0.001 : 0.004 * leverage) *
+    (type === "DEGEN" ? 0.02 : type === "SUPER" ? 0.01 : type === "INDEX" || type === "REBALANCED" ? 0.006 : type === "SPOT" ? 0.001 : 0.004 * leverage) *
     (scenario === "Stress" ? 3 : 1);
   const points = [10000];
   for (let i = 1; i <= days; i++) {
@@ -722,7 +892,7 @@ export function simulate(
 export const farmSchema = z.object({
   id: z.string(),
   name: z.string(),
-  type: z.enum(["INDEX", "SPOT", "PERPETUAL"]),
+  type: z.enum(["INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"]),
   templateId: z.string(),
   status: z.enum([
     "DRAFT",

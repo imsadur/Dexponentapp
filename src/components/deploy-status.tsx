@@ -30,7 +30,7 @@ export type DeployRun = {
   error?: { title: string; body: string; spent: boolean };
 };
 
-const typeName = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual" } as const;
+const typeName = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual", DEGEN: "Degen", REBALANCED: "Rebalanced", SUPER: "Super" } as const;
 const short = (value: string) => (value.length > 14 ? `${value.slice(0, 6)}…${value.slice(-4)}` : value);
 
 /**

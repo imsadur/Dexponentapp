@@ -1,6 +1,9 @@
 "use client";
 import {
   ArrowCounterClockwise,
+  ArrowsClockwise,
+  ArrowsLeftRight,
+  ChartLineUp,
   Check,
   CaretDown,
   DiscordLogo,
@@ -20,7 +23,9 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
-import { type Farm, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
+import { DEGEN_MAX_ASSETS, DEGEN_TOKENS, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
+import { tokenChange, tokenPrice } from "@/domain/trading";
+import { DegenRiskAlert } from "./degen-risk";
 import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_TOOLTIPS } from "@/domain/fees";
 import { PENALTY_COPY } from "@/domain/withdrawals";
 import {
@@ -508,6 +513,7 @@ export function DetailsStep({
 
   return (
     <>
+      {farm.type === "DEGEN" && <DegenRiskAlert />}
       <Section eyebrow="Markets" title="Where and what it trades" sub={isPerp ? "Choose where it launches and which perp markets it can trade." : "Choose where it launches and what it holds."}>
         <div className="ws-field">
           <Label aside={`${networks.length} of ${t.networks.length} selected`}>Launch on</Label>
@@ -569,6 +575,11 @@ export function DetailsStep({
           <PerpMarkets values={values} set={set} errors={errors} />
         ) : farm.type === "INDEX" ? (
           <IndexAssets values={values} allocations={allocations} change={change} set={set} errors={errors} t={t} />
+        ) : farm.type === "DEGEN" || farm.type === "REBALANCED" || farm.type === "SUPER" ? (
+          <>
+            {farm.type === "SUPER" && <SuperFeatures farm={farm} set={set} errors={errors} />}
+            <TokenBasket kind={farm.type} allocations={allocations} change={change} errors={errors} />
+          </>
         ) : (
           <SpotPosition values={values} set={set} errors={errors} t={t} />
         )}
@@ -855,6 +866,181 @@ function IndexAssets({
         })}
       </div>
       {["Market Cap", "Risk Weighted"].includes(String(values.allocationMethod)) && <Notice>Weights are set manually for this allocation method.</Notice>}
+    </>
+  );
+}
+
+/** Degen DTFs: every Solana token the manager can hold, shown up front, plus the indicative allocation of the ones picked. */
+/** Copy and token list per basket kind. Degen caps each token; Rebalanced treats weights as targets. */
+const BASKET = {
+  DEGEN: {
+    tokens: DEGEN_TOKENS,
+    max: DEGEN_MAX_ASSETS,
+    pickerHelp: "Every Solana token this DTF can hold. Tap to add or remove.",
+    weightHelp: "The most of the DTF each token can hold. You can hold less, but you can't buy above its cap. LPs see these caps.",
+    weightLabel: "Maximum weight",
+  },
+  REBALANCED: {
+    tokens: REBALANCED_TOKENS,
+    max: REBALANCED_MAX_ASSETS,
+    pickerHelp: "Supported Base tokens for the target mix. After launch you can also swap into any of them.",
+    weightHelp: "The target weight for each token. Prices move holdings away from it; Rebalance brings the DTF back. LPs see these targets.",
+    weightLabel: "Target weight",
+  },
+  SUPER: {
+    tokens: REBALANCED_TOKENS,
+    max: REBALANCED_MAX_ASSETS,
+    pickerHelp: "Supported Base tokens for the target mix. With swaps on, you can trade into any of them after launch.",
+    weightHelp: "The target weight for each token. With Rebalance on, you can trade the DTF back to these weights. LPs see these targets.",
+    weightLabel: "Target weight",
+  },
+} as const;
+
+const FEATURE_ICONS: Record<ManagerFeature, ReactNode> = {
+  swap: <ArrowsLeftRight size={22} />,
+  rebalance: <ArrowsClockwise size={22} />,
+  perps: <ChartLineUp size={22} />,
+};
+const LEVERAGE_STEPS = [1, 2, 3, 5, 10];
+
+/** Super DTFs: the manager switches on the actions they want. Everything is on by default. */
+function SuperFeatures({ farm, set, errors }: { farm: Farm; set: (p: Values) => void; errors: Record<string, string> }) {
+  const on = farmFeatures(farm);
+  const toggle = (f: ManagerFeature) => {
+    const next = on.includes(f) ? on.filter((x) => x !== f) : [...on, f];
+    set({ features: MANAGER_FEATURES.filter((x) => next.includes(x)).join(",") });
+  };
+  const leverage = Number(farm.values.leverage) || 1;
+  return (
+    <div className="ws-field">
+      <Label aside={`${on.length} of ${MANAGER_FEATURES.length} on`}>Manager features</Label>
+      <p className="ws-help">Super DTFs give you full access. Turn on what you&apos;ll use; LPs see which features are on.</p>
+      <div className="ws-cards super-features" role="group" aria-label="Manager features">
+        {MANAGER_FEATURES.map((f) => {
+          const enabled = on.includes(f);
+          return (
+            <button key={f} type="button" className={`ws-card ${enabled ? "selected" : ""}`} aria-pressed={enabled} onClick={() => toggle(f)}>
+              <span className="ws-code super-feature-icon" aria-hidden="true">{FEATURE_ICONS[f]}</span>
+              <span className="ws-card-copy">
+                <strong>{FEATURE_LABELS[f].title}</strong>
+                <small>{FEATURE_LABELS[f].detail}</small>
+              </span>
+              <span className={`ws-check ${enabled ? "on" : ""}`} aria-hidden="true">{enabled && <Check size={12} weight="bold" />}</span>
+            </button>
+          );
+        })}
+      </div>
+      {on.includes("perps") && (
+        <div className="super-leverage">
+          <Label>Max perp leverage</Label>
+          <div className="ws-quick" role="group" aria-label="Max perp leverage">
+            {LEVERAGE_STEPS.map((n) => (
+              <button key={n} type="button" className={leverage === n ? "active" : ""} aria-pressed={leverage === n} onClick={() => set({ leverage: n })}>
+                {n}×
+              </button>
+            ))}
+          </div>
+          <Help>Perps trade on Hyperliquid. Leverage magnifies gains and losses; LPs see this cap.</Help>
+        </div>
+      )}
+      <ErrorText>{errors.features}</ErrorText>
+    </div>
+  );
+}
+
+function TokenBasket({ kind, allocations, change, errors }: { kind: keyof typeof BASKET; allocations: Farm["allocations"]; change: (patch: Partial<Farm>) => void; errors: Record<string, string> }) {
+  const { tokens, max, pickerHelp, weightHelp, weightLabel } = BASKET[kind];
+  const [query, setQuery] = useState("");
+  const total = allocations.reduce((s, a) => s + a.weight, 0);
+  const balanced = Math.abs(total - 100) < 0.01;
+  const full = allocations.length >= max;
+  const q = query.trim().replace(/^\$/, "").toUpperCase();
+  const shown = tokens.filter((t) => !q || t.toUpperCase().includes(q));
+  const has = (t: string) => allocations.some((a) => a.asset === t);
+  const toggle = (t: string) =>
+    change({ allocations: has(t) ? allocations.filter((a) => a.asset !== t) : [...allocations, { asset: t, weight: 0 }] });
+  const price = (t: string) => {
+    const p = tokenPrice(t);
+    if (p === null) return "—";
+    return p >= 1 ? `$${p.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : `$${p.toPrecision(3)}`;
+  };
+  return (
+    <>
+      <div className="ws-field">
+        <Label aside={`${allocations.length} of ${max} picked · ${tokens.length} available`}>Tokens you can add</Label>
+        <p className="ws-help">{pickerHelp} Up to {max} tokens.</p>
+        <div className="ws-search degen-search">
+          <MagnifyingGlass size={14} aria-hidden="true" />
+          <input type="search" placeholder="Search tokens" aria-label="Search tokens" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <div className="degen-tokens" role="group" aria-label={kind === "DEGEN" ? "Solana tokens" : "Base tokens"}>
+          {shown.map((t) => {
+            const on = has(t);
+            const change24 = tokenChange(t);
+            return (
+              <button key={t} type="button" className={`degen-token ${on ? "selected" : ""}`} aria-pressed={on} disabled={!on && full} title={!on && full ? `Up to ${max} tokens` : undefined} onClick={() => toggle(t)}>
+                <AssetIcon symbol={t} size={26} />
+                <span className="degen-token-copy">
+                  <strong>{t}</strong>
+                  <small>
+                    {price(t)} <em className={change24 >= 0 ? "positive" : "negative"}>{change24 >= 0 ? "+" : "−"}{Math.abs(change24).toFixed(1)}%</em>
+                  </small>
+                </span>
+                <span className={`ws-check ${on ? "on" : ""}`} aria-hidden="true">{on ? <Check size={12} weight="bold" /> : <Plus size={12} />}</span>
+              </button>
+            );
+          })}
+          {!shown.length && <p className="ws-help">No token matches “{query}”.</p>}
+        </div>
+        <p className="ws-help">Reference prices, 24h change. Preview data.</p>
+      </div>
+      <div className="ws-field">
+        <Label aside={<span className={balanced ? "positive" : "warning-text"}>{total.toFixed(1)}% / 100%</span>}>Indicative allocation</Label>
+        <p className="ws-help">{weightHelp}</p>
+        {allocations.length ? (
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <thead>
+                <tr>
+                  <th scope="col">Token</th>
+                  <th scope="col">{weightLabel} <span className="ws-muted">· slide to set, others adjust to 100%</span></th>
+                  <th scope="col"><span className="sr-only">Remove</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {allocations.map((a, i) => (
+                  <tr key={a.asset}>
+                    <td><span className="ws-market"><AssetIcon symbol={a.asset} size={22} /><strong>{a.asset}</strong></span></td>
+                    <td><WeightSlider label={a.asset} value={a.weight} onChange={(w) => change({ allocations: setWeight(allocations, i, w) })} /></td>
+                    <td>
+                      <button type="button" className="icon-button ws-icon-btn" aria-label={`Remove ${a.asset}`} disabled={allocations.length <= 1} onClick={() => change({ allocations: allocations.filter((_, j) => j !== i) })}>
+                        <X size={13} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="ws-help">Add at least one token above.</p>
+        )}
+        <div className="ws-add-asset">
+          <button
+            type="button"
+            className="text-link ws-reset"
+            disabled={!allocations.length}
+            onClick={() => {
+              const n = allocations.length;
+              const each = Math.round((100 / n) * 100) / 100;
+              change({ allocations: allocations.map((a, i) => ({ ...a, weight: i === n - 1 ? Math.round((100 - each * (n - 1)) * 100) / 100 : each })) });
+            }}
+          >
+            <ArrowCounterClockwise size={12} /> Split equally
+          </button>
+        </div>
+        <ErrorText>{errors.allocations}</ErrorText>
+      </div>
     </>
   );
 }

@@ -7,7 +7,7 @@ import type { StrategyType } from "@/domain/strategy";
 import { useApp } from "./provider";
 import { AssetIcon } from "./ui";
 
-export const typeLabel: Record<StrategyType, string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual" };
+export const typeLabel: Record<StrategyType, string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual", DEGEN: "Degen", REBALANCED: "Rebalanced", SUPER: "Super" };
 
 export const signedPct = (value: number, digits = 2) => `${value > 0 ? "+" : value < 0 && Number(Math.abs(value).toFixed(digits)) !== 0 ? "−" : ""}${Math.abs(value).toFixed(digits)}%`;
 

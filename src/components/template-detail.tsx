@@ -3,7 +3,7 @@ import { ArrowRight, CaretRight } from "@phosphor-icons/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatUsdCompact } from "@/domain/format";
-import { makeFarm, type Field, type StrategyTemplate, type StrategyType } from "@/domain/strategy";
+import { isBasketType, makeFarm, type Field, type StrategyTemplate, type StrategyType } from "@/domain/strategy";
 import { typeLabel } from "./dtf-shared";
 import { AssetIcon, AssetList, StrategyFlow } from "./ui";
 
@@ -40,6 +40,24 @@ const SECTIONS: Record<StrategyType, Section[]> = {
     { title: "Controls", keys: ["fundingThreshold", "stopLoss", "takeProfit", "maxDrawdown", "rebalanceThreshold"] },
     { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
+  DEGEN: [
+    { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
+    { title: "Market", keys: ["asset", "protocol", "allocationMethod"] },
+    { title: "Weight limits", keys: ["minWeight", "maxWeight"] },
+    { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
+  ],
+  REBALANCED: [
+    { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
+    { title: "Market", keys: ["asset", "protocol", "allocationMethod"] },
+    { title: "Targets", keys: ["minWeight", "maxWeight", "rebalanceThreshold"] },
+    { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
+  ],
+  SUPER: [
+    { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
+    { title: "Market", keys: ["asset", "protocol", "venue", "leverage"] },
+    { title: "Targets", keys: ["minWeight", "maxWeight", "rebalanceThreshold"] },
+    { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
+  ],
 };
 
 type AllocationRow = { id: string; asset: string; label: string; venue: string; share: number };
@@ -54,7 +72,7 @@ type AllocationRow = { id: string; asset: string; label: string; venue: string; 
  */
 function allocationRows(t: StrategyTemplate): AllocationRow[] {
   const d = t.defaults;
-  if (t.type === "INDEX")
+  if (isBasketType(t.type))
     return (t.allocations ?? []).map((a) => ({ id: a.asset, asset: a.asset, label: a.asset, venue: String(d.protocol), share: a.weight }));
   if (t.type === "SPOT") {
     const deployed = Math.min(100, Math.max(0, Number(d.allocation) || 0));
@@ -149,7 +167,8 @@ function formatValue(field: Field, value: string | number | undefined): string {
 /** The one number that best describes each type, for the stats strip. */
 function keyStat(t: StrategyTemplate): { label: string; value: string } {
   const d = t.defaults;
-  if (t.type === "INDEX") return { label: "Largest cap", value: `${Math.max(0, ...(t.allocations ?? []).map((a) => a.weight))}%` };
+  if (t.type === "REBALANCED" || t.type === "SUPER") return { label: "Largest target", value: `${Math.max(0, ...(t.allocations ?? []).map((a) => a.weight))}%` };
+  if (isBasketType(t.type)) return { label: "Largest cap", value: `${Math.max(0, ...(t.allocations ?? []).map((a) => a.weight))}%` };
   if (t.type === "SPOT") return { label: "Strategy", value: String(d.strategy) };
   return { label: "Leverage", value: `${d.leverage}×` };
 }

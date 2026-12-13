@@ -1,21 +1,21 @@
 "use client";
 import { CaretRight } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { PublicDtf } from "@/domain/dtf";
 import { feeEarnings, sumEarnings, withdrawalPenalties, type FeeEarnings } from "@/domain/fee-earnings";
 import { formatUsd } from "@/domain/format";
-import { LabelTip } from "./ui";
+import { LabelTip, Metric, Modal } from "./ui";
 import { useWithdrawals } from "./use-withdrawals";
 
 /** Where the card's title goes: the manager tab of My Positions. */
 export const MANAGER_POSITIONS_HREF = "/app/positions/?view=manager";
 
-const ROWS: { key: keyof Omit<FeeEarnings, "total" | "penalties">; label: string; tip: string }[] = [
-  { key: "performance", label: "Performance fee", tip: "Your share of the performance fee on positive LP yield, after Dexponent's protocol split." },
-  { key: "management", label: "Management fee", tip: "Annual fee on NAV, accrued every hour." },
-  { key: "entry", label: "Entry fee", tip: "Charged on LP deposits." },
-  { key: "exit", label: "Exit fee", tip: "Charged on LP withdrawals." },
+export const EARNING_ROWS: { key: keyof Omit<FeeEarnings, "total" | "penalties">; label: string; tip: string }[] = [
+  { key: "performance", label: "Performance", tip: "Your share of the performance fee on positive LP yield, after Dexponent's protocol split." },
+  { key: "management", label: "Management", tip: "Annual fee on NAV, accrued every hour." },
+  { key: "entry", label: "Entry", tip: "Charged on LP deposits." },
+  { key: "exit", label: "Exit", tip: "Charged on LP withdrawals." },
 ];
 
 /** Fee earnings for the given DTFs, less what went to Dexponent from settled withdrawal requests. */
@@ -28,42 +28,63 @@ export function useEarnings(dtfs: PublicDtf[], now: number) {
 }
 
 /**
- * The green "Your earnings" card: total fees earned, then each fee type. Estimated from simulated history.
- * The title opens the manager tab of My Positions.
+ * Overview: compact green "Your earnings" card beside Key stats, styled like My Position on Explore.
+ * Total fees earned, then each fee type. The title opens the manager tab of My Positions.
  */
-export function EarningsCard({ earnings, scope }: { earnings: FeeEarnings; scope: string }) {
+export function EarningsSummaryCard({ earnings, scope }: { earnings: FeeEarnings; scope: string }) {
+  const [open, setOpen] = useState(false);
   const usd = (n: number) => formatUsd(Math.round(n * 100) / 100);
   return (
-    <section className="earnings-card" aria-labelledby="earnings-title">
-      <h2 id="earnings-title" className="earnings-heading">
+    <section className="overview-metrics capital-metrics positions-metrics dtf-yours-card earnings-summary" aria-labelledby="earnings-summary-title">
+      <h2 id="earnings-summary-title" className="dtf-card-heading">
         <Link className="dtf-yours-title-link" href={MANAGER_POSITIONS_HREF} aria-label="Your earnings. View manager positions">
           Your earnings
           <CaretRight size={14} weight="bold" aria-hidden="true" />
         </Link>
       </h2>
-      <div className="earnings-total">
-        <span>
-          <LabelTip label="Total value">
-            All fees you&apos;ve earned {scope}, less anything paid to Dexponent on withdrawals. Estimated from simulated history; not yet claimed.
+      <Metric
+        label={
+          <LabelTip label="Total fees">
+            Performance, management, entry and exit fees {scope}, less anything paid to Dexponent on withdrawals. Estimated from simulated history; not yet claimed.
           </LabelTip>
-        </span>
-        <strong>{usd(earnings.total)}</strong>
-        <small>Estimated · since launch</small>
-      </div>
-      <dl className="earnings-breakdown">
-        {ROWS.map((row) => (
-          <div key={row.key}>
-            <dt><LabelTip label={row.label}>{row.tip}</LabelTip></dt>
-            <dd>{usd(earnings[row.key])}</dd>
+        }
+        value={usd(earnings.total)}
+        caption={
+          <>
+            Since launch ·{" "}
+            <button type="button" className="earnings-more" onClick={() => setOpen(true)} aria-haspopup="dialog">
+              View more
+            </button>
+          </>
+        }
+      />
+      {open && (
+        <Modal title="Your earnings" onClose={() => setOpen(false)} className="earnings-modal">
+          <p className="earnings-modal-lead">Fees {scope} since launch. Estimated from simulated history; not yet claimed.</p>
+          <dl className="earnings-popup">
+            {EARNING_ROWS.map((row) => (
+              <div key={row.key}>
+                <dt><LabelTip label={`${row.label} fee`}>{row.tip}</LabelTip></dt>
+                <dd>{usd(earnings[row.key])}</dd>
+              </div>
+            ))}
+            {earnings.penalties > 0 && (
+              <div>
+                <dt><LabelTip label="Paid to Dexponent">Your accrued fees that went to Dexponent: liquidated withdrawals and Instant withdrawals.</LabelTip></dt>
+                <dd className="negative">−{usd(earnings.penalties)}</dd>
+              </div>
+            )}
+            <div className="total">
+              <dt>Total fees</dt>
+              <dd>{usd(earnings.total)}</dd>
+            </div>
+          </dl>
+          <div className="modal-actions">
+            <Link className="button" href={MANAGER_POSITIONS_HREF}>View by DTF</Link>
+            <button type="button" className="button primary" onClick={() => setOpen(false)}>Done</button>
           </div>
-        ))}
-        {earnings.penalties > 0 && (
-          <div>
-            <dt><LabelTip label="Paid to Dexponent">Your accrued fees that went to Dexponent: missed withdrawal deadlines and Instant withdrawals.</LabelTip></dt>
-            <dd>−{usd(earnings.penalties)}</dd>
-          </div>
-        )}
-      </dl>
+        </Modal>
+      )}
     </section>
   );
 }
