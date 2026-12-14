@@ -116,7 +116,6 @@ export function identityErrors(values: Values): Record<string, string> {
 export function detailsErrors(farm: Farm, values: Values): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!parseNetworks(values.launchNetworks, farm.network).length) errors.network = "Pick at least one network.";
-  if (farm.type === "PERPETUAL" && !parseMarkets(values.markets, values).length) errors.markets = "Add at least one market.";
   const min = Number(values.minDeposit);
   if (!Number.isFinite(min) || min < 1) errors.minDeposit = "Set a minimum deposit of at least $1.";
   const cooldown = values.cooldownDays;
@@ -514,11 +513,8 @@ export function DetailsStep({
     if (!isPerp) return change({ values: { ...base, protocols: names.join(","), protocol: primary } });
     const venues = names.map((n) => venueByName(n)).filter((v): v is NonNullable<typeof v> => !!v);
     const listed = new Set(venues.flatMap((v) => v.markets.map((m) => m.symbol)));
-    let markets = parseMarkets(base.markets, base).filter((m) => listed.has(m.symbol));
-    if (!markets.length && venues[0]) {
-      const first = venues[0].markets[0];
-      markets = [{ symbol: first.symbol, max: Math.min(Number(base.leverage) || 2, first.venueMax, DTF_MAX_LEVERAGE) }];
-    }
+    // Pairs are optional: keep the ones the picked venues still list, and never add one on the manager's behalf.
+    const markets = parseMarkets(base.markets, base).filter((m) => listed.has(m.symbol));
     change({
       values: {
         ...base,
@@ -753,7 +749,7 @@ function PerpMarkets({ values, set, errors }: { values: Values; set: (p: Values)
 
   return (
     <div className="ws-field">
-      <Label aside={`${picks.length} of ${venue.markets.length} selected`}>Perp markets</Label>
+      <Label aside={picks.length ? `${picks.length} of ${venue.markets.length} selected` : "Optional"}>Perp markets</Label>
       <div className="ws-search" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
         <div className="ws-affix ws-affix-icon">
           <MagnifyingGlass size={15} aria-hidden="true" />
@@ -839,16 +835,18 @@ function PerpMarkets({ values, set, errors }: { values: Values; set: (p: Values)
           </table>
         </div>
       ) : (
-        <p className="ws-empty">No markets yet. Search above to add the markets this DTF can trade.</p>
+        <p className="ws-empty">Optional. Skip this and your DTF can trade any {venue.name} market after launch, up to {DTF_MAX_LEVERAGE}× leverage.</p>
       )}
-      <div className="ws-row-between">
-        <Help>Your DTF can&apos;t go above this leverage on each market (DTF limit {DTF_MAX_LEVERAGE}×). Lower is safer for LPs.</Help>
-        {picks.length > 1 && (
-          <button type="button" className="text-link ws-reset" onClick={() => save(picks.map((p) => ({ ...p, max: Math.min(3, capFor(p.symbol)) })))}>
-            Set all to 3×
-          </button>
-        )}
-      </div>
+      {picks.length > 0 && (
+        <div className="ws-row-between">
+          <Help>Max leverage per pair, up to {DTF_MAX_LEVERAGE}×. Your DTF trades only these pairs. Lower leverage is safer for LPs.</Help>
+          {picks.length > 1 && (
+            <button type="button" className="text-link ws-reset" onClick={() => save(picks.map((p) => ({ ...p, max: Math.min(3, capFor(p.symbol)) })))}>
+              Set all to 3×
+            </button>
+          )}
+        </div>
+      )}
       <ErrorText>{errors.markets || errors.underlying || errors.leverage}</ErrorText>
     </div>
   );

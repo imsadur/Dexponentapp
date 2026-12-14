@@ -98,7 +98,7 @@ import { PrivateDtfGate, PrivateShareButton, PrivateTag } from "./private-share"
 import { useDtfViewer } from "./use-dtf-viewer";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { useWithdrawals } from "./use-withdrawals";
-import { LpWithdrawalGroup, WithdrawOptions, recentRequests, useCancelWithdrawal } from "./withdrawal-ui";
+import { LpWithdrawalGroup, WithdrawOptions, recentRequests, useCancelWithdrawal, useClaimWithdrawals } from "./withdrawal-ui";
 import { Missing, Pct } from "./positions";
 import { AssetIcon, EmptyState, LabelTip, Modal, NetworkIcon, Tip } from "./ui";
 import { PageSkeleton } from "./loaders";
@@ -247,6 +247,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
     [withdrawals.requests, withdrawals.now, dtf.id, wallet],
   );
   const cancelRequest = useCancelWithdrawal(() => setNow(Date.now()));
+  const claimRequests = useClaimWithdrawals(() => setNow(Date.now()));
   const history = useMemo(() => dtfHistory(dtf, now), [dtf, now]);
   const stats = useMemo(() => dtfStats(dtf, now), [dtf, now]);
   const contract = dtfContract(dtf);
@@ -360,7 +361,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
                   save={save}
                   onRecorded={() => setNow(Date.now())}
                 />
-            {isLP && <PositionCard dtf={dtf} row={lp} requests={myRequests} now={withdrawals.now} onCancel={cancelRequest} />}
+            {isLP && <PositionCard dtf={dtf} row={lp} requests={myRequests} now={withdrawals.now} onCancel={cancelRequest} onClaim={claimRequests} />}
           </div>
           <div className="dtfd-about">
             {/* Manage link only for the DTF's own manager; gated on workspace ownership, not the URL. */}
@@ -827,12 +828,14 @@ export function PositionCard({
   requests = [],
   now = Date.now(),
   onCancel,
+  onClaim,
 }: {
   dtf: PublicDtf;
   row: LpRow;
   requests?: WithdrawalRequest[];
   now?: number;
   onCancel?: (request: WithdrawalRequest) => void;
+  onClaim?: (requests: WithdrawalRequest[]) => void;
 }) {
   const withdrawableDiffers = row.lockedUntil && row.value !== null && row.value > 0;
   return (
@@ -886,7 +889,7 @@ export function PositionCard({
           </div>
         )}
       </dl>
-      <LpWithdrawalGroup requests={requests} now={now} onCancel={onCancel} limit={1} className="wd-position" />
+      <LpWithdrawalGroup requests={requests} now={now} onCancel={onCancel} onClaim={onClaim} limit={1} className="wd-position" />
     </section>
   );
 }
@@ -1125,11 +1128,12 @@ export function TradeCard({
             cooldownDays,
             requestedAt,
             dueAt: instant ? requestedAt : dueAtFor(now, cooldownDays),
-            ...(instant ? { settledBy: "protocol" as const, settledAt: requestedAt, credited: true } : {}),
+            // Instant is settled at once and waits for the LP to claim it, like a processed Standard request.
+            ...(instant ? { settledBy: "protocol" as const, settledAt: requestedAt } : {}),
             accrued: accruedFees(out.taken, out.costOut, heldDays(portfolio, dtf.id, now), fees),
           };
-          // Standard: shares leave the position now; the funds arrive when the request is settled.
-          save(applyWithdraw(portfolio, dtf, value, now, { nav, ref, feeUsd: q.feeUsd, credit: instant }));
+          // Shares leave the position now; the funds reach the wallet when the LP claims them.
+          save(applyWithdraw(portfolio, dtf, value, now, { nav, ref, feeUsd: q.feeUsd, credit: false }));
           try {
             withdrawals.add(request);
           } catch (error) {
@@ -1138,7 +1142,7 @@ export function TradeCard({
           }
           app.notify(
             instant
-              ? { kind: "success", title: "Withdrawal complete", body: `${tokenAmount(q.netUsd, asset)} sent to your wallet · ${dtf.name}` }
+              ? { kind: "success", title: "Ready to claim", body: `${tokenAmount(q.netUsd, asset)} is ready. Claim it to send it to your wallet · ${dtf.name}` }
               : { kind: "success", title: "Withdrawal requested", body: `${tokenAmount(q.netUsd, asset)} arrives by ${formatDate(request.dueAt)} · ${dtf.name}` },
           );
         }

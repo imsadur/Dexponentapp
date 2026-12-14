@@ -8,6 +8,9 @@
  *   pending ──(deadline passes, nobody processed it)───▶ completed · by protocol (manager penalty)
  *   pending ──(LP cancels)─────────────────────────────▶ cancelled
  * Instant requests are completed by the protocol at once.
+ *
+ * A completed request is "ready to claim": the funds wait in the DTF until the LP claims them
+ * (Standard or Instant). Claiming pays the LP's wallet and sets `credited` / `claimedAt`.
  */
 import type { VaultFees } from "./fees";
 
@@ -57,8 +60,10 @@ export type WithdrawalRequest = {
   settledBy?: SettledBy;
   /** When the manager started processing it (payout submitted, awaiting confirmation). */
   processingAt?: string;
-  /** LP's balance has been paid (guards against paying twice). */
+  /** LP has claimed the funds into their wallet (guards against paying twice). */
   credited?: boolean;
+  /** When the LP claimed the funds. */
+  claimedAt?: string;
   /** Estimated fees earned on this withdrawal, USD: decides the split when the protocol settles it. */
   accrued: { performanceUsd: number; managementUsd: number };
   /** Sample data seeded for the manager preview: no real LP behind it. */
@@ -172,6 +177,12 @@ export function formatTimeLeft(ms: number) {
 /** Less than a day left: the manager should act now. */
 export const isUrgent = (request: Pick<WithdrawalRequest, "status" | "dueAt" | "processingAt">, now: number) =>
   request.status === "pending" && !request.processingAt && Date.parse(request.dueAt) - now < DAY;
+
+/** Settled and waiting for the LP to claim it into their wallet. Sample requests have no LP to claim them. */
+export const isClaimable = (r: Pick<WithdrawalRequest, "status" | "credited" | "sample">) => r.status === "completed" && !r.credited && !r.sample;
+
+/** Still needs the LP's attention: in cooldown, being paid out, or ready to claim. */
+export const isOpenForLp = (r: Pick<WithdrawalRequest, "status" | "credited" | "sample">) => r.status === "pending" || isClaimable(r);
 
 export const shortAddress = (address: string) => (address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address);
 

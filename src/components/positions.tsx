@@ -1,8 +1,8 @@
 "use client";
-import { ArrowClockwise, ArrowRight, CaretRight, MagnifyingGlass, Plus, Stack, Wallet, WarningCircle } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowDown, ArrowRight, ArrowUp, CaretRight, CheckCircle, DotsThreeVertical, MagnifyingGlass, Plus, Stack, Wallet, WarningCircle } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { dtfDirectory, filterDtfs, type PublicDtf } from "@/domain/dtf";
 import {
   formatCount,
@@ -28,7 +28,8 @@ import { PreviewScenarioBar } from "./preview-scenarios";
 import { PageSkeleton } from "./loaders";
 import { LabelTip, Metric, NetworkIcon, PageHeading, Tip } from "./ui";
 import { useWithdrawals } from "./use-withdrawals";
-import { LpWithdrawalsPanel } from "./withdrawal-ui";
+import { LpWithdrawalsPanel, useClaimWithdrawals } from "./withdrawal-ui";
+import { isClaimable, type WithdrawalRequest } from "@/domain/withdrawals";
 import { EarningsDialog, useEarnings } from "./earnings-card";
 import { keyStats } from "@/domain/key-stats";
 
@@ -310,10 +311,16 @@ function LpView({
 }) {
   const router = useRouter();
   const withdrawals = useWithdrawals();
-  // Pending withdrawal per DTF for this wallet (shown as a pill on its row).
+  const claim = useClaimWithdrawals();
+  // This wallet's withdrawals per DTF: in cooldown (a pill) and ready to claim (a pill and the Claim action).
   const pendingByDtf = new Map<string, number>();
-  for (const r of withdrawals.requests)
-    if (connected && r.status === "pending" && r.lp.toLowerCase() === wallet.toLowerCase()) pendingByDtf.set(r.dtfId, (pendingByDtf.get(r.dtfId) ?? 0) + r.netUsd);
+  const claimableByDtf = new Map<string, WithdrawalRequest[]>();
+  for (const r of withdrawals.requests) {
+    if (!connected || r.lp.toLowerCase() !== wallet.toLowerCase()) continue;
+    if (r.status === "pending") pendingByDtf.set(r.dtfId, (pendingByDtf.get(r.dtfId) ?? 0) + r.netUsd);
+    else if (isClaimable(r)) claimableByDtf.set(r.dtfId, [...(claimableByDtf.get(r.dtfId) ?? []), r]);
+  }
+  const claimTotal = (id: string) => (claimableByDtf.get(id) ?? []).reduce((sum, r) => sum + r.netUsd, 0);
   const [type, setType] = useState<TypeFilter>("ALL");
   const [query, setQuery] = useState("");
   const [showClosed, setShowClosed] = useState(false);
@@ -435,9 +442,7 @@ function LpView({
                 <th scope="col" className="numeric">P&amp;L</th>
                 <th scope="col" className="numeric">24h</th>
                 <th scope="col" className="numeric">APY / Return</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
+                <th scope="col" className="positions-actions-head">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -451,6 +456,7 @@ function LpView({
                         {r.closed && <span className="positions-pill">Closed</span>}
                         {r.lockedUntil && <span className="positions-pill amber">Locked until {shortDate(r.lockedUntil)}</span>}
                         {pendingByDtf.has(r.dtf.id) && <span className="positions-pill amber">Withdrawing {formatUsd(pendingByDtf.get(r.dtf.id)!)}</span>}
+                        {claimableByDtf.has(r.dtf.id) && <span className="positions-pill own">Ready to claim {formatUsd(claimTotal(r.dtf.id))}</span>}
                       </DtfCell>
                     </td>
                     <td className="numeric" data-label="Value">
@@ -489,15 +495,14 @@ function LpView({
                     <td className="numeric" data-label="APY / Return">
                       <ReturnCell ret={r.ret} />
                     </td>
-                    <td className="positions-actions">
-                      <Link className="button small" href={positionsDetailHref(r.dtf.id, "position", "&action=deposit")} onClick={(e) => e.stopPropagation()}>
-                        Deposit
-                      </Link>
-                      {!r.closed && (
-                        <Link className="button small" href={positionsDetailHref(r.dtf.id, "position", "&action=withdraw")} onClick={(e) => e.stopPropagation()}>
-                          Withdraw
-                        </Link>
-                      )}
+                    <td className="positions-actions" data-label="Actions">
+                      <RowActions
+                        name={r.dtf.name}
+                        depositHref={positionsDetailHref(r.dtf.id, "position", "&action=deposit")}
+                        withdrawHref={r.closed ? undefined : positionsDetailHref(r.dtf.id, "position", "&action=withdraw")}
+                        claimable={claimTotal(r.dtf.id)}
+                        onClaim={() => claim(claimableByDtf.get(r.dtf.id) ?? [])}
+                      />
                     </td>
                   </tr>
                 );
@@ -511,6 +516,91 @@ function LpView({
 }
 
 /** Centered "connect your wallet" state inside an empty table: icon, title, one line, two actions. */
+/**
+ * Row actions behind a ⋯ button: Deposit, Withdraw and Claim. Claim is enabled only when a
+ * withdrawal from this DTF is ready to claim, and claims all of them.
+ */
+function RowActions({
+  name,
+  depositHref,
+  withdrawHref,
+  claimable,
+  onClaim,
+}: {
+  name: string;
+  depositHref: string;
+  withdrawHref?: string;
+  claimable: number;
+  onClaim: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => !ref.current?.contains(event.target as Node) && setOpen(false);
+    const onKey = (event: globalThis.KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    // Focus the first item so the menu works from the keyboard.
+    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not([aria-disabled=true])") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  };
+  return (
+    <div className="row-actions" ref={ref} onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className="icon-button row-actions-btn"
+        aria-label={`Actions for ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <DotsThreeVertical size={18} weight="bold" aria-hidden="true" />
+        {claimable > 0 && <i className="row-actions-dot" aria-hidden="true" />}
+      </button>
+      {open && (
+        <div className="row-actions-menu" id={menuId} role="menu" aria-label={`${name} actions`} onKeyDown={onMenuKey}>
+          <Link role="menuitem" href={depositHref} onClick={() => setOpen(false)}>
+            <ArrowDown size={16} aria-hidden="true" /> Deposit
+          </Link>
+          {withdrawHref && (
+            <Link role="menuitem" href={withdrawHref} onClick={() => setOpen(false)}>
+              <ArrowUp size={16} aria-hidden="true" /> Withdraw
+            </Link>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            aria-disabled={claimable <= 0}
+            className={claimable > 0 ? "ready" : ""}
+            title={claimable > 0 ? undefined : "Nothing is ready to claim yet"}
+            onClick={() => {
+              if (claimable <= 0) return;
+              setOpen(false);
+              onClaim();
+            }}
+          >
+            <CheckCircle size={16} aria-hidden="true" /> Claim
+            <small>{claimable > 0 ? formatUsd(claimable) : "Nothing yet"}</small>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ConnectEmpty({ icon, title, body, children }: { icon: ReactNode; title: string; body: string; children: ReactNode }) {
   return (
     <div className="connect-empty">
@@ -555,7 +645,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const LP_COLUMNS = ["DTF", "Value", "Net deposited", "P&L", "24h", "APY / Return"];
+const LP_COLUMNS = ["DTF", "Value", "Net deposited", "P&L", "24h", "APY / Return", "Actions"];
 const MANAGER_COLUMNS = ["DTF", "NAV", "Return", "Fees earned"];
 
 /** The table's header with a nudge in place of rows, so an empty page keeps its structure. */

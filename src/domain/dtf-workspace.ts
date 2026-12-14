@@ -116,7 +116,9 @@ export function dtfLedger(farm: Farm, now = Date.now()): LedgerRow[] {
 
   // Funding every 8 hours over the last 3 days (perpetuals only).
   if (farm.type === "PERPETUAL") {
-    const markets = parseMarkets(farm.values.markets, farm.values);
+    const chosen = parseMarkets(farm.values.markets, farm.values);
+    // No pairs set at launch: funding follows the pair it trades.
+    const markets = chosen.length ? chosen : [{ symbol: perpetualPair(farm).split("/")[0], max: 1 }];
     const funding = perpetualHealth(farm).fundingRate;
     const notional = perpBalances(farm).onVenue * Math.max(1, Number(farm.values.leverage) || 1);
     const last = Math.floor(now / (8 * HOUR)) * 8 * HOUR;

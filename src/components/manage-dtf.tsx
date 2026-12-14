@@ -29,7 +29,7 @@ import { indexWeights, spotComposition } from "@/domain/metrics";
 import { farmSwapHref, farmTradeHref, strategyHref } from "@/domain/routes";
 import { applyRebalance, rebalancePlan } from "@/domain/swap";
 import { findPerpetualMarket, marketPair, placeDemoOrder } from "@/domain/trading";
-import { linkLabel, parseLinks, parseMarkets, parseNetworks, venueByName } from "@/domain/venues";
+import { DTF_MAX_LEVERAGE, linkLabel, parseLinks, parseMarkets, parseNetworks, venueByName } from "@/domain/venues";
 import {
   activityFeed,
   dayLabel,
@@ -476,13 +476,17 @@ export function DetailsTab({ farm }: { farm: Farm }) {
           [protocolsOf(farm.values, true).length > 1 ? "Trading venues" : "Trading venue", protocolsOf(farm.values, true).join(", ") || "Hyperliquid"],
           [
             "Markets",
-            <span className="dtfw-pills" key="m">
-              {parseMarkets(farm.values.markets, farm.values).map((m) => (
-                <span key={m.symbol}>
-                  {m.symbol} {m.max}×
-                </span>
-              ))}
-            </span>,
+            parseMarkets(farm.values.markets, farm.values).length ? (
+              <span className="dtfw-pills" key="m">
+                {parseMarkets(farm.values.markets, farm.values).map((m) => (
+                  <span key={m.symbol}>
+                    {m.symbol} {m.max}×
+                  </span>
+                ))}
+              </span>
+            ) : (
+              `Any market · up to ${DTF_MAX_LEVERAGE}×`
+            ),
           ],
         ]
       : isBasketType(farm.type)
@@ -890,9 +894,14 @@ export function ActivityTab({ farm }: { farm: Farm }) {
  * market figures, the DTF's open position in each, and a Trade action per pair.
  */
 function DtfPairs({ farm }: { farm: Farm }) {
-  const picks = parseMarkets(farm.values.markets, farm.values);
-  const position = perpPosition(farm);
   const venue = String(farm.values.venue || "Hyperliquid");
+  const chosen = parseMarkets(farm.values.markets, farm.values);
+  // No pairs set at launch: the DTF can trade any market on its venue, up to the DTF leverage limit.
+  const anyMarket = chosen.length === 0;
+  const picks = anyMarket
+    ? (venueByName(venue)?.markets ?? []).map((m) => ({ symbol: m.symbol, max: Math.min(m.venueMax, DTF_MAX_LEVERAGE) }))
+    : chosen;
+  const position = perpPosition(farm);
   const quote = String(farm.values.quoteAsset || "USDC");
   const venueMax = (symbol: string) => venueByName(venue)?.markets.find((m) => m.symbol === symbol)?.venueMax;
   return (
@@ -901,7 +910,9 @@ function DtfPairs({ farm }: { farm: Farm }) {
         <div>
           <h2>Perp Market</h2>
           <p>
-            Set at launch on {venue}. The DTF trades only these pairs, up to each leverage cap.
+            {anyMarket
+              ? `No pairs set at launch: the DTF can trade any ${venue} market, up to ${DTF_MAX_LEVERAGE}×.`
+              : `Set at launch on ${venue}. The DTF trades only these pairs, up to each leverage cap.`}
           </p>
         </div>
       </div>

@@ -36,7 +36,7 @@ import { useApp } from "./provider";
 import { accessRequestHref, LaunchGate, readyToLaunch } from "./launch-gate";
 import { cleanTicker, demoAddress, demoTxId, tickerFromName } from "@/domain/dtf";
 import { DeployStatus, type DeployRun } from "./deploy-status";
-import { linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
+import { DTF_MAX_LEVERAGE, linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
 import { detailsErrors, DetailsStep, hiddenDetailKeys, NOT_ASKED, IDENTITY_KEYS, identityErrors, IdentityStep } from "./wizard-steps";
 import { accessKey, type AccessRecord } from "@/domain/access";
 import { useAccessStatus } from "./notifications-panel";
@@ -658,7 +658,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
                 <div><dt>{parseNetworks(values.launchNetworks, farm.network).length > 1 ? "Networks" : "Network"}</dt><dd className="token-line">{parseNetworks(values.launchNetworks, farm.network).map((n) => <NetworkIcon key={n} network={n} size={16} />)}{parseNetworks(values.launchNetworks, farm.network).join(", ")}</dd></div>
                 {farm.type === "PERPETUAL" ? (
                   <>
-                    <div><dt>Markets</dt><dd>{parseMarkets(values.markets, values).map((m) => `${m.symbol}-USD`).join(", ") || "—"}</dd></div>
+                    <div><dt>Markets</dt><dd>{parseMarkets(values.markets, values).map((m) => `${m.symbol}-USD`).join(", ") || `Any ${String(values.venue || "venue")} market`}</dd></div>
                     <div><dt>{protocolsOf(values, true).length > 1 ? "Venues" : "Venue"}</dt><dd>{protocolsOf(values, true).join(", ")}</dd></div>
                     <div><dt>Max leverage</dt><dd>{values.leverage}×</dd></div>
                   </>
@@ -803,7 +803,7 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
           rows: [
             networkRow,
             R("Venue", String(v.venue)),
-            R("Markets", chips(parseMarkets(v.markets, v).map((m) => `${m.symbol}-USD · ${m.max}×`))),
+            R("Markets", parseMarkets(v.markets, v).length ? chips(parseMarkets(v.markets, v).map((m) => `${m.symbol}-USD · ${m.max}×`)) : `Any ${String(v.venue || "venue")} market · up to ${DTF_MAX_LEVERAGE}×`),
             ...pick([["Direction", "direction"]]),
           ],
         }

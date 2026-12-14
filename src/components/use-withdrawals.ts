@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { creditBalance, parsePortfolio, portfolioKey } from "@/domain/dtf-portfolio";
-import { WITHDRAWALS_KEY, parseWithdrawals, settleOverdue, type SettledBy, type WithdrawalRequest } from "@/domain/withdrawals";
+import { WITHDRAWALS_KEY, isClaimable, parseWithdrawals, settleOverdue, type SettledBy, type WithdrawalRequest } from "@/domain/withdrawals";
 
 /** Same-tab change signals (the `storage` event only fires in other tabs). */
 export const WITHDRAWALS_EVENT = "fm:withdrawals";
@@ -20,9 +20,9 @@ function write(requests: WithdrawalRequest[]) {
   window.dispatchEvent(new Event(WITHDRAWALS_EVENT));
 }
 
-/** Pays a settled request into the LP's wallet balance, once. Sample requests have no wallet to pay. */
+/** Pays a claimed request into the LP's wallet balance, once. Sample requests have no wallet to pay. */
 function credit(request: WithdrawalRequest) {
-  if (request.credited || request.sample) return true;
+  if (request.credited || request.sample) return false;
   try {
     const key = portfolioKey(`wallet:${request.lp}`);
     const next = creditBalance(parsePortfolio(localStorage.getItem(key)), request.asset, request.netUsd);
@@ -34,17 +34,16 @@ function credit(request: WithdrawalRequest) {
   }
 }
 
-/** Settles overdue requests (completed by the protocol) and pays their LPs. Returns the stored list. */
+/** Settles overdue requests (completed by the protocol): they become ready for the LP to claim. Returns the stored list. */
 function settle(now: number) {
   const { next, settled } = settleOverdue(read(), now);
   if (!settled.length) return next;
-  const paid = next.map((r) => (settled.includes(r.id) ? { ...r, credited: credit(r) } : r));
   try {
-    write(paid);
+    write(next);
   } catch {
     /* storage blocked: shown as settled, retried next time */
   }
-  return paid;
+  return next;
 }
 
 /**
@@ -80,14 +79,29 @@ export function useWithdrawals() {
     write([...read(), request]);
   }, []);
 
-  /** Completes a pending request and pays the LP. */
+  /** Completes a pending request; the LP then claims it. */
   const complete = useCallback((id: string, by: Exclude<SettledBy, "lp">) => {
     const at = new Date().toISOString();
     const list = read();
     const target = list.find((r) => r.id === id);
     if (!target || target.status !== "pending") throw new Error("This request was already settled.");
-    const done = { ...target, status: "completed" as const, settledBy: by, settledAt: at };
-    write(list.map((r) => (r.id === id ? { ...done, credited: credit(done) } : r)));
+    write(list.map((r) => (r.id === id ? { ...target, status: "completed" as const, settledBy: by, settledAt: at } : r)));
+  }, []);
+
+  /**
+   * Claims settled requests into the LP's wallet. Throws (and pays nothing) when none of them can
+   * be claimed. Returns what was paid.
+   */
+  const claim = useCallback((ids: string[]) => {
+    const list = read();
+    const targets = list.filter((r) => ids.includes(r.id) && isClaimable(r));
+    if (!targets.length) throw new Error("Nothing is ready to claim yet.");
+    const at = new Date().toISOString();
+    const paid = new Set<string>();
+    for (const r of targets) if (credit(r)) paid.add(r.id);
+    if (!paid.size) throw new Error("Couldn't pay your wallet. Allow site storage and try again.");
+    write(list.map((r) => (paid.has(r.id) ? { ...r, credited: true, claimedAt: at } : r)));
+    return targets.filter((r) => paid.has(r.id));
   }, []);
 
   /** Starts paying out a pending request; it completes once confirmed (see PROCESSING_MS). */
@@ -120,5 +134,5 @@ export function useWithdrawals() {
     if (fresh.length) write([...list, ...fresh]);
   }, []);
 
-  return { requests, now, ready, add, complete, startProcessing, cancel, expire, seed };
+  return { requests, now, ready, add, complete, claim, startProcessing, cancel, expire, seed };
 }

@@ -112,7 +112,7 @@ export function useNotifications() {
         href: strategyHref(e.dtfId),
       };
     });
-    // A Standard request completing is its own notification (the LP was told "we'll notify you").
+    // A Standard request being processed is its own notification (the LP was told "we'll notify you").
     const settled: ActivityItem[] = myRequests
       .filter((r) => r.kind === "standard" && r.status !== "pending" && r.settledAt)
       .map((r) => ({
@@ -120,8 +120,20 @@ export function useNotifications() {
         time: Date.parse(r.settledAt!),
         role: "lp" as const,
         kind: "withdraw" as const,
-        title: r.status === "cancelled" ? `Withdrawal request cancelled · ${r.dtfName}` : `Withdrawal completed · ${r.dtfName}`,
-        detail: r.status === "cancelled" ? `${formatUsd(r.grossUsd)} back in your position` : `${formatUsd(r.netUsd)} sent to your wallet`,
+        title: r.status === "cancelled" ? `Withdrawal request cancelled · ${r.dtfName}` : `Your position is ready to claim · ${r.dtfName}`,
+        detail: r.status === "cancelled" ? `${formatUsd(r.grossUsd)} back in your position` : `${formatUsd(r.netUsd)} is ready. Claim it to send it to your wallet.`,
+        href: strategyHref(r.dtfId),
+      }));
+    // Claiming pays the wallet: its own entry, Standard or Instant.
+    const claimed: ActivityItem[] = myRequests
+      .filter((r) => r.claimedAt)
+      .map((r) => ({
+        id: `wd-${r.id}-claimed`,
+        time: Date.parse(r.claimedAt!),
+        role: "lp" as const,
+        kind: "withdraw" as const,
+        title: `Claimed · ${r.dtfName}`,
+        detail: `${formatUsd(r.netUsd)} sent to your wallet`,
         href: strategyHref(r.dtfId),
       }));
     // Manager activity follows the connected wallet, like the manager pages.
@@ -137,10 +149,10 @@ export function useNotifications() {
         href: farmDetailHref(farm.id),
       }));
     });
-    return sortActivity([...own, ...settled, ...flows]);
+    return sortActivity([...own, ...settled, ...claimed, ...flows]);
   }, [connected, portfolio.ledger, myRequests, live, app.farms, app.profile.name, now]);
 
-  // Toast when one of this wallet's requests completes while the app is open (by the manager or at the deadline).
+  // Toast when one of this wallet's requests becomes ready to claim while the app is open (processed by the manager or at the deadline).
   const pendingSeen = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!withdrawals.ready) return;
@@ -150,7 +162,7 @@ export function useNotifications() {
     if (!before) return;
     for (const r of myRequests)
       if (before.has(r.id) && r.status === "completed")
-        app.notify({ kind: "success", title: "Withdrawal completed", body: `${formatUsd(r.netUsd)} sent to your wallet · ${r.dtfName}` });
+        app.notify({ kind: "success", title: "Your position is ready to claim", body: `${formatUsd(r.netUsd)} · ${r.dtfName}. Claim it from Positions.` });
   }, [myRequests, withdrawals.ready, app]);
 
   const nudges = nudgesFor({

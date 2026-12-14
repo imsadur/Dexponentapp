@@ -20,6 +20,8 @@ import {
   feeSplit,
   formatTimeLeft,
   instantLiquidity,
+  isClaimable,
+  isOpenForLp,
   isProcessing,
   isUrgent,
   shortAddress,
@@ -128,19 +130,44 @@ export function WithdrawOptions({
 const kindLabel = (k: WithdrawalKind) => (k === "instant" ? "Instant" : "Standard");
 
 function LpStatus({ request }: { request: WithdrawalRequest }) {
+  if (isClaimable(request)) return <span className="wd-pill green"><CheckCircle size={11} aria-hidden="true" /> Ready to claim</span>;
   if (isProcessing(request)) return <span className="wd-pill green"><SpinnerGap size={11} aria-hidden="true" /> Processing</span>;
   if (request.status === "pending") return <span className="wd-pill amber"><Clock size={11} aria-hidden="true" /> In cooldown</span>;
   if (request.status === "cancelled") return <span className="wd-pill"><XCircle size={11} aria-hidden="true" /> Cancelled</span>;
-  return <span className="wd-pill green"><CheckCircle size={11} aria-hidden="true" /> Completed</span>;
+  return <span className="wd-pill green"><CheckCircle size={11} aria-hidden="true" /> Claimed</span>;
 }
 
-/** One withdrawal request as the LP sees it: amount, status, cooldown progress and what happens next. */
-export function LpWithdrawalItem({ request: r, now, onCancel, showDtf = false }: { request: WithdrawalRequest; now: number; onCancel?: (r: WithdrawalRequest) => void; showDtf?: boolean }) {
+/**
+ * One withdrawal request as the LP sees it: amount, status, cooldown progress and the next step.
+ * In cooldown it can be cancelled; once processed it's ready to claim; Claim stays disabled until then.
+ */
+export function LpWithdrawalItem({
+  request: r,
+  now,
+  onCancel,
+  onClaim,
+  showDtf = false,
+}: {
+  request: WithdrawalRequest;
+  now: number;
+  onCancel?: (r: WithdrawalRequest) => void;
+  onClaim?: (r: WithdrawalRequest[]) => void;
+  showDtf?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const p = cooldownProgress(r, now);
   const processing = isProcessing(r);
+  const ready = isClaimable(r);
+  const run = (action: () => void) => {
+    setBusy(true);
+    try {
+      action();
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <li className="wd-item">
+    <li className={`wd-item ${ready ? "ready" : ""}`}>
       <div className="wd-item-head">
         <div>
           <strong>{tokenAmount(r.netUsd, r.asset)}</strong>
@@ -150,7 +177,7 @@ export function LpWithdrawalItem({ request: r, now, onCancel, showDtf = false }:
       </div>
       <p className="wd-item-line">
         <span>Requested {formatDate(r.requestedAt)}</span>
-        <span>{formatTimeLeft(p.remainingMs)} left</span>
+        <span>{ready ? (r.kind === "instant" ? "Instant" : `Processed ${formatDate(r.settledAt ?? r.dueAt)}`) : `${formatTimeLeft(p.remainingMs)} left`}</span>
       </p>
       <div
         className="wd-progress"
@@ -158,37 +185,57 @@ export function LpWithdrawalItem({ request: r, now, onCancel, showDtf = false }:
         aria-label="Cooldown progress"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round(p.pct)}
-        aria-valuetext={`Day ${p.day} of ${p.days}`}
+        aria-valuenow={ready ? 100 : Math.round(p.pct)}
+        aria-valuetext={ready ? "Ready to claim" : `Day ${p.day} of ${p.days}`}
       >
-        <i style={{ width: `${Math.max(3, p.pct)}%` }} />
+        <i style={{ width: `${ready ? 100 : Math.max(3, p.pct)}%` }} />
       </div>
-      <p className="wd-item-line">
-        <span>Day {p.day} of {p.days}</span>
-        <span>Arrives by {formatDate(r.dueAt)}</span>
-      </p>
+      {!ready && (
+        <p className="wd-item-line">
+          <span>Day {p.day} of {p.days}</span>
+          <span>Ready by {formatDate(r.dueAt)}</span>
+        </p>
+      )}
       <div className="wd-item-foot">
-        <p className="wd-item-help">{processing ? "Being paid out now. We'll notify you once it's confirmed." : "We'll notify you once it arrives."}</p>
-        {onCancel && !processing && (
-          <button
-            type="button"
-            className="button small wd-cancel-btn"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              try {
-                onCancel(r);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Cancel request
-          </button>
+        <p className="wd-item-help">
+          {ready ? "Your funds are ready to claim." : processing ? "Being processed. We'll notify you when it's ready to claim." : "We'll notify you when it's ready to claim."}
+        </p>
+        {ready || processing ? (
+          onClaim && (
+            <button type="button" className="button small primary wd-claim-btn" disabled={!ready || busy} onClick={() => run(() => onClaim([r]))}>
+              Claim
+            </button>
+          )
+        ) : (
+          onCancel && (
+            <button type="button" className="button small wd-cancel-btn" disabled={busy} onClick={() => run(() => onCancel(r))}>
+              Cancel request
+            </button>
+          )
         )}
       </div>
     </li>
   );
+}
+
+/** Claims settled requests into the LP's wallet, with a success or error toast. */
+export function useClaimWithdrawals(onDone?: () => void) {
+  const app = useApp();
+  const wd = useWithdrawals();
+  return (requests: WithdrawalRequest[]) => {
+    try {
+      const paid = wd.claim(requests.map((r) => r.id));
+      const total = paid.reduce((sum, r) => sum + r.netUsd, 0);
+      onDone?.();
+      app.notify({
+        kind: "success",
+        title: "Claimed",
+        body: `${tokenAmount(total, paid[0].asset)} sent to your wallet · ${[...new Set(paid.map((r) => r.dtfName))].join(", ")}`,
+      });
+    } catch (error) {
+      app.notify({ kind: "error", title: "Couldn't claim", body: error instanceof Error ? error.message : "Nothing was paid. Try again." });
+    }
+  };
 }
 
 /** Cancels a pending request and puts its shares back into the LP's position. */
@@ -217,9 +264,10 @@ export function useCancelWithdrawal(onDone?: () => void) {
 export function LpWithdrawalsPanel({ wallet, onChange }: { wallet: string; onChange?: () => void }) {
   const wd = useWithdrawals();
   const cancel = useCancelWithdrawal(onChange);
+  const claim = useClaimWithdrawals(onChange);
   const mine = recentRequests(wd.requests.filter((r) => r.lp.toLowerCase() === wallet.toLowerCase()), wd.now, 30);
   return (
-    <LpWithdrawalGroup requests={mine} now={wd.now} onCancel={cancel} showDtf limit={3} level="h2" className="wd-lp-panel" foot="Preview data · no funds move" />
+    <LpWithdrawalGroup requests={mine} now={wd.now} onCancel={cancel} onClaim={claim} showDtf limit={3} level="h2" className="wd-lp-panel" foot="Preview data · no funds move" />
   );
 }
 
@@ -231,6 +279,7 @@ export function LpWithdrawalGroup({
   requests,
   now,
   onCancel,
+  onClaim,
   showDtf = false,
   limit,
   level = "h3",
@@ -240,6 +289,7 @@ export function LpWithdrawalGroup({
   requests: WithdrawalRequest[];
   now: number;
   onCancel?: (r: WithdrawalRequest) => void;
+  onClaim?: (r: WithdrawalRequest[]) => void;
   showDtf?: boolean;
   limit: number;
   level?: "h2" | "h3";
@@ -248,9 +298,12 @@ export function LpWithdrawalGroup({
 }) {
   const [all, setAll] = useState(false);
   const id = useId();
-  // Only open requests: settled ones are in Transactions, cancelled ones went back into the position.
-  const shown = requests.filter((r) => r.status === "pending");
+  // Requests that still need the LP: ready to claim first, then those in cooldown.
+  // Claimed ones are in Transactions; cancelled ones went back into the position.
+  const shown = [...requests.filter(isClaimable), ...requests.filter((r) => r.status === "pending")];
   if (!shown.length) return null;
+  const readyCount = shown.filter(isClaimable).length;
+  const waitingCount = shown.length - readyCount;
   const total = shown.reduce((sum, r) => sum + r.netUsd, 0);
   const Heading = level;
   return (
@@ -265,7 +318,7 @@ export function LpWithdrawalGroup({
       </div>
       <ul className={`wd-list ${level === "h2" ? "wd-grid" : ""}`}>
         {shown.slice(0, limit).map((r) => (
-          <LpWithdrawalItem key={r.id} request={r} now={now} onCancel={onCancel} showDtf={showDtf} />
+          <LpWithdrawalItem key={r.id} request={r} now={now} onCancel={onCancel} onClaim={onClaim} showDtf={showDtf} />
         ))}
       </ul>
       {shown.length > limit && (
@@ -277,9 +330,7 @@ export function LpWithdrawalGroup({
       {all && (
         <Modal title={`Withdrawals (${shown.length})`} onClose={() => setAll(false)} className="wd-lp-dialog">
           <div className="wd-lp-dialog-total">
-            <span>
-              {shown.length} request{shown.length === 1 ? "" : "s"} in cooldown
-            </span>
+            <span>{[readyCount ? `${readyCount} ready to claim` : "", waitingCount ? `${waitingCount} in cooldown` : ""].filter(Boolean).join(" · ")}</span>
             <span className="wd-lp-dialog-sum">
               <small>Total</small>
               <strong>{formatUsd(total)}</strong>
@@ -295,9 +346,17 @@ export function LpWithdrawalGroup({
                 </span>
                 <span className="wd-row-status">
                   <LpStatus request={r} />
-                  <small>Arrives by {formatDate(r.dueAt)}</small>
+                  <small>{isClaimable(r) ? "Ready now" : `Ready by ${formatDate(r.dueAt)}`}</small>
                 </span>
-                {onCancel && !isProcessing(r) ? (
+                {isClaimable(r) || isProcessing(r) ? (
+                  onClaim ? (
+                    <button type="button" className="button small primary wd-claim-btn" disabled={!isClaimable(r)} onClick={() => onClaim([r])}>
+                      Claim
+                    </button>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )
+                ) : onCancel ? (
                   <button type="button" className="button small wd-cancel-btn" onClick={() => onCancel(r)}>
                     Cancel
                   </button>
@@ -315,7 +374,7 @@ export function LpWithdrawalGroup({
 
 /** Pending requests plus recently settled ones, newest first. */
 export function recentRequests(requests: WithdrawalRequest[], now: number, days: number) {
-  return sortRequests(requests.filter((r) => r.status === "pending" || Date.parse(r.settledAt ?? r.requestedAt) > now - days * DAY));
+  return sortRequests(requests.filter((r) => isOpenForLp(r) || Date.parse(r.settledAt ?? r.requestedAt) > now - days * DAY));
 }
 
 /* ─────────────────────────────── Manager: Overview queue ─────────────────────────────── */

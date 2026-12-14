@@ -108,7 +108,9 @@ export const venueByName = (name: string) => PERP_VENUES.find((v) => v.name === 
 /** Selected perp markets, stored on the DTF as "ETH:5,BTC:3" (symbol and the DTF's max leverage). */
 export type MarketPick = { symbol: string; max: number };
 export function parseMarkets(raw: unknown, fallback?: { underlying?: unknown; leverage?: unknown }): MarketPick[] {
-  if ((typeof raw !== "string" || !raw.trim()) && fallback?.underlying)
+  // An empty string is a deliberate choice (no pairs: the DTF may trade any market on its venue).
+  // Only farms saved before markets existed fall back to their single underlying.
+  if (typeof raw !== "string" && fallback?.underlying)
     return [{ symbol: String(fallback.underlying).toUpperCase(), max: Math.max(1, Number(fallback.leverage) || 1) }];
   if (typeof raw !== "string" || !raw.trim()) return [];
   return raw
