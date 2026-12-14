@@ -55,6 +55,8 @@ export type WithdrawalRequest = {
   dueAt: string;
   settledAt?: string;
   settledBy?: SettledBy;
+  /** When the manager started processing it (payout submitted, awaiting confirmation). */
+  processingAt?: string;
   /** LP's balance has been paid (guards against paying twice). */
   credited?: boolean;
   /** Estimated fees earned on this withdrawal, USD: decides the split when the protocol settles it. */
@@ -125,12 +127,26 @@ export function feeSplit(request: Pick<WithdrawalRequest, "kind" | "settledBy" |
 export function settleOverdue(requests: WithdrawalRequest[], now: number) {
   const settled: string[] = [];
   const next = requests.map((r) => {
-    if (r.status !== "pending" || Date.parse(r.dueAt) > now) return r;
+    if (r.status !== "pending") return r;
+    if (r.processingAt) {
+      // Processing started by the manager: completes by them once confirmed, even past the deadline.
+      const confirmedAt = Date.parse(r.processingAt) + PROCESSING_MS;
+      if (confirmedAt > now) return r;
+      settled.push(r.id);
+      return { ...r, status: "completed" as const, settledBy: "manager" as const, settledAt: new Date(confirmedAt).toISOString() };
+    }
+    if (Date.parse(r.dueAt) > now) return r;
     settled.push(r.id);
     return { ...r, status: "completed" as const, settledBy: "protocol" as const, settledAt: r.dueAt };
   });
   return { next, settled };
 }
+
+/** How long a payout the manager started takes to confirm (preview). */
+export const PROCESSING_MS = 60_000;
+
+/** The manager has started paying this request out; it isn't confirmed yet. */
+export const isProcessing = (r: Pick<WithdrawalRequest, "status" | "processingAt">) => r.status === "pending" && !!r.processingAt;
 
 /** Cooldown progress for a pending request. */
 export function cooldownProgress(request: Pick<WithdrawalRequest, "requestedAt" | "dueAt" | "cooldownDays">, now: number) {
@@ -154,8 +170,8 @@ export function formatTimeLeft(ms: number) {
 }
 
 /** Less than a day left: the manager should act now. */
-export const isUrgent = (request: Pick<WithdrawalRequest, "status" | "dueAt">, now: number) =>
-  request.status === "pending" && Date.parse(request.dueAt) - now < DAY;
+export const isUrgent = (request: Pick<WithdrawalRequest, "status" | "dueAt" | "processingAt">, now: number) =>
+  request.status === "pending" && !request.processingAt && Date.parse(request.dueAt) - now < DAY;
 
 export const shortAddress = (address: string) => (address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address);
 

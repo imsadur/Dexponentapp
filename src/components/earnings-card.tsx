@@ -58,33 +58,43 @@ export function EarningsSummaryCard({ earnings, scope }: { earnings: FeeEarnings
           </>
         }
       />
-      {open && (
-        <Modal title="Your earnings" onClose={() => setOpen(false)} className="earnings-modal">
-          <p className="earnings-modal-lead">Fees {scope} since launch. Estimated from simulated history; not yet claimed.</p>
-          <dl className="earnings-popup">
-            {EARNING_ROWS.map((row) => (
-              <div key={row.key}>
-                <dt><LabelTip label={`${row.label} fee`}>{row.tip}</LabelTip></dt>
-                <dd>{usd(earnings[row.key])}</dd>
-              </div>
-            ))}
-            {earnings.penalties > 0 && (
-              <div>
-                <dt><LabelTip label="Paid to Dexponent">Your accrued fees that went to Dexponent: liquidated withdrawals and Instant withdrawals.</LabelTip></dt>
-                <dd className="negative">−{usd(earnings.penalties)}</dd>
-              </div>
-            )}
-            <div className="total">
-              <dt>Total fees</dt>
-              <dd>{usd(earnings.total)}</dd>
-            </div>
-          </dl>
-          <div className="modal-actions">
-            <Link className="button" href={MANAGER_POSITIONS_HREF}>View by DTF</Link>
-            <button type="button" className="button primary" onClick={() => setOpen(false)}>Done</button>
-          </div>
-        </Modal>
-      )}
+      {open && <EarningsDialog earnings={earnings} scope={scope} onClose={() => setOpen(false)} />}
     </section>
+  );
+}
+
+/**
+ * "Your earnings" breakdown: each fee type, anything paid to Dexponent, and the total. Opened from
+ * "View more" on the Overview earnings card and on the Manager tab of My Positions.
+ * `byDtfLink` adds a link to the per-DTF table (off when already on that page).
+ */
+export function EarningsDialog({ earnings, scope, onClose, byDtfLink = true }: { earnings: FeeEarnings; scope: string; onClose: () => void; byDtfLink?: boolean }) {
+  const usd = (n: number) => formatUsd(Math.round(n * 100) / 100);
+  return (
+    <Modal title="Your earnings" onClose={onClose} className="earnings-modal">
+      <p className="earnings-modal-lead">Fees {scope} since launch. Estimated from simulated history; not yet claimed.</p>
+      <dl className="earnings-popup">
+        {EARNING_ROWS.map((row) => (
+          <div key={row.key}>
+            <dt><LabelTip label={`${row.label} fee`}>{row.tip}</LabelTip></dt>
+            <dd>{usd(earnings[row.key])}</dd>
+          </div>
+        ))}
+        {earnings.penalties > 0 && (
+          <div>
+            <dt><LabelTip label="Paid to Dexponent">Your accrued fees that went to Dexponent: liquidated withdrawals and Instant withdrawals.</LabelTip></dt>
+            <dd className="negative">−{usd(earnings.penalties)}</dd>
+          </div>
+        )}
+        <div className="total">
+          <dt>Total fees</dt>
+          <dd>{usd(earnings.total)}</dd>
+        </div>
+      </dl>
+      <div className="modal-actions">
+        {byDtfLink && <Link className="button" href={MANAGER_POSITIONS_HREF}>View by DTF</Link>}
+        <button type="button" className="button primary" onClick={onClose}>Done</button>
+      </div>
+    </Modal>
   );
 }

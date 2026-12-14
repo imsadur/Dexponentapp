@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ChartLineUp as Activity,
+  ArrowLeft,
   ArrowsClockwise,
   ArrowsLeftRight,
   Bridge,
@@ -178,7 +179,7 @@ const accessNav: NavItem = { label: "DTF Access", section: "access", href: "/app
 const nav: NavItem[] = [...investNav, ...manageNav, ...tradeNav, accessNav];
 /** The four destinations on the mobile bottom bar. */
 const mobileNav: NavItem[] = [manageNav[0], investNav[0], investNav[1], manageNav[1]];
-const pageTitles: Record<string, string> = { settings: "Settings", resources: "Help", trade: "Trade" };
+const pageTitles: Record<string, string> = { settings: "Settings", resources: "Help", trade: "Trade", withdrawals: "Withdrawal requests" };
 
 export function Workspace({ previewVersion, routeSegments }: { previewVersion?: string; routeSegments?: string[] } = {}) {
   const path = usePathname();
@@ -300,6 +301,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
     );
   else if (section === "analytics") content = <Analytics network={network} />;
   else if (section === "positions") content = <Positions network={network} />;
+  else if (section === "withdrawals") content = <AllWithdrawals network={network} />;
   else if (section === "settings")
     content = <WorkspaceSettings tab={segments[2]} />;
   else if (section === "resources")
@@ -350,6 +352,14 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           title={section === "swap" ? "Connect your wallet to trade" : "Connect your wallet to bridge"}
           body="This runs from a DTF you manage."
           secondary={{ label: "My DTFs", href: "/app/farms/" }}
+        />
+      );
+    else if (section === "withdrawals")
+      content = (
+        <WalletGate
+          title="Connect your wallet to see withdrawal requests"
+          body="LP withdrawal requests on the DTFs you manage show up here."
+          secondary={{ label: "Overview", href: "/app/dashboard/" }}
         />
       );
     else if (section === "trade")
@@ -1026,6 +1036,28 @@ function OverviewBanner({ title, body, note, children }: { title: string; body: 
       </div>
       <div className="connect-empty-actions">{children}</div>
     </section>
+  );
+}
+
+/** Overview › Withdrawal requests › View all: every request across the manager's live DTFs. */
+function AllWithdrawals({ network }: { network: string }) {
+  const { rows } = useManagerData(network);
+  const liveDtfs = useMemo(() => rows.filter((row) => row.live).map((row) => row.dtf), [rows]);
+  return (
+    <div className="wd-page">
+      <Link className="swap-back" href="/app/dashboard/">
+        <ArrowLeft size={15} /> Overview
+      </Link>
+      {liveDtfs.length ? (
+        <ManagerWithdrawals dtfs={liveDtfs} full />
+      ) : (
+        <EmptyState
+          title="No withdrawal requests yet"
+          description="Once you have a live DTF, LP withdrawal requests show up here."
+          href="/app/farms/new/"
+        />
+      )}
+    </div>
   );
 }
 

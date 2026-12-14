@@ -9906,7 +9906,7 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .wd-foot { margin: 0; color: var(--text-muted); font-size: 11px; }
 
 .wd-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
-.wd-summary > div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-elevated); }
+.wd-summary > div { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-elevated); }
 .wd-summary dt { color: var(--text-muted); font-size: 11px; }
 .wd-summary dd { margin: 0; color: var(--text-primary); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .wd-summary .urgent dd { color: var(--warning); }
@@ -10046,8 +10046,8 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .wd-title { display: inline-flex; align-items: center; gap: 10px; margin: 0; color: var(--text-primary); font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .wd-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--background); font-size: 11px; font-weight: 700; letter-spacing: 0; }
 .wd-manager .wd-summary { gap: 12px; }
-.wd-manager .wd-summary > div { gap: 4px; padding: 16px 18px; border-radius: 14px; background: var(--surface); }
-.wd-manager .wd-summary dt { font-size: 12px; }
+.wd-manager .wd-summary > div { align-content: start; gap: 4px; padding: 16px 18px; border-radius: 14px; background: var(--surface); }
+.wd-manager .wd-summary dt { margin-bottom: 8px; font-size: 12px; }
 .wd-manager .wd-summary dd { font-size: 22px; }
 .wd-manager .wd-summary small { color: var(--text-muted); font-size: 11px; }
 .wd-manager .wd-summary .urgent small { color: var(--warning); }
@@ -10055,6 +10055,8 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .wd-filter button { display: inline-flex; align-items: center; gap: 6px; }
 .wd-filter-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--text-muted) 20%, transparent); color: var(--text-secondary); font-size: 10px; font-weight: 700; }
 .wd-table td { vertical-align: middle; }
+/* Due within a day: tinted row plus an amber edge, so it stands out in every list. */
+.wd-table tr.urgent td { background: color-mix(in srgb, var(--warning) 9%, transparent); }
 .wd-table tr.urgent td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
 .wd-table .wd-amount { display: grid; gap: 2px; }
 .wd-table .wd-action { text-align: right; }
@@ -10096,27 +10098,6 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .super-features { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .super-feature-icon { color: var(--accent); }
 .super-leverage { margin-top: 16px; display: grid; gap: 8px; }
-
-/* === My Positions › Manager: total fees earned, then each fee type in smaller type === */
-.manager-earnings { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2.2fr); align-items: center; gap: 8px 24px; margin-bottom: 28px; padding-right: 24px; }
-.manager-earnings .metric > strong { font-size: 30px; white-space: nowrap; }
-.manager-earnings-breakdown { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0; }
-.manager-earnings-breakdown > div { display: grid; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--surface-elevated) 70%, transparent); }
-.manager-earnings-breakdown dt { color: var(--text-muted); font-size: 12px; }
-.manager-earnings-breakdown dd { margin: 0; color: var(--text-primary); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.manager-earnings-breakdown dd.negative { color: var(--danger); }
-.manager-earnings-breakdown .label-tip-body { white-space: normal; }
-.manager-earnings-breakdown > div:last-child .label-tip-body { left: auto; right: 0; }
-.manager-earnings-breakdown > div:last-child .label-tip-body::before { left: auto; right: 18px; }
-@media (max-width: 1180px) {
-  .manager-earnings { grid-template-columns: 1fr; padding: 0 16px 18px 0; }
-  .manager-earnings .metric { min-height: 0; padding-bottom: 8px; }
-  .manager-earnings-breakdown { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); padding-left: 24px; }
-}
-@media (max-width: 720px) {
-  .manager-earnings-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-left: 16px; }
-  .manager-earnings .metric > strong { font-size: 26px; }
-}
 
 /* === Strategy cards: network top-left, static explainer graphic (strategy-graphics.tsx), shorter card === */
 .creation-families .family-card { min-height: 0; padding: 20px; display: flex; flex-direction: column; }
@@ -10162,3 +10143,18 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .sg-stroke-danger { stroke: var(--danger); }
 .sg-stroke-warning { stroke: var(--warning); }
 .sg-stroke-muted { stroke: var(--text-muted); }
+.wd-manager .wd-summary.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.wd-manager .wd-summary .missed small { color: var(--danger); }
+@media (max-width: 1180px) { .wd-manager .wd-summary.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .wd-manager .wd-summary.four { grid-template-columns: 1fr; } }
+
+/* My Positions, Manager tab: NAV, Total yield generated, Total fees earned across the full width. */
+@media (min-width: 761px) { .manager-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Withdrawals summary: request count next to a tile's label, e.g. "Liquidated by Protocol (2)". */
+/* Liquidated count: red version of the Explore filter badge (.dtf-mine span). */
+.wd-summary dt:has(.wd-label-count) { display: flex; align-items: center; gap: 6px; }
+.wd-label-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.wd-page { display: grid; gap: 16px; }
+.wd-page .swap-back { justify-self: start; }
+.dtfw > .overview-key-stats { margin-top: 14px; }

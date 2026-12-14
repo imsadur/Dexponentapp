@@ -10,6 +10,8 @@ import {
   feeSplit,
   formatTimeLeft,
   instantLiquidity,
+  PROCESSING_MS,
+  isProcessing,
   isUrgent,
   parseWithdrawals,
   settleOverdue,
@@ -85,6 +87,19 @@ test("missed deadline: the protocol completes it and the manager pays the penalt
   assert.deepEqual(settleOverdue([request()], t0 + 7 * DAY - 1).settled, []);
   // Settled and cancelled requests are left alone
   assert.deepEqual(settleOverdue([request({ status: "cancelled" })], t0 + 99 * DAY).settled, []);
+});
+
+test("processing: the manager's payout completes once confirmed, and isn't liquidated meanwhile", () => {
+  const started = t0 + 7 * DAY - 10_000; // 10s before the deadline
+  const r = request({ processingAt: new Date(started).toISOString() });
+  assert.equal(isProcessing(r), true);
+  assert.equal(isUrgent(r, started), false);
+  // Past the deadline but still confirming: stays pending, no penalty
+  assert.deepEqual(settleOverdue([r], started + PROCESSING_MS - 1).settled, []);
+  const { next, settled } = settleOverdue([r], started + PROCESSING_MS);
+  assert.deepEqual(settled, ["r1"]);
+  assert.equal(next[0].settledBy, "manager");
+  assert.equal(next[0].settledAt, new Date(started + PROCESSING_MS).toISOString());
 });
 
 test("fee split: on time, penalty and instant", () => {

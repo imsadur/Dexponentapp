@@ -29,7 +29,8 @@ import { PageSkeleton } from "./loaders";
 import { LabelTip, Metric, NetworkIcon, PageHeading, Tip } from "./ui";
 import { useWithdrawals } from "./use-withdrawals";
 import { LpWithdrawalsPanel } from "./withdrawal-ui";
-import { EARNING_ROWS, useEarnings } from "./earnings-card";
+import { EarningsDialog, useEarnings } from "./earnings-card";
+import { keyStats } from "@/domain/key-stats";
 
 type TypeFilter = StrategyType | "ALL";
 
@@ -608,38 +609,49 @@ function ManagerView({ rows, now, connected, failed = false, onRetry }: { rows: 
   const live = rows.filter((r) => r.live);
   const liveDtfs = useMemo(() => rows.filter((r) => r.live).map((r) => r.dtf), [rows]);
   const earnings = useEarnings(liveDtfs, now);
+  const stats = useMemo(() => keyStats(liveDtfs, now), [liveDtfs, now]);
+  const [showEarnings, setShowEarnings] = useState(false);
   const zero = !connected || !live.length;
   const ready = connected && !failed;
-  const usd = (n: number) => (ready ? formatUsd(zero ? 0 : Math.round(n * 100) / 100) : MISSING);
-  const caption = !connected
-    ? "Connect a wallet to see your DTFs"
-    : failed
-      ? "Couldn't load your DTFs"
-      : zero
-        ? "Appears once a DTF is live"
-        : `Estimated · since launch · ${formatCount(live.length)} live DTF${live.length === 1 ? "" : "s"}`;
+  const has = ready && !zero;
+  // Before there's data, every stat says why it's empty.
+  const emptyCaption = !connected ? "Connect a wallet to see your DTFs" : failed ? "Couldn't load your DTFs" : "Appears once a DTF is live";
+  const pct30 = (pct: number | null) => (pct === null ? "Since launch" : <><span className={toneOf(pct) ?? ""}>{formatSignedPct(pct)}</span> 30D</>);
 
   return (
     <section className="positions-section" aria-label="DTFs you manage">
-      <section className="overview-metrics capital-metrics manager-earnings" aria-label="Your earnings">
+      {/* Same figures as Key stats on the manager Overview, across all live DTFs. */}
+      <section className="overview-metrics capital-metrics positions-metrics manager-stats" aria-label="Your DTFs at a glance">
+        <Metric
+          label={<LabelTip label="NAV">Net asset value of your live DTFs, to date. Withdrawal amounts are not counted in NAV.</LabelTip>}
+          value={has ? formatUsdCompact(stats.nav) : MISSING}
+          caption={has ? pct30(stats.navPct) : emptyCaption}
+        />
+        <Metric
+          label={<LabelTip label="Total yield generated">Yield your live DTFs earned for LPs since launch, before fees. Can be negative. Simulated history.</LabelTip>}
+          value={has ? formatSignedUsd(stats.yieldTotal, true) : MISSING}
+          tone={has ? toneOf(stats.yieldTotal) : undefined}
+          caption={has ? "Since launch" : emptyCaption}
+        />
         <Metric
           label={<LabelTip label="Total fees earned">Your performance, management, entry and exit fees across your live DTFs since launch, less anything paid to Dexponent on withdrawals. Estimated from simulated history; not yet claimed.</LabelTip>}
-          value={usd(earnings.total)}
-          caption={caption}
+          value={has ? formatUsd(Math.round(earnings.total * 100) / 100) : MISSING}
+          tone={has ? "positive" : undefined}
+          caption={
+            has ? (
+              <>
+                Since launch ·{" "}
+                <button type="button" className="earnings-more" onClick={() => setShowEarnings(true)} aria-haspopup="dialog">
+                  View more
+                </button>
+              </>
+            ) : (
+              emptyCaption
+            )
+          }
         />
-        <dl className="manager-earnings-breakdown">
-          {EARNING_ROWS.map((row) => (
-            <div key={row.key}>
-              <dt><LabelTip label={row.label}>{row.tip}</LabelTip></dt>
-              <dd>{usd(earnings[row.key])}</dd>
-            </div>
-          ))}
-          <div>
-            <dt><LabelTip label="Paid to Dexponent">Your accrued fees that went to Dexponent: liquidated withdrawals and Instant withdrawals.</LabelTip></dt>
-            <dd className={ready && !zero && earnings.penalties > 0 ? "negative" : ""}>{ready && !zero && earnings.penalties > 0 ? `−${usd(earnings.penalties)}` : usd(0)}</dd>
-          </div>
-        </dl>
       </section>
+      {showEarnings && <EarningsDialog earnings={earnings} scope="across your live DTFs" onClose={() => setShowEarnings(false)} byDtfLink={false} />}
 
       <div className="positions-table-head">
         <h2>

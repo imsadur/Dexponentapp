@@ -44,7 +44,7 @@ import {
 } from "@/domain/dtf-workspace";
 import { DocIcon, docExt } from "./doc-icons";
 import { KeyStatsRow } from "./key-stats";
-import { DtfWithdrawals } from "./withdrawal-ui";
+import { DtfWithdrawals, DtfWithdrawalsPreview } from "./withdrawal-ui";
 import { ContractLink, ShareMenu } from "./dtf-detail";
 import { AssetStack, DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
@@ -156,10 +156,14 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
   const [now] = useState(() => Date.now());
   const feed = useMemo(() => activityFeed(farm, now).slice(0, 5), [farm, now]);
   const hasPosition = farm.type === "PERPETUAL" && perpPosition(farm) !== null;
+  const app = useApp();
+  const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
   if (farm.source === "local")
     return <EmptyState title="Performance begins after deployment" description="This DTF isn't deployed yet, so it holds no assets and has no activity." />;
   return (
     <div className="dtfw-overview">
+      {/* Withdrawal requests first: they have deadlines. */}
+      <DtfWithdrawalsPreview dtf={dtf} onViewAll={() => onTab("Withdrawals")} />
       {/* Perp: markets first; open positions follow them, or drop to the end of the page while there are none. */}
       {farm.type === "PERPETUAL" ? <DtfPairs farm={farm} /> : isTargetBasket(farm.type) ? <RebalancedAllocation farm={farm} /> : isBasketType(farm.type) ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
       {farm.type === "PERPETUAL" && hasPosition && <PerpPositions farm={farm} />}

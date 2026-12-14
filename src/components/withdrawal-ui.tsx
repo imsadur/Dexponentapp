@@ -6,6 +6,7 @@
  *  - Manager: the request queue on Overview, with a confirm dialog to process a request.
  * Everything here is preview data: no funds move.
  */
+import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CheckCircle, Clock, Lightning, SpinnerGap, WarningCircle, XCircle } from "@phosphor-icons/react";
 import { demoHash, dtfUtilization, type PublicDtf } from "@/domain/dtf";
@@ -19,6 +20,7 @@ import {
   feeSplit,
   formatTimeLeft,
   instantLiquidity,
+  isProcessing,
   isUrgent,
   shortAddress,
   sortRequests,
@@ -118,6 +120,7 @@ export function WithdrawOptions({
 const kindLabel = (k: WithdrawalKind) => (k === "instant" ? "Instant" : "Standard");
 
 function LpStatus({ request }: { request: WithdrawalRequest }) {
+  if (isProcessing(request)) return <span className="wd-pill green"><SpinnerGap size={11} aria-hidden="true" /> Processing</span>;
   if (request.status === "pending") return <span className="wd-pill amber"><Clock size={11} aria-hidden="true" /> In cooldown</span>;
   if (request.status === "cancelled") return <span className="wd-pill"><XCircle size={11} aria-hidden="true" /> Cancelled</span>;
   return <span className="wd-pill green"><CheckCircle size={11} aria-hidden="true" /> Completed</span>;
@@ -162,9 +165,11 @@ export function LpWithdrawalItem({ request: r, now, onCancel, showDtf = false }:
             <span>Arrives by {formatDate(r.dueAt)} · {formatTimeLeft(p.remainingMs)} left</span>
           </p>
           <p className="wd-item-help">
-            Your withdrawal will be processed during the cooldown. We&apos;ll notify you once completed.
+            {isProcessing(r)
+              ? "The manager is paying this out now. We'll notify you once it's confirmed."
+              : <>Your withdrawal will be processed during the cooldown. We&apos;ll notify you once completed.</>}
           </p>
-          {onCancel && (
+          {onCancel && !isProcessing(r) && (
             <button
               type="button"
               className="text-link wd-cancel"
@@ -246,7 +251,7 @@ export function recentRequests(requests: WithdrawalRequest[], now: number, days:
 function sampleRequests(dtf: PublicDtf, now: number): WithdrawalRequest[] {
   const fees = vaultFees(dtf);
   const cooldown = fees.cooldownDays ?? 7;
-  const make = (n: number, gross: number, kind: WithdrawalKind, requestedAgoDays: number, settled?: { by: "manager" | "protocol"; agoDays: number }): WithdrawalRequest | null => {
+  const make = (n: number, gross: number, kind: WithdrawalKind, requestedAgoDays: number, settled?: { by: "manager" | "protocol"; agoDays: number }, processingAgoMs?: number): WithdrawalRequest | null => {
     const quote = withdrawalQuote(gross, fees, kind);
     if (!quote) return null;
     const requestedAt = now - requestedAgoDays * DAY;
@@ -270,6 +275,7 @@ function sampleRequests(dtf: PublicDtf, now: number): WithdrawalRequest[] {
       dueAt: kind === "instant" ? new Date(requestedAt).toISOString() : dueAtFor(requestedAt, cooldown),
       ...(settled ? { settledBy: settled.by, settledAt: new Date(now - settled.agoDays * DAY).toISOString(), credited: true } : {}),
       accrued: accruedFees(gross, gross * 0.94, 90, fees),
+      ...(processingAgoMs !== undefined ? { processingAt: new Date(now - processingAgoMs).toISOString() } : {}),
       sample: true,
     };
   };
@@ -279,10 +285,18 @@ function sampleRequests(dtf: PublicDtf, now: number): WithdrawalRequest[] {
     make(3, 8_000, "standard", cooldown + 3), // nobody processed it: completed by the protocol
     make(4, 2_000, "instant", 1, { by: "protocol", agoDays: 1 }),
     make(5, 6_300, "standard", 6, { by: "manager", agoDays: 4 }),
+    make(6, 3_100, "standard", 3, undefined, 5_000), // payout submitted, confirming
   ].filter((r): r is WithdrawalRequest => r !== null);
 }
 
 function ManagerStatus({ request: r, now }: { request: WithdrawalRequest; now: number }) {
+  if (isProcessing(r))
+    return (
+      <span className="wd-due">
+        <span className="wd-pill green"><SpinnerGap size={11} className="spin" aria-hidden="true" /> Process in progress</span>
+        <small>Payout submitted · awaiting confirmation</small>
+      </span>
+    );
   if (r.status === "pending") {
     const urgent = isUrgent(r, now);
     return (
@@ -373,29 +387,26 @@ function ProcessDialog({ request: r, dtf, now, onClose, onProcess, onExpire }: {
   );
 }
 
-type QueueFilter = "all" | "pending" | "today" | "missed" | "instant" | "processed" | "cancelled";
+type QueueFilter = "all" | "pending" | "processing" | "cancelled";
 
 const QUEUE_FILTERS: { id: QueueFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "pending", label: "Pending" },
-  { id: "today", label: "Cooldown ending today" },
-  { id: "missed", label: "Liquidated" },
-  { id: "instant", label: "Instant" },
-  { id: "processed", label: "Processed" },
+  { id: "processing", label: "Process in progress" },
   { id: "cancelled", label: "Cancelled" },
 ];
 
-function matchesFilter(r: WithdrawalRequest, filter: QueueFilter, now: number) {
+/** Open requests only: settled ones (processed, liquidated, instant) are history, shown in Transactions. */
+function matchesFilter(r: WithdrawalRequest, filter: QueueFilter) {
   switch (filter) {
-    case "all": return true;
-    case "pending": return r.status === "pending";
-    case "today": return isUrgent(r, now);
-    case "missed": return r.status === "completed" && r.kind === "standard" && r.settledBy === "protocol";
-    case "instant": return r.kind === "instant";
-    case "processed": return r.status === "completed" && r.settledBy === "manager";
+    case "all": return r.status === "pending" || r.status === "cancelled";
+    case "pending": return r.status === "pending" && !r.processingAt;
+    case "processing": return isProcessing(r);
     case "cancelled": return r.status === "cancelled";
   }
 }
+
+const isLiquidated = (r: WithdrawalRequest) => r.status === "completed" && r.kind === "standard" && r.settledBy === "protocol";
 
 /** Requests on the given DTFs (seeding preview samples on the first one), pending first, plus the Process flow. */
 function useManagerQueue(dtfs: PublicDtf[]) {
@@ -412,7 +423,8 @@ function useManagerQueue(dtfs: PublicDtf[]) {
 
   const mine = wd.requests.filter((r) => byId.has(r.dtfId));
   const pending = sortRequests(mine.filter((r) => r.status === "pending"));
-  const rows = [...pending, ...sortRequests(mine.filter((r) => r.status !== "pending"))];
+  const rows = [...pending, ...sortRequests(mine.filter((r) => r.status === "cancelled"))];
+  const liquidated = mine.filter(isLiquidated);
   const active = open ? mine.find((r) => r.id === open) : undefined;
 
   const dialog = active && active.status === "pending" && (
@@ -429,34 +441,36 @@ function useManagerQueue(dtfs: PublicDtf[]) {
       onProcess={async () => {
         await new Promise((resolve) => window.setTimeout(resolve, 900));
         try {
-          wd.complete(active.id, "manager");
+          wd.startProcessing(active.id);
           setOpen(null);
-          app.notify({ kind: "success", title: "Withdrawal processed", body: `${tokenAmount(active.netUsd, active.asset)} sent to ${shortAddress(active.lp)} · ${active.dtfName}` });
+          app.notify({ kind: "success", title: "Payout submitted", body: `${tokenAmount(active.netUsd, active.asset)} to ${shortAddress(active.lp)} · ${active.dtfName}. It moves to Transactions once confirmed.` });
         } catch (error) {
           app.notify({ kind: "error", title: "Couldn't process withdrawal", body: error instanceof Error ? error.message : "Nothing changed. Try again." });
         }
       }}
     />
   );
-  return { now: wd.now, rows, pending, process: setOpen, dialog };
+  return { now: wd.now, rows, pending, liquidated, process: setOpen, dialog };
 }
 
 /** Filter chips and the requests table (same structure as the Transactions table). */
-function RequestsTable({ rows, now, showDtf, limit, onProcess }: { rows: WithdrawalRequest[]; now: number; showDtf: boolean; limit?: number; onProcess: (id: string) => void }) {
+function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }: { rows: WithdrawalRequest[]; now: number; showDtf: boolean; limit?: number; filters?: boolean; onProcess: (id: string) => void }) {
   const [filter, setFilter] = useState<QueueFilter>("all");
-  const filtered = rows.filter((r) => matchesFilter(r, filter, now));
+  const filtered = rows.filter((r) => matchesFilter(r, filter));
   const visible = limit ? filtered.slice(0, limit) : filtered;
-  const count = (f: QueueFilter) => rows.filter((r) => matchesFilter(r, f, now)).length;
+  const count = (f: QueueFilter) => rows.filter((r) => matchesFilter(r, f)).length;
   return (
     <>
-      <div className="dtfw-filter wd-filter" role="group" aria-label="Request status">
-        {QUEUE_FILTERS.map((f) => (
-          <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-            {f.label}
-            {f.id !== "all" && count(f.id) > 0 && <span className="wd-filter-count">{count(f.id)}</span>}
-          </button>
-        ))}
-      </div>
+      {filters && (
+        <div className="dtfw-filter wd-filter" role="group" aria-label="Request status">
+          {QUEUE_FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+              {f.label}
+              {f.id !== "all" && count(f.id) > 0 && <span className="wd-filter-count">{count(f.id)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="panel dtfw-table-wrap">
         <table className="dtfw-table wd-table">
           <thead>
@@ -490,7 +504,7 @@ function RequestsTable({ rows, now, showDtf, limit, onProcess }: { rows: Withdra
                 <td><time dateTime={r.requestedAt}>{formatDate(r.requestedAt)}</time></td>
                 <td><ManagerStatus request={r} now={now} /></td>
                 <td className="wd-action">
-                  {r.status === "pending" && (
+                  {r.status === "pending" && !r.processingAt && (
                     <button type="button" className="button small primary" onClick={() => onProcess(r.id)}>
                       Process
                     </button>
@@ -502,7 +516,7 @@ function RequestsTable({ rows, now, showDtf, limit, onProcess }: { rows: Withdra
         </table>
         {!visible.length && (
           <div className="dtfw-empty">
-            {rows.length ? "No requests match this filter." : "No withdrawal requests yet. New LP requests show up here."}
+            {rows.length ? "No requests match this filter." : "No open withdrawal requests. New LP requests show up here; settled ones move to Transactions."}
           </div>
         )}
       </div>
@@ -510,54 +524,136 @@ function RequestsTable({ rows, now, showDtf, limit, onProcess }: { rows: Withdra
   );
 }
 
-function QueueTitle({ count, id }: { count: number; id: string }) {
+function QueueTitle({ count, id, page = false }: { count: number; id: string; page?: boolean }) {
+  const Heading = page ? "h1" : "h2";
   return (
-    <h2 id={id} className="wd-title">
+    <Heading id={id} className="wd-title">
       Withdrawal requests
       {count > 0 && <span className="wd-count" aria-label={`${count} pending`}>{count}</span>}
-    </h2>
+    </Heading>
   );
 }
 
 const OVERVIEW_LIMIT = 3;
+export const WITHDRAWALS_HREF = "/app/withdrawals/";
 
-/** Overview › Withdrawal requests: the manager's queue of LP withdrawals across their live DTFs. */
-export function ManagerWithdrawals({ dtfs }: { dtfs: PublicDtf[] }) {
-  const q = useManagerQueue(dtfs);
-  const [all, setAll] = useState(false);
-  const urgent = q.pending.filter((r) => isUrgent(r, q.now)).length;
+/** Red count badge next to the "Liquidated by Protocol" label. */
+function LiquidatedBadge({ count }: { count: number }) {
+  return (
+    <span className="wd-label-count" aria-label={`${count} liquidated`}>
+      {count}
+    </span>
+  );
+}
+
+/**
+ * The four withdrawal stats: what to pay out, idle liquidity, capital deployed and protocol liquidations.
+ * Shared by Overview, the all-requests page and a DTF's Withdrawals tab; figures sum across `dtfs`.
+ */
+function WithdrawalStats({ dtfs, q }: { dtfs: PublicDtf[]; q: ReturnType<typeof useManagerQueue> }) {
+  const single = dtfs.length === 1 ? dtfs[0] : null;
+  const networks = [...new Set(dtfs.map((d) => d.network))];
   const pendingUsd = q.pending.reduce((s, r) => s + r.netUsd, 0);
-  const missed = q.rows.filter((r) => matchesFilter(r, "missed", q.now)).length;
+  let idle = 0;
+  let deployed = 0;
+  let short = 0;
+  for (const d of dtfs) {
+    const free = instantLiquidity(d.tvl, dtfUtilization(d));
+    const owed = q.pending.filter((r) => r.dtfId === d.id).reduce((s, r) => s + r.netUsd, 0);
+    idle += free;
+    deployed += Math.max(0, d.tvl - free);
+    short += Math.max(0, owed - free);
+  }
+  const liquidated = q.liquidated;
+  const penaltyUsd = liquidated.reduce((sum, r) => sum + feeSplit(r).protocolUsd, 0);
+  const liquidatedUsd = liquidated.reduce((sum, r) => sum + r.grossUsd, 0);
+  const where = single ? "this DTF" : "your live DTFs";
+  return (
+    <dl className="wd-summary four">
+      <div>
+        <dt><LabelTip label="Total to pay out">What LPs receive for all pending requests on {where}, after fees.</LabelTip></dt>
+        <dd>{formatUsd(pendingUsd)}</dd>
+        <small>{q.pending.length} pending request{q.pending.length === 1 ? "" : "s"}</small>
+      </div>
+      <div className={short > 0 ? "urgent" : ""}>
+        <dt>
+          <LabelTip label={networks.length === 1 ? `Available on ${networks[0]}` : "Available to pay out"}>
+            {single
+              ? `Idle ${single.baseAsset} in the DTF contract on ${single.network}. You can pay out from this straight away.`
+              : "Idle base asset across your DTF contracts. You can pay out from this straight away."}
+          </LabelTip>
+        </dt>
+        <dd>{formatUsd(idle)}</dd>
+        <small>{short > 0 ? `${formatUsd(short)} short of pending payouts` : "Covers all pending payouts"}</small>
+      </div>
+      <div>
+        <dt><LabelTip label="Trade on Hyperliquid">Capital deployed in positions and holdings on Hyperliquid. Close or sell, then bridge back, to pay out more than what&apos;s available.</LabelTip></dt>
+        <dd>{formatUsd(deployed)}</dd>
+        <small>Deployed in the strategy</small>
+      </div>
+      <div className={liquidated.length ? "missed" : ""}>
+        <dt>
+          <LabelTip label="Liquidated by Protocol">Requests the protocol completed by liquidating holdings because they weren&apos;t processed before the cooldown ended. Each one cost you a penalty. The amount is the value of holdings sold to pay them.</LabelTip>
+          <LiquidatedBadge count={liquidated.length} />
+        </dt>
+        <dd>{formatUsd(liquidatedUsd)}</dd>
+        <small>{liquidated.length ? `${formatUsd(penaltyUsd)} penalty to Dexponent` : "No missed deadlines"}</small>
+      </div>
+    </dl>
+  );
+}
 
+/**
+ * Withdrawal requests across the manager's live DTFs.
+ * Overview shows the newest few with a link out; the full page (`/app/withdrawals/`) lists them all.
+ */
+export function ManagerWithdrawals({ dtfs, full = false }: { dtfs: PublicDtf[]; full?: boolean }) {
+  const q = useManagerQueue(dtfs);
   if (!dtfs.length) return null;
   return (
-    <section className="wd-manager" aria-labelledby="wd-manager-title">
+    <section className={`wd-manager${full ? " wd-full" : ""}`} aria-labelledby="wd-manager-title">
       <div className="wd-head">
         <div>
-          <QueueTitle count={q.pending.length} id="wd-manager-title" />
+          <QueueTitle count={q.pending.length} id="wd-manager-title" page={full} />
           <p>
             Process Standard requests before their cooldown ends.{" "}
             <LabelTip label="What if I miss one?">{PENALTY_COPY}</LabelTip>
           </p>
         </div>
-        {q.rows.length > OVERVIEW_LIMIT && (
-          <button type="button" className="text-link" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-            {all ? "Show less" : `View all (${q.rows.length})`}
-          </button>
+        {!full && q.rows.length > 0 && (
+          <Link className="text-link" href={WITHDRAWALS_HREF}>
+            View all ({q.rows.length})
+          </Link>
         )}
       </div>
+      <WithdrawalStats dtfs={dtfs} q={q} />
+      <RequestsTable rows={q.rows} now={q.now} showDtf limit={full ? undefined : OVERVIEW_LIMIT} onProcess={q.process} />
+      <p className="wd-foot">Preview data · balances are simulated · fee split figures are estimates</p>
+      {q.dialog}
+    </section>
+  );
+}
 
-      <dl className="wd-summary">
-        <div><dt>To pay out</dt><dd>{formatUsd(pendingUsd)}</dd></div>
-        <div className={urgent ? "urgent" : ""}><dt>Cooldown ending today</dt><dd>{urgent}</dd></div>
-        <div className={missed ? "missed" : ""}>
-          <dt><LabelTip label="Liquidated by Protocol">Requests the protocol completed by liquidating holdings because they weren&apos;t processed in time. Each one cost you a penalty.</LabelTip></dt>
-          <dd>{missed}</dd>
+/** DTF workspace › Overview: the first few requests on this DTF, with a link to the Withdrawals tab. */
+export function DtfWithdrawalsPreview({ dtf, onViewAll }: { dtf: PublicDtf; onViewAll: () => void }) {
+  const dtfs = useMemo(() => [dtf], [dtf]);
+  const q = useManagerQueue(dtfs);
+  if (!q.rows.length) return null;
+  return (
+    <section className="wd-manager wd-preview" aria-labelledby="wd-preview-title">
+      <div className="wd-head">
+        <div>
+          <QueueTitle count={q.pending.length} id="wd-preview-title" />
+          <p>
+            Process Standard requests before their cooldown ends.{" "}
+            <LabelTip label="What if I miss one?">{PENALTY_COPY}</LabelTip>
+          </p>
         </div>
-      </dl>
-
-      <RequestsTable rows={q.rows} now={q.now} showDtf limit={all ? undefined : OVERVIEW_LIMIT} onProcess={q.process} />
-      <p className="wd-foot">Preview data · fee split figures are estimates</p>
+        <button type="button" className="text-link" onClick={onViewAll}>
+          View all ({q.rows.length})
+        </button>
+      </div>
+      <RequestsTable rows={q.rows} now={q.now} showDtf={false} limit={OVERVIEW_LIMIT} filters={false} onProcess={q.process} />
       {q.dialog}
     </section>
   );
@@ -567,10 +663,6 @@ export function ManagerWithdrawals({ dtfs }: { dtfs: PublicDtf[] }) {
 export function DtfWithdrawals({ dtf }: { dtf: PublicDtf }) {
   const dtfs = useMemo(() => [dtf], [dtf]);
   const q = useManagerQueue(dtfs);
-  const pendingUsd = q.pending.reduce((s, r) => s + r.netUsd, 0);
-  const idle = instantLiquidity(dtf.tvl, dtfUtilization(dtf));
-  const deployed = Math.max(0, dtf.tvl - idle);
-  const short = Math.max(0, pendingUsd - idle);
   return (
     <section className="wd-manager wd-dtf" aria-labelledby="wd-dtf-title">
       <div className="wd-head">
@@ -582,23 +674,7 @@ export function DtfWithdrawals({ dtf }: { dtf: PublicDtf }) {
           </p>
         </div>
       </div>
-      <dl className="wd-summary">
-        <div>
-          <dt><LabelTip label="Total to pay out">What LPs receive for all pending requests on this DTF, after fees.</LabelTip></dt>
-          <dd>{formatUsd(pendingUsd)}</dd>
-          <small>{q.pending.length} pending request{q.pending.length === 1 ? "" : "s"}</small>
-        </div>
-        <div className={short > 0 ? "urgent" : ""}>
-          <dt><LabelTip label={`Available on ${dtf.network}`}>Idle {dtf.baseAsset} in the DTF contract on {dtf.network}. You can pay out from this straight away.</LabelTip></dt>
-          <dd>{formatUsd(idle)}</dd>
-          <small>{short > 0 ? `${formatUsd(short)} short of pending payouts` : "Covers all pending payouts"}</small>
-        </div>
-        <div>
-          <dt><LabelTip label="Trade on Hyperliquid">Capital deployed in positions and holdings on Hyperliquid. Close or sell, then bridge back, to pay out more than what&apos;s available.</LabelTip></dt>
-          <dd>{formatUsd(deployed)}</dd>
-          <small>Deployed in the strategy</small>
-        </div>
-      </dl>
+      <WithdrawalStats dtfs={dtfs} q={q} />
       <RequestsTable rows={q.rows} now={q.now} showDtf={false} onProcess={q.process} />
       <p className="wd-foot">Preview data · balances are simulated · fee split figures are estimates</p>
       {q.dialog}

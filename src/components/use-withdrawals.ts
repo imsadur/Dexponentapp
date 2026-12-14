@@ -67,7 +67,7 @@ export function useWithdrawals() {
     const onStorage = (event: StorageEvent) => event.key === WITHDRAWALS_KEY && refresh();
     window.addEventListener("storage", onStorage);
     window.addEventListener(WITHDRAWALS_EVENT, refresh);
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(refresh, 15_000);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(WITHDRAWALS_EVENT, refresh);
@@ -90,11 +90,21 @@ export function useWithdrawals() {
     write(list.map((r) => (r.id === id ? { ...done, credited: credit(done) } : r)));
   }, []);
 
+  /** Starts paying out a pending request; it completes once confirmed (see PROCESSING_MS). */
+  const startProcessing = useCallback((id: string) => {
+    const list = read();
+    const target = list.find((r) => r.id === id);
+    if (!target || target.status !== "pending") throw new Error("This request was already settled.");
+    if (target.processingAt) throw new Error("This request is already being processed.");
+    write(list.map((r) => (r.id === id ? { ...r, processingAt: new Date().toISOString() } : r)));
+  }, []);
+
   /** Marks a pending request cancelled (the caller restores the LP's position). */
   const cancel = useCallback((id: string) => {
     const list = read();
     const target = list.find((r) => r.id === id);
     if (!target || target.status !== "pending") throw new Error("This request can no longer be cancelled.");
+    if (target.processingAt) throw new Error("The manager is already paying this request out, so it can't be cancelled.");
     write(list.map((r) => (r.id === id ? { ...r, status: "cancelled" as const, settledBy: "lp" as const, settledAt: new Date().toISOString() } : r)));
   }, []);
 
@@ -110,5 +120,5 @@ export function useWithdrawals() {
     if (fresh.length) write([...list, ...fresh]);
   }, []);
 
-  return { requests, now, ready, add, complete, cancel, expire, seed };
+  return { requests, now, ready, add, complete, startProcessing, cancel, expire, seed };
 }
