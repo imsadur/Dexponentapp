@@ -36,3 +36,13 @@ test("KYC: a DTF requires verification only when the manager turns it on", async
   assert.equal(dtfFromFarm({ ...farm, values: { ...farm.values, kyc: "On" } }, "Me").kycRequired, true);
   assert.equal(dtfFromFarm({ ...farm, values: { ...farm.values, kyc: "Off" } }, "Me").kycRequired, false);
 });
+
+test("capital flow counts deposits and withdrawals both as positive volume", async () => {
+  const { capitalFlow30d } = await import("../src/domain/key-stats");
+  const { demoDtfCatalogue } = await import("../src/domain/dtf");
+  const now = Date.parse("2026-12-14T12:00:00Z");
+  const f = capitalFlow30d(demoDtfCatalogue.slice(0, 3), now);
+  assert.ok(f.deposits > 0 && f.withdrawals > 0);
+  assert.ok(Math.abs(f.total - (f.deposits + f.withdrawals)) < 1e-6);
+  assert.deepEqual(capitalFlow30d([], now), { deposits: 0, withdrawals: 0, total: 0 });
+});

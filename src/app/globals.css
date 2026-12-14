@@ -7624,7 +7624,7 @@ a.dtfd-ca:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
 /* === Explore DTFs: stats and position cards match Overview === */
 .dtf-overview .overview-metrics { margin-bottom: 0; border-color: transparent; }
 .dtf-overview .overview-metrics .metric { border-left: 0 !important; border-top: 0 !important; }
-.dtf-overview .dtf-stats-card { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dtf-overview .dtf-stats-card { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dtf-overview .dtf-yours-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* Position card spans one DTF card column; stats take the other two. */
 .dtf-overview.with-yours { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -7641,7 +7641,7 @@ a.dtfd-ca:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
   .dtf-overview.with-yours .dtf-stats-card { grid-column: auto; }
 }
 @media (max-width: 720px) {
-  .dtf-overview .dtf-stats-card { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dtf-overview .dtf-stats-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dtf-overview .dtf-stats-card .metric { padding: 16px 12px; min-height: 0; }
   .dtf-overview .dtf-stats-card .metric > strong { font-size: 18px; }
   .dtf-overview .dtf-yours-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }

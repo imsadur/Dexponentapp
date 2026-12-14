@@ -19,6 +19,7 @@ import { formatCount, formatPct, formatSignedPct, formatSignedUsd, formatUsd, fo
 import type { ReturnMetric } from "@/domain/position-metrics";
 import { dtfReturn } from "@/domain/positions";
 import { strategyHref } from "@/domain/routes";
+import { capitalFlow30d } from "@/domain/key-stats";
 import { useDtfViewer } from "./use-dtf-viewer";
 import { PrivateTag } from "./private-share";
 import type { StrategyType } from "@/domain/strategy";
@@ -103,6 +104,8 @@ export function DtfStrategies({ network }: { network: string }) {
   const onNetwork = filterDtfs(all, { network });
   const results = sortDtfs(filterDtfs(onNetwork, { query, type }), sort, now).filter((d) => (scope === "positions" ? holdings.has(d.id) : scope === "created" ? Boolean(d.farmId && viewer.ownedFarmIds.has(d.farmId)) : true));
   const totals = dtfTotals(onNetwork, now);
+  // Total capital flow (deposits + withdrawals) across every live DTF on this network. Simulated history.
+  const flow = capitalFlow30d(onNetwork, now);
   const summary = useMemo(() => portfolioSummary(portfolio, all, now), [portfolio, all, now]);
   const shown = results.slice(0, visible);
   /** Value-weighted 24h change across open positions, percent. */
@@ -135,6 +138,11 @@ export function DtfStrategies({ network }: { network: string }) {
             label={<LabelTip label="NAV">Net asset value across all live DTFs{network === "All Chains" ? "" : ` on ${network}`}.</LabelTip>}
             value={formatUsdCompact(totals.tvl)}
             caption={network === "All Chains" ? "All chains" : network}
+          />
+          <Metric
+            label={<LabelTip label="Volume">Total capital flow of deposits and withdrawals across the Dexponent protocol over the last 30 days. Total = deposits + withdrawals.</LabelTip>}
+            value={formatUsdCompact(flow.total)}
+            caption={`${formatUsdCompact(flow.deposits)} in · ${formatUsdCompact(flow.withdrawals)} out`}
           />
           <Metric
             label={<LabelTip label="Active DTFs">DTFs currently open for deposits.</LabelTip>}

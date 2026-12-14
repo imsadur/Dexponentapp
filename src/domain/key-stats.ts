@@ -1,4 +1,4 @@
-import { dtfStats, type PublicDtf } from "./dtf";
+import { dtfHistory, dtfStats, type PublicDtf } from "./dtf";
 import { splitTvlChange } from "./position-metrics";
 
 /** NAV, 30D LP volume and yield generated across one or more live DTFs (simulated history). */
@@ -43,4 +43,27 @@ export function keyStats(dtfs: PublicDtf[], now: number): KeyStats {
     yield30d,
     yieldPct: yieldBefore > 0 ? (yield30d / yieldBefore) * 100 : null,
   };
+}
+
+const HOUR = 3_600_000;
+
+/**
+ * Total capital flow over the last 30 days: deposits + withdrawals, both counted as positive amounts.
+ * From the simulated hourly history, where NAV moves with LP flows: a rise is a deposit, a fall a withdrawal.
+ */
+export function capitalFlow30d(dtfs: PublicDtf[], now: number) {
+  const since = now - 30 * 24 * HOUR;
+  let deposits = 0;
+  let withdrawals = 0;
+  for (const dtf of dtfs) {
+    const history = dtfHistory(dtf, now);
+    for (let i = 1; i < history.length; i += 1) {
+      const point = history[i];
+      if (point.time <= since || !point.live || !history[i - 1].live) continue;
+      const flow = point.tvl - history[i - 1].tvl;
+      if (flow > 0) deposits += flow;
+      else withdrawals -= flow;
+    }
+  }
+  return { deposits, withdrawals, total: deposits + withdrawals };
 }
