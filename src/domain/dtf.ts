@@ -53,6 +53,8 @@ export type PublicDtf = {
   farmId?: string;
   /** Set by the manager. Catalogue DTFs are public. */
   visibility?: "Public" | "Private";
+  /** LPs must pass identity verification (KYC) before depositing. */
+  kycRequired?: boolean;
   /** Private DTFs: emails the manager invited (lowercase). */
   sharedWith?: string[];
 };
@@ -199,6 +201,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     description: describe(farm.type, manager, farm.network, String(farm.values.asset || "USDC")),
     farmId: farm.id,
     visibility: farm.values.visibility === "Private" ? "Private" : "Public",
+    kycRequired: farm.values.kyc === "On",
     sharedWith: farm.values.visibility === "Private" ? parseSharedWith(farm.values.sharedWith) : undefined,
   };
 }

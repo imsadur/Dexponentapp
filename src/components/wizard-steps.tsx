@@ -19,15 +19,14 @@ import {
   UploadSimple,
   X,
   XLogo,
+  IdentificationCard,
 } from "@phosphor-icons/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
-import { DEGEN_MAX_ASSETS, DEGEN_TOKENS, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
+import { DEGEN_MAX_ASSETS, DEGEN_TOKENS, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
 import { tokenChange, tokenPrice } from "@/domain/trading";
 import { DegenRiskAlert } from "./degen-risk";
-import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_TOOLTIPS } from "@/domain/fees";
-import { PENALTY_COPY } from "@/domain/withdrawals";
 import {
   DTF_MAX_LEVERAGE,
   NETWORK_INFO,
@@ -46,12 +45,14 @@ import {
 } from "@/domain/venues";
 import { DOC_ACCEPT, DocIcon, docExt } from "./doc-icons";
 import { deleteDocFile, docKey, saveDocFile } from "./doc-store";
-import { AssetIcon, NetworkIcon, Notice, TemplateIcon, money } from "./ui";
+import { AssetIcon, NetworkIcon, Notice, TemplateIcon } from "./ui";
+import { TokenPairSearch } from "./token-search";
+import { pairFromId, pairsOf, parsePairs } from "@/domain/token-pairs";
 
 export const MAX_DOCS = 10;
 const MAX_DOC_MB = 10;
 const MAX_LOGO_MB = 2;
-const DESCRIPTION_MAX = 280;
+export const DESCRIPTION_MAX = 280;
 export const DOC_CATEGORIES = ["Strategy deck", "Factsheet", "Methodology", "Audit report", "Risk disclosure", "Terms", "Other"];
 
 export type StepProps = {
@@ -214,6 +215,144 @@ const guessCategory = (name: string) => {
 };
 const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
+/** DTF logo upload with preview. Also used to edit a live DTF's profile. */
+export function LogoField({ farm, t, error, setErrors, change }: { farm: Farm; t: Pick<StrategyTemplate, "id">; error?: string; setErrors: (e: Record<string, string>) => void; change: (patch: Partial<Farm>) => void }) {
+  return (
+  <div className="ws-logo">
+    <span className="ws-logo-preview">{farm.icon ? <img src={farm.icon} alt="DTF logo preview" /> : <TemplateIcon id={t.id} type={farm.type} size={26} />}</span>
+    <div>
+      <div className="ws-logo-actions">
+        <label className="button small upload-button">
+          <UploadSimple size={14} /> {farm.icon ? "Replace logo" : "Upload logo"}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              if (file.size > MAX_LOGO_MB * 1024 * 1024) return setErrors({ artwork: `Choose an image smaller than ${MAX_LOGO_MB} MB.` });
+              const reader = new FileReader();
+              reader.onload = () => change({ icon: String(reader.result) });
+              reader.readAsDataURL(file);
+            }}
+          />
+        </label>
+        {farm.icon && (
+          <button type="button" className="text-link" onClick={() => change({ icon: undefined })}>
+            Remove
+          </button>
+        )}
+      </div>
+      <Help>Square PNG, JPG or SVG, up to {MAX_LOGO_MB} MB. Shown as your token icon.</Help>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  </div>
+  );
+}
+
+/** Short description LPs read first. Also used to edit a live DTF's profile. */
+export function DescriptionField({ value: description, error, onChange }: { value: string; error?: string; onChange: (v: string) => void }) {
+  return (
+  <div className="ws-field">
+    <Label htmlFor="ws-description" aside={<span className={description.length > DESCRIPTION_MAX ? "warning-text" : undefined}>{`${description.length}/${DESCRIPTION_MAX}`}</span>}>
+      Description
+    </Label>
+    <textarea
+      id="ws-description"
+      className="ws-input ws-textarea"
+      aria-invalid={!!error}
+      rows={3}
+      maxLength={DESCRIPTION_MAX}
+      placeholder="What it does and where returns come from."
+      value={description}
+      onChange={(e) => onChange(e.target.value)}
+    />
+    {error ? <ErrorText>{error}</ErrorText> : <Help>Plain language, 1–2 sentences. LPs read this first.</Help>}
+  </div>
+  );
+}
+
+/**
+ * Supporting documents. Removing one deletes its stored file unless `keepFiles` is set
+ * (the live-DTF profile editor deletes files only when changes are saved).
+ */
+export function DocumentsField({ farm, error, setErrors, change, keepFiles = false }: { farm: Farm; error?: string; setErrors: (e: Record<string, string>) => void; change: (patch: Partial<Farm>) => void; keepFiles?: boolean }) {
+  const documents = farm.documents ?? [];
+  return (
+  <div className="ws-field">
+    <Label aside={`Optional · ${documents.length} of ${MAX_DOCS}`}>Documents</Label>
+    <div className="ws-docs">
+      {documents.map((document, index) => (
+        <div className="ws-doc" key={`${document.id ?? document.name}-${index}`}>
+          <DocIcon type={docExt(document.name, document.type)} size={28} />
+          <span className="ws-doc-name">
+            <strong>{document.name}</strong>
+            <small>{fileSize(document.size)}</small>
+          </span>
+          <span className="ws-select-wrap">
+            <select
+              aria-label={`Type of ${document.name}`}
+              value={document.category ?? guessCategory(document.name)}
+              onChange={(e) => change({ documents: documents.map((d, i) => (i === index ? { ...d, category: e.target.value } : d)) })}
+            >
+              {DOC_CATEGORIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <CaretDown size={12} aria-hidden="true" />
+          </span>
+          <button
+            type="button"
+            className="icon-button ws-icon-btn"
+            aria-label={`Remove ${document.name}`}
+            onClick={() => {
+              if (document.id && !keepFiles) deleteDocFile(docKey(farm.id, document.id)).catch(() => undefined);
+              change({ documents: documents.filter((_, i) => i !== index) });
+            }}
+          >
+            <Trash size={14} />
+          </button>
+        </div>
+      ))}
+      <label className={`ws-doc-add ${documents.length >= MAX_DOCS ? "disabled" : ""}`}>
+        <Plus size={14} />
+        <strong>Add document</strong>
+        <span>· deck, factsheet, risk disclosure (PDF, Word, PPT, Excel)</span>
+        <input
+          type="file"
+          accept={DOC_ACCEPT}
+          multiple
+          disabled={documents.length >= MAX_DOCS}
+          onChange={async (event) => {
+            const input = event.target;
+            const files = Array.from(input.files || []);
+            input.value = "";
+            if (!files.length) return;
+            const tooLarge = files.find((file) => file.size > MAX_DOC_MB * 1024 * 1024);
+            if (tooLarge) return setErrors({ documents: `${tooLarge.name} is larger than ${MAX_DOC_MB} MB.` });
+            const room = MAX_DOCS - documents.length;
+            const added: NonNullable<Farm["documents"]> = [];
+            for (const file of files.slice(0, room)) {
+              const id = crypto.randomUUID();
+              try {
+                await saveDocFile(docKey(farm.id, id), file);
+                added.push({ id, name: file.name, size: file.size, type: file.type, category: guessCategory(file.name) });
+              } catch {
+                return setErrors({ documents: `Couldn't save ${file.name} in this browser. Try again or use a smaller file.` });
+              }
+            }
+            change({ documents: [...documents, ...added] });
+            setErrors(files.length > room ? { documents: `Only ${MAX_DOCS} documents per DTF. ${files.length - room} not added.` } : {});
+          }}
+        />
+      </label>
+    </div>
+    <ErrorText>{error}</ErrorText>
+  </div>
+  );
+}
+
 export function IdentityStep({ farm, t, values, errors, change, setErrors }: StepProps) {
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState("");
@@ -221,7 +360,6 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
   const tokenName = String(values.tokenName ?? "");
   const description = String(values.description ?? "");
   const links = parseLinks(values.links);
-  const documents = farm.documents ?? [];
   const derivedTicker = tickerFromName(name.trim() || t.name);
 
   const set = (patch: Values) => change({ values: { ...values, ...patch }, ...(patch.name !== undefined ? { name: String(patch.name) } : {}) });
@@ -239,36 +377,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
 
   return (
     <Section eyebrow="Identity" title="Name and brand your DTF" sub="What LPs see in Explore and in their wallets.">
-      <div className="ws-logo">
-        <span className="ws-logo-preview">{farm.icon ? <img src={farm.icon} alt="DTF logo preview" /> : <TemplateIcon id={t.id} type={farm.type} size={26} />}</span>
-        <div>
-          <div className="ws-logo-actions">
-            <label className="button small upload-button">
-              <UploadSimple size={14} /> {farm.icon ? "Replace logo" : "Upload logo"}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  if (file.size > MAX_LOGO_MB * 1024 * 1024) return setErrors({ artwork: `Choose an image smaller than ${MAX_LOGO_MB} MB.` });
-                  const reader = new FileReader();
-                  reader.onload = () => change({ icon: String(reader.result) });
-                  reader.readAsDataURL(file);
-                }}
-              />
-            </label>
-            {farm.icon && (
-              <button type="button" className="text-link" onClick={() => change({ icon: undefined })}>
-                Remove
-              </button>
-            )}
-          </div>
-          <Help>Square PNG, JPG or SVG, up to {MAX_LOGO_MB} MB. Shown as your token icon.</Help>
-          <ErrorText>{errors.artwork}</ErrorText>
-        </div>
-      </div>
+      <LogoField farm={farm} t={t} error={errors.artwork} setErrors={setErrors} change={change} />
 
       <div className="ws-field">
         <Label htmlFor="ws-name">DTF name</Label>
@@ -322,93 +431,9 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
         </div>
       </div>
 
-      <div className="ws-field">
-        <Label htmlFor="ws-description" aside={<span className={description.length > DESCRIPTION_MAX ? "warning-text" : undefined}>{`${description.length}/${DESCRIPTION_MAX}`}</span>}>
-          Description
-        </Label>
-        <textarea
-          id="ws-description"
-          className="ws-input ws-textarea"
-          aria-invalid={!!errors.description}
-          rows={3}
-          maxLength={DESCRIPTION_MAX}
-          placeholder="What it does and where returns come from."
-          value={description}
-          onChange={(e) => set({ description: e.target.value })}
-        />
-        {errors.description ? <ErrorText>{errors.description}</ErrorText> : <Help>Plain language, 1–2 sentences. LPs read this first.</Help>}
-      </div>
+      <DescriptionField value={description} error={errors.description} onChange={(v) => set({ description: v })} />
 
-      <div className="ws-field">
-        <Label aside={`Optional · ${documents.length} of ${MAX_DOCS}`}>Documents</Label>
-        <div className="ws-docs">
-          {documents.map((document, index) => (
-            <div className="ws-doc" key={`${document.id ?? document.name}-${index}`}>
-              <DocIcon type={docExt(document.name, document.type)} size={28} />
-              <span className="ws-doc-name">
-                <strong>{document.name}</strong>
-                <small>{fileSize(document.size)}</small>
-              </span>
-              <span className="ws-select-wrap">
-                <select
-                  aria-label={`Type of ${document.name}`}
-                  value={document.category ?? guessCategory(document.name)}
-                  onChange={(e) => change({ documents: documents.map((d, i) => (i === index ? { ...d, category: e.target.value } : d)) })}
-                >
-                  {DOC_CATEGORIES.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-                <CaretDown size={12} aria-hidden="true" />
-              </span>
-              <button
-                type="button"
-                className="icon-button ws-icon-btn"
-                aria-label={`Remove ${document.name}`}
-                onClick={() => {
-                  if (document.id) deleteDocFile(docKey(farm.id, document.id)).catch(() => undefined);
-                  change({ documents: documents.filter((_, i) => i !== index) });
-                }}
-              >
-                <Trash size={14} />
-              </button>
-            </div>
-          ))}
-          <label className={`ws-doc-add ${documents.length >= MAX_DOCS ? "disabled" : ""}`}>
-            <Plus size={14} />
-            <strong>Add document</strong>
-            <span>· deck, factsheet, risk disclosure (PDF, Word, PPT, Excel)</span>
-            <input
-              type="file"
-              accept={DOC_ACCEPT}
-              multiple
-              disabled={documents.length >= MAX_DOCS}
-              onChange={async (event) => {
-                const input = event.target;
-                const files = Array.from(input.files || []);
-                input.value = "";
-                if (!files.length) return;
-                const tooLarge = files.find((file) => file.size > MAX_DOC_MB * 1024 * 1024);
-                if (tooLarge) return setErrors({ documents: `${tooLarge.name} is larger than ${MAX_DOC_MB} MB.` });
-                const room = MAX_DOCS - documents.length;
-                const added: NonNullable<Farm["documents"]> = [];
-                for (const file of files.slice(0, room)) {
-                  const id = crypto.randomUUID();
-                  try {
-                    await saveDocFile(docKey(farm.id, id), file);
-                    added.push({ id, name: file.name, size: file.size, type: file.type, category: guessCategory(file.name) });
-                  } catch {
-                    return setErrors({ documents: `Couldn't save ${file.name} in this browser. Try again or use a smaller file.` });
-                  }
-                }
-                change({ documents: [...documents, ...added] });
-                setErrors(files.length > room ? { documents: `Only ${MAX_DOCS} documents per DTF. ${files.length - room} not added.` } : {});
-              }}
-            />
-          </label>
-        </div>
-        <ErrorText>{errors.documents}</ErrorText>
-      </div>
+      <DocumentsField farm={farm} error={errors.documents} setErrors={setErrors} change={change} />
 
       <div className="ws-field">
         <Label htmlFor="ws-link" aside="Optional">
@@ -480,17 +505,36 @@ export function DetailsStep({
         chain: PROTOCOL_NETWORKS[name]?.chain ?? "",
         networks: PROTOCOL_NETWORKS[name]?.networks ?? t.networks,
       }));
-  const selectedName = String(isPerp ? values.venue : values.protocol);
+  const selected = protocolsOf(values, isPerp);
   const available = (o: Option) => o.networks.some((n) => networks.includes(n));
 
-  /** Picks a venue (perps clear their markets) or a protocol. */
-  const pick = (o: Option, base: Values = values) => {
-    if (isPerp) {
-      const venue = venueByName(o.name)!;
-      const first = venue.markets[0];
-      const max = Math.min(Number(base.leverage) || 2, first.venueMax, DTF_MAX_LEVERAGE);
-      change({ values: { ...base, venue: o.name, protocol: o.name, markets: serializeMarkets([{ symbol: first.symbol, max }]), underlying: first.symbol, leverage: max } });
-    } else change({ values: { ...base, protocol: o.name } });
+  /** Saves the picked protocols or venues. Perps keep only markets some picked venue lists. */
+  const savePicks = (names: string[], base: Values = values) => {
+    const primary = names[0];
+    if (!isPerp) return change({ values: { ...base, protocols: names.join(","), protocol: primary } });
+    const venues = names.map((n) => venueByName(n)).filter((v): v is NonNullable<typeof v> => !!v);
+    const listed = new Set(venues.flatMap((v) => v.markets.map((m) => m.symbol)));
+    let markets = parseMarkets(base.markets, base).filter((m) => listed.has(m.symbol));
+    if (!markets.length && venues[0]) {
+      const first = venues[0].markets[0];
+      markets = [{ symbol: first.symbol, max: Math.min(Number(base.leverage) || 2, first.venueMax, DTF_MAX_LEVERAGE) }];
+    }
+    change({
+      values: {
+        ...base,
+        protocols: names.join(","),
+        venue: primary,
+        protocol: primary,
+        markets: serializeMarkets(markets),
+        ...(markets.length ? { underlying: markets[0].symbol, leverage: Math.max(...markets.map((m) => m.max)) } : {}),
+      },
+    });
+  };
+  const toggle = (o: Option) => {
+    const on = selected.includes(o.name);
+    if (on && selected.length === 1) return;
+    const next = on ? selected.filter((n) => n !== o.name) : [...selected, o.name];
+    savePicks(options.map((x) => x.name).filter((n) => next.includes(n)));
   };
 
   const toggleNetwork = (n: string) => {
@@ -499,14 +543,11 @@ export function DetailsStep({
     const next = on ? networks.filter((x) => x !== n) : [...networks, n];
     const ordered = t.networks.filter((x) => next.includes(x));
     const base = { ...values, launchNetworks: ordered.join(",") };
-    const current = options.find((o) => o.name === selectedName);
-    const stillOk = current && current.networks.some((x) => ordered.includes(x));
-    if (!stillOk) {
-      const fallback = options.find((o) => o.networks.some((x) => ordered.includes(x)));
-      if (fallback) {
-        change({ network: ordered[0] });
-        return pick(fallback, base);
-      }
+    const stillOk = selected.filter((name) => options.find((o) => o.name === name)?.networks.some((x) => ordered.includes(x)));
+    if (stillOk.length !== selected.length) {
+      const fallback = stillOk.length ? stillOk : options.filter((o) => o.networks.some((x) => ordered.includes(x))).slice(0, 1).map((o) => o.name);
+      change({ network: ordered[0] });
+      return savePicks(fallback, base);
     }
     change({ values: base, network: ordered[0] });
   };
@@ -541,13 +582,14 @@ export function DetailsStep({
         </div>
 
         <div className="ws-field">
-          <Label aside={isPerp ? "One per DTF" : "One per DTF"}>{isPerp ? "Trading venue" : "Protocol"}</Label>
-          <div className="ws-cards" role="radiogroup" aria-label={isPerp ? "Trading venue" : "Protocol"}>
+          <Label aside={`${selected.length} of ${options.filter(available).length} selected`}>{isPerp ? "Trading venues" : "Protocols"}</Label>
+          <div className="ws-cards" role="group" aria-label={isPerp ? "Trading venues" : "Protocols"}>
             {options.map((o) => {
-              const on = o.name === selectedName;
+              const on = selected.includes(o.name);
               const ok = available(o);
+              const last = on && selected.length === 1;
               return (
-                <button key={o.name} type="button" role="radio" aria-checked={on} className={`ws-card ${on ? "selected" : ""}`} disabled={!ok} onClick={() => pick(o)}>
+                <button key={o.name} type="button" aria-pressed={on} className={`ws-card ${on ? "selected" : ""}`} disabled={!ok || last} title={last ? "Pick at least one" : undefined} onClick={() => toggle(o)}>
                   <span className="ws-code" aria-hidden="true">
                     {o.code}
                   </span>
@@ -560,14 +602,14 @@ export function DetailsStep({
                       {!ok ? ` · not on ${networks.join(" or ")}` : ""}
                     </small>
                   </span>
-                  <span className={`ws-radio ${on ? "on" : ""}`} aria-hidden="true">
+                  <span className={`ws-check ${on ? "on" : ""}`} aria-hidden="true">
                     {on && <Check size={12} weight="bold" />}
                   </span>
                 </button>
               );
             })}
           </div>
-          <Help>{isPerp ? "Venues depend on the networks you launch on. Changing the venue clears your selected markets." : "Protocols depend on the networks you launch on."}</Help>
+          <Help>{isPerp ? "Pick one or more. Markets come from the venues you pick." : "Pick one or more. Options depend on your networks."}</Help>
           <ErrorText>{errors.protocol || errors.venue}</ErrorText>
         </div>
 
@@ -586,44 +628,54 @@ export function DetailsStep({
 
       </Section>
 
-      <Section eyebrow="Economics" title="Deposits and fees" sub="How LPs deposit and how you get paid.">
-        <div className="ws-field">
-          <Label>Base token</Label>
-          <div className="ws-card ws-static">
-            <AssetIcon symbol={String(values.asset)} size={30} />
-            <span className="ws-card-copy">
-              <strong>{String(values.asset)}</strong>
-              <small>{TOKEN_NAMES[String(values.asset)] ?? String(values.asset)} · on every selected network</small>
-            </span>
-            <span className="ws-lock">
-              <LockSimple size={12} aria-hidden="true" /> Only base token
-            </span>
+      <Section eyebrow="Deposits" title="How LPs deposit">
+        <div className="ws-grid-2">
+          <div className="ws-field">
+            <Label>Deposit token</Label>
+            <div className="ws-card ws-static">
+              <AssetIcon symbol={String(values.asset)} size={30} />
+              <span className="ws-card-copy">
+                <strong>{String(values.asset)}</strong>
+                <small>{TOKEN_NAMES[String(values.asset)] ?? String(values.asset)}</small>
+              </span>
+              <span className="ws-lock">
+                <LockSimple size={12} aria-hidden="true" /> Fixed
+              </span>
+            </div>
+            <Help>Same token on every network.</Help>
+          </div>
+
+          <div className="ws-field">
+            <Label htmlFor="ws-min-deposit">Minimum deposit</Label>
+            <div className="ws-affix" data-invalid={!!errors.minDeposit}>
+              <span>$</span>
+              <input id="ws-min-deposit" type="number" min={1} aria-invalid={!!errors.minDeposit} value={values.minDeposit ?? ""} onChange={(e) => set({ minDeposit: e.target.value === "" ? "" : Number(e.target.value) })} />
+              <span>{String(values.asset)}</span>
+            </div>
+            <div className="ws-quick" role="group" aria-label="Quick amounts">
+              {[10, 100, 1000].map((n) => (
+                <button key={n} type="button" className={Number(values.minDeposit) === n ? "active" : ""} aria-pressed={Number(values.minDeposit) === n} onClick={() => set({ minDeposit: n })}>
+                  ${n.toLocaleString("en-US")}
+                </button>
+              ))}
+            </div>
+            <ErrorText>{errors.minDeposit}</ErrorText>
           </div>
         </div>
+      </Section>
 
-        <div className="ws-field">
-          <Label htmlFor="ws-min-deposit">Minimum deposit</Label>
-          <div className="ws-affix" data-invalid={!!errors.minDeposit}>
-            <span>$</span>
-            <input id="ws-min-deposit" type="number" min={1} aria-invalid={!!errors.minDeposit} value={values.minDeposit ?? ""} onChange={(e) => set({ minDeposit: e.target.value === "" ? "" : Number(e.target.value) })} />
-            <span>{String(values.asset)}</span>
-          </div>
-          <div className="ws-quick" role="group" aria-label="Quick amounts">
-            {[10, 100, 1000].map((n) => (
-              <button key={n} type="button" className={Number(values.minDeposit) === n ? "active" : ""} aria-pressed={Number(values.minDeposit) === n} onClick={() => set({ minDeposit: n })}>
-                ${n.toLocaleString("en-US")}
-              </button>
-            ))}
-          </div>
-          {errors.minDeposit ? <ErrorText>{errors.minDeposit}</ErrorText> : <Help>The smallest amount an LP can deposit.</Help>}
+      <Section eyebrow="Fees and charges" title="How you get paid">
+        <div className="ws-grid-2">
+          {MAIN_FEES.map(({ key, help }) => {
+            const f = t.fields.find((x) => x.key === key);
+            return f ? <LimitField key={key} field={f} value={values[key] ?? t.defaults[key]} error={errors[key]} help={help} onChange={(v) => set({ [key]: v })} /> : null;
+          })}
         </div>
-
-        <PerformanceFee values={values} set={set} error={errors.performanceFee} t={t} />
-
         <AdvancedSettings values={values} set={set} errors={errors} t={t} />
       </Section>
 
-      <Section eyebrow="Visibility" title="Who can find it">
+      <Section eyebrow="Access" title="Who can find and deposit">
+        <Label>Visibility</Label>
         <div className="ws-cards" role="radiogroup" aria-label="Visibility">
           {[
             { v: "Public", body: "Listed in Explore DTFs for every LP." },
@@ -643,6 +695,27 @@ export function DetailsStep({
             );
           })}
         </div>
+        <div className="ws-field ws-kyc">
+          <Label>LP verification</Label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={values.kyc === "On"}
+            className={`ws-card ws-toggle ${values.kyc === "On" ? "selected" : ""}`}
+            onClick={() => set({ kyc: values.kyc === "On" ? "Off" : "On" })}
+          >
+            <span className="ws-code" aria-hidden="true">
+              <IdentificationCard size={20} />
+            </span>
+            <span className="ws-card-copy">
+              <strong>Require KYC to deposit</strong>
+              <small>LPs verify their identity with Sumsub before they can deposit.</small>
+            </span>
+            <span className="ws-switch" aria-hidden="true">
+              <i />
+            </span>
+          </button>
+        </div>
       </Section>
     </>
   );
@@ -651,7 +724,14 @@ export function DetailsStep({
 const TOKEN_NAMES: Record<string, string> = { USDC: "USD Coin", USDT: "Tether USD", ETH: "Ether", WBTC: "Wrapped Bitcoin" };
 
 function PerpMarkets({ values, set, errors }: { values: Values; set: (p: Values) => void; errors: Record<string, string> }) {
-  const venue = venueByName(String(values.venue)) ?? PERP_VENUES[0];
+  // Markets across every picked venue; each market's venue max is the highest any picked venue allows.
+  const venue = useMemo(() => {
+    const venues = protocolsOf(values, true).map((n) => venueByName(n)).filter((v): v is NonNullable<typeof v> => !!v);
+    const list = venues.length ? venues : [PERP_VENUES[0]];
+    const markets = new Map<string, number>();
+    for (const v of list) for (const m of v.markets) markets.set(m.symbol, Math.max(markets.get(m.symbol) ?? 0, m.venueMax));
+    return { name: list.map((v) => v.name).join(" + "), markets: [...markets].map(([symbol, venueMax]) => ({ symbol, venueMax })) };
+  }, [values]);
   const picks = parseMarkets(values.markets, values).filter((m) => venue.markets.some((vm) => vm.symbol === m.symbol));
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -789,15 +869,23 @@ function IndexAssets({
   errors: Record<string, string>;
   t: StrategyTemplate;
 }) {
-  const [assetToAdd, setAssetToAdd] = useState("DAI");
   const total = allocations.reduce((s, a) => s + a.weight, 0);
   const balanced = Math.abs(total - 100) < 0.01;
-  const choices = ["WBTC", "ETH", "SOL", "USDC", "DAI", "UNI", "AAVE", "LINK"];
+  const pairs = parsePairs(values.pairs);
+  const networks = parseNetworks(values.launchNetworks, t.networks[0]);
+  /** Adds or removes assets (new ones start at 0%) and keeps the picked pairs with them. */
+  const update = (assets: string[], nextPairs: string[]) =>
+    change({
+      allocations: assets.map((asset) => allocations.find((a) => a.asset === asset) ?? { asset, weight: 0 }),
+      values: { ...values, pairs: nextPairs.filter((id) => assets.some((a) => id.startsWith(`${a}:`))).join(",") },
+    });
+  const remove = (asset: string) => update(allocations.map((a) => a.asset).filter((a) => a !== asset), pairs);
   return (
     <>
       <div className="ws-field">
         <Label aside={<span className={balanced ? "positive" : "warning-text"}>{total.toFixed(1)}% / 100%</span>}>Indicative allocation</Label>
         <p className="ws-help">The most of the DTF each asset can hold. After launch you can hold less of an asset, but you can&apos;t buy above its cap. LPs see these caps.</p>
+        <TokenPairSearch networks={networks} assets={allocations.map((a) => a.asset)} pairs={pairs} max={INDEX_MAX_ASSETS} onChange={(next) => update(next.assets, next.pairs)} />
         <div className="ws-table-wrap">
           <table className="ws-table">
             <thead>
@@ -815,14 +903,17 @@ function IndexAssets({
                   <td>
                     <span className="ws-market">
                       <AssetIcon symbol={a.asset} size={22} />
-                      <strong>{a.asset}</strong>
+                      <span className="ws-market-copy">
+                        <strong>{a.asset}</strong>
+                        <PairSummary ids={pairsOf(pairs, a.asset)} />
+                      </span>
                     </span>
                   </td>
                   <td>
                     <WeightSlider label={a.asset} value={a.weight} onChange={(w) => change({ allocations: setWeight(allocations, i, w) })} />
                   </td>
                   <td>
-                    <button type="button" className="icon-button ws-icon-btn" aria-label={`Remove ${a.asset}`} disabled={allocations.length <= 1} onClick={() => change({ allocations: allocations.filter((_, j) => j !== i) })}>
+                    <button type="button" className="icon-button ws-icon-btn" aria-label={`Remove ${a.asset}`} disabled={allocations.length <= 1} onClick={() => remove(a.asset)}>
                       <X size={13} />
                     </button>
                   </td>
@@ -832,19 +923,6 @@ function IndexAssets({
           </table>
         </div>
         <div className="ws-add-asset">
-          <span className="ws-select-wrap">
-            <select aria-label="Asset to add" value={assetToAdd} onChange={(e) => setAssetToAdd(e.target.value)}>
-              {choices.map((a) => (
-                <option key={a} value={a} disabled={allocations.some((x) => x.asset === a)}>
-                  {a}
-                </option>
-              ))}
-            </select>
-            <CaretDown size={12} aria-hidden="true" />
-          </span>
-          <button type="button" className="button small" disabled={allocations.some((a) => a.asset === assetToAdd) || allocations.length >= 6} onClick={() => change({ allocations: [...allocations, { asset: assetToAdd, weight: 0 }] })}>
-            <Plus size={13} /> Add asset
-          </button>
           <button
             type="button"
             className="text-link ws-reset"
@@ -859,14 +937,20 @@ function IndexAssets({
         </div>
         <ErrorText>{errors.allocations}</ErrorText>
       </div>
-      <div className="ws-grid-2">
-        {["allocationMethod"].map((key) => {
-          const f = t.fields.find((x) => x.key === key);
-          return f ? <ParameterField key={key} field={f} value={values[key]} error={errors[key]} onChange={(v) => set({ [key]: v })} /> : null;
-        })}
-      </div>
-      {["Market Cap", "Risk Weighted"].includes(String(values.allocationMethod)) && <Notice>Weights are set manually for this allocation method.</Notice>}
     </>
+  );
+}
+
+const INDEX_MAX_ASSETS = 6;
+
+/** "2 pairs · Backpack, Raydium" under an asset, when pairs were picked for it. */
+function PairSummary({ ids }: { ids: string[] }) {
+  if (!ids.length) return null;
+  const venues = [...new Set(ids.map((id) => pairFromId(id)?.venue).filter(Boolean))];
+  return (
+    <small className="ws-pair-summary">
+      {ids.length} pair{ids.length === 1 ? "" : "s"} · {venues.join(", ")}
+    </small>
   );
 }
 
@@ -1103,22 +1187,25 @@ export function WeightSlider({ label, value, onChange, min = 0, max = 100 }: { l
   );
 }
 
-const ADVANCED_GROUPS: { title: string; sub: string; fields: { key: string; help: string }[]; note?: string }[] = [
+/** Shown up front under Fees and charges. */
+const MAIN_FEES = [
+  { key: "performanceFee", help: "On profits above the previous peak." },
+  { key: "managementFee", help: "Per year, on NAV." },
+];
+
+const ADVANCED_GROUPS: { title: string; fields: { key: string; help: string }[]; note?: string }[] = [
   {
-    title: "Fees",
-    sub: "Management, entry and exit fees start at 0%. The instant withdrawal fee is 5–10%: LPs pay it only to skip the cooldown.",
+    title: "Other fees",
     fields: [
-      { key: "managementFee", help: FEE_TOOLTIPS.management },
-      { key: "entryFee", help: FEE_TOOLTIPS.entry },
-      { key: "exitFee", help: FEE_TOOLTIPS.exit },
-      { key: "earlyExitFee", help: FEE_TOOLTIPS.earlyExit },
+      { key: "entryFee", help: "Taken from each deposit." },
+      { key: "exitFee", help: "Taken from each withdrawal." },
+      { key: "earlyExitFee", help: "Only on Instant withdrawals." },
     ],
   },
   {
     title: "Withdrawals",
-    sub: "Not a fee: the withdrawal settlement time. Standard withdrawals are completed within it.",
-    fields: [{ key: "cooldownDays", help: `From ${COOLDOWN_MIN_DAYS} to ${COOLDOWN_MAX_DAYS} days. LPs who choose Instant skip it and pay the instant withdrawal fee.` }],
-    note: `You process Standard withdrawal requests from your Overview. ${PENALTY_COPY}`,
+    fields: [{ key: "cooldownDays", help: "Time to settle Standard withdrawals." }],
+    note: "Process Standard requests before the cooldown ends, or the protocol settles them and charges a penalty.",
   },
 ];
 
@@ -1130,8 +1217,8 @@ function AdvancedSettings({ values, set, errors, t }: { values: Values; set: (p:
     <details className="ws-advanced" open={open || hasError} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <span className="ws-advanced-copy">
-          <strong>Advanced settings</strong>
-          <small>Management, entry, exit and instant withdrawal fees · cooldown</small>
+          <strong>All fees</strong>
+          <small>Entry, exit and instant withdrawal fees · cooldown</small>
         </span>
         <CaretDown size={14} aria-hidden="true" />
       </summary>
@@ -1139,7 +1226,6 @@ function AdvancedSettings({ values, set, errors, t }: { values: Values; set: (p:
         {ADVANCED_GROUPS.map((group) => (
           <fieldset key={group.title} className="ws-advanced-group">
             <legend>{group.title}</legend>
-            <p className="ws-help">{group.sub}</p>
             <div className="ws-grid-2">
               {group.fields.map(({ key, help }) => {
                 const f = t.fields.find((x) => x.key === key);
@@ -1171,47 +1257,6 @@ function LimitField({ field: f, value, error, help, onChange }: { field: Field; 
         <span>{f.unit}</span>
       </div>
       {error ? <ErrorText>{error}</ErrorText> : <Help>{help}</Help>}
-    </div>
-  );
-}
-
-function PerformanceFee({ values, set, error, t }: { values: Values; set: (p: Values) => void; error?: string; t: StrategyTemplate }) {
-  const field = t.fields.find((f) => f.key === "performanceFee");
-  const min = field?.min ?? 0;
-  const max = field?.max ?? 50;
-  const fee = Number(values.performanceFee) || 0;
-  const pct = ((fee - min) / (max - min)) * 100;
-  return (
-    <div className="ws-field">
-      <div className="ws-label">
-        <label htmlFor="ws-perf">Performance fee</label>
-        <span className="ws-affix ws-affix-sm" data-invalid={!!error}>
-          <input aria-label="Performance fee, percent" type="number" min={min} max={max} step={0.5} value={values.performanceFee ?? ""} onChange={(e) => set({ performanceFee: e.target.value === "" ? "" : Number(e.target.value) })} />
-          <span>%</span>
-        </span>
-      </div>
-      <input
-        id="ws-perf"
-        className="ws-range"
-        type="range"
-        min={min}
-        max={max}
-        step={0.5}
-        value={fee}
-        style={{ ["--fill" as string]: `${Math.min(100, Math.max(0, pct))}%` }}
-        onChange={(e) => set({ performanceFee: Number(e.target.value) })}
-      />
-      <div className="ws-range-scale" aria-hidden="true">
-        <span>{min}%</span>
-        <span>{max}%</span>
-      </div>
-      <p className="ws-note">
-        <Info size={14} aria-hidden="true" />
-        <span>
-          Charged only on new profits above the previous peak (high-water mark). On {money(1000)} of new profit, you earn {money((1000 * fee) / 100)}.
-        </span>
-      </p>
-      <ErrorText>{error}</ErrorText>
     </div>
   );
 }

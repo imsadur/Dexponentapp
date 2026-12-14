@@ -336,6 +336,10 @@ function LpView({
       {connected && (
         <p className="positions-wallet">
           Showing positions for <span className="mono">{wallet.slice(0, 6)}…{wallet.slice(-4)}</span>
+          <span aria-hidden="true"> · </span>
+          <Link className="text-link" href="/app/settings/wallet/">
+            Switch wallet
+          </Link>
         </p>
       )}
       {summary.excluded > 0 && (

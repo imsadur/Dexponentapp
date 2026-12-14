@@ -7,7 +7,7 @@
  * Everything here is preview data: no funds move.
  */
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { CheckCircle, Clock, Lightning, SpinnerGap, WarningCircle, XCircle } from "@phosphor-icons/react";
 import { demoHash, dtfUtilization, type PublicDtf } from "@/domain/dtf";
 import { formatCooldown, vaultFees } from "@/domain/fees";
@@ -60,30 +60,32 @@ export function WithdrawOptions({
   disabled?: boolean;
 }) {
   const overLiquidity = Number.isFinite(amount) && amount > liquidity;
-  const options: { value: WithdrawalKind; title: string; when: string; cost: string; icon: ReactNode }[] = [
+  const options: { value: WithdrawalKind; title: string; when: string; cost: string; free: boolean; icon: ReactNode }[] = [
     {
       value: "standard",
       title: "Standard",
       when: cooldownDays === null ? "After the cooldown" : `Within ${formatCooldown(cooldownDays)}`,
-      cost: "No instant fee",
-      icon: <Clock size={16} aria-hidden="true" />,
+      cost: "No fee",
+      free: true,
+      icon: <Clock size={18} aria-hidden="true" />,
     },
     {
       value: "instant",
       title: "Instant",
       when: "Now",
-      cost: instantFeePct === null ? "Instant fee unavailable" : `${instantFeePct}% instant fee`,
-      icon: <Lightning size={16} aria-hidden="true" />,
+      cost: instantFeePct === null ? "Unavailable" : `${instantFeePct}% fee`,
+      free: false,
+      icon: <Lightning size={18} aria-hidden="true" />,
     },
   ];
   return (
     <fieldset className="wd-options" disabled={disabled}>
       <legend>
-        <LabelTip label="Withdrawal type">
+        <LabelTip label="How do you want to receive your funds?">
           Standard is completed within the cooldown at no extra cost. Instant pays you now from the DTF&apos;s idle funds, for the instant withdrawal fee.
         </LabelTip>
       </legend>
-      <div className="wd-options-grid" role="radiogroup" aria-label="Withdrawal type">
+      <div className="wd-options-grid" role="radiogroup" aria-label="How do you want to receive your funds?">
         {options.map((o) => {
           const on = kind === o.value;
           const unavailable = o.value === "instant" && instantFeePct === null;
@@ -97,9 +99,15 @@ export function WithdrawOptions({
               className={`wd-option ${on ? "selected" : ""}`}
               onClick={() => onChange(o.value)}
             >
-              <span className="wd-option-title">{o.icon} {o.title}</span>
-              <strong>{o.when}</strong>
-              <small>{o.cost}</small>
+              <span className="wd-option-top">
+                <span className="wd-option-icon">{o.icon}</span>
+                <span className={`wd-option-radio ${on ? "on" : ""}`} aria-hidden="true" />
+              </span>
+              <span className="wd-option-copy">
+                <strong>{o.title}</strong>
+                <small>{o.when}</small>
+              </span>
+              <span className={`wd-option-fee ${o.free ? "free" : ""}`}>{o.cost}</span>
             </button>
           );
         })}
@@ -126,70 +134,59 @@ function LpStatus({ request }: { request: WithdrawalRequest }) {
   return <span className="wd-pill green"><CheckCircle size={11} aria-hidden="true" /> Completed</span>;
 }
 
-function settledLine(r: WithdrawalRequest) {
-  const on = formatDate(r.settledAt ?? r.requestedAt);
-  if (r.status === "cancelled") return `Cancelled on ${on}. The shares went back into your position.`;
-  if (r.kind === "instant") return `Sent to your wallet on ${on}.`;
-  if (r.settledBy === "protocol") return `The manager didn't process it in time, so Dexponent completed it on ${on}. Sent to your wallet.`;
-  return `Processed by the manager and sent to your wallet on ${on}.`;
-}
-
 /** One withdrawal request as the LP sees it: amount, status, cooldown progress and what happens next. */
 export function LpWithdrawalItem({ request: r, now, onCancel, showDtf = false }: { request: WithdrawalRequest; now: number; onCancel?: (r: WithdrawalRequest) => void; showDtf?: boolean }) {
   const [busy, setBusy] = useState(false);
   const p = cooldownProgress(r, now);
+  const processing = isProcessing(r);
   return (
     <li className="wd-item">
       <div className="wd-item-head">
         <div>
           <strong>{tokenAmount(r.netUsd, r.asset)}</strong>
-          <small>{showDtf ? `${r.dtfName} · ` : ""}{kindLabel(r.kind)} · requested {formatDate(r.requestedAt)}</small>
+          {showDtf && <span className="wd-item-dtf">{r.dtfName}</span>}
         </div>
         <LpStatus request={r} />
       </div>
-      {r.status === "pending" ? (
-        <>
-          <div
-            className="wd-progress"
-            role="progressbar"
-            aria-label="Cooldown progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(p.pct)}
-            aria-valuetext={`Day ${p.day} of ${p.days}`}
+      <p className="wd-item-line">
+        <span>Requested {formatDate(r.requestedAt)}</span>
+        <span>{formatTimeLeft(p.remainingMs)} left</span>
+      </p>
+      <div
+        className="wd-progress"
+        role="progressbar"
+        aria-label="Cooldown progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(p.pct)}
+        aria-valuetext={`Day ${p.day} of ${p.days}`}
+      >
+        <i style={{ width: `${Math.max(3, p.pct)}%` }} />
+      </div>
+      <p className="wd-item-line">
+        <span>Day {p.day} of {p.days}</span>
+        <span>Arrives by {formatDate(r.dueAt)}</span>
+      </p>
+      <div className="wd-item-foot">
+        <p className="wd-item-help">{processing ? "Being paid out now. We'll notify you once it's confirmed." : "We'll notify you once it arrives."}</p>
+        {onCancel && !processing && (
+          <button
+            type="button"
+            className="button small wd-cancel-btn"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              try {
+                onCancel(r);
+              } finally {
+                setBusy(false);
+              }
+            }}
           >
-            <i style={{ width: `${Math.max(3, p.pct)}%` }} />
-          </div>
-          <p className="wd-item-line">
-            <span>Day {p.day} of {p.days}</span>
-            <span>Arrives by {formatDate(r.dueAt)} · {formatTimeLeft(p.remainingMs)} left</span>
-          </p>
-          <p className="wd-item-help">
-            {isProcessing(r)
-              ? "The manager is paying this out now. We'll notify you once it's confirmed."
-              : <>Your withdrawal will be processed during the cooldown. We&apos;ll notify you once completed.</>}
-          </p>
-          {onCancel && !isProcessing(r) && (
-            <button
-              type="button"
-              className="text-link wd-cancel"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                try {
-                  onCancel(r);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Cancel request
-            </button>
-          )}
-        </>
-      ) : (
-        <p className="wd-item-help">{settledLine(r)}</p>
-      )}
+            Cancel request
+          </button>
+        )}
+      </div>
     </li>
   );
 }
@@ -221,21 +218,97 @@ export function LpWithdrawalsPanel({ wallet, onChange }: { wallet: string; onCha
   const wd = useWithdrawals();
   const cancel = useCancelWithdrawal(onChange);
   const mine = recentRequests(wd.requests.filter((r) => r.lp.toLowerCase() === wallet.toLowerCase()), wd.now, 30);
-  if (!mine.length) return null;
-  const pending = mine.filter((r) => r.status === "pending");
   return (
-    <section className="wd-lp-panel" aria-labelledby="wd-lp-title">
-      <div className="positions-table-head">
-        <h2 id="wd-lp-title">
-          Withdrawals <span className="muted">({pending.length} in cooldown)</span>
-        </h2>
+    <LpWithdrawalGroup requests={mine} now={wd.now} onCancel={cancel} showDtf limit={3} level="h2" className="wd-lp-panel" foot="Preview data · no funds move" />
+  );
+}
+
+/**
+ * An LP's withdrawal requests: a count badge and their total in the header, the first `limit`
+ * as cards, and the full list in a dialog. Requests the LP cancelled are left out.
+ */
+export function LpWithdrawalGroup({
+  requests,
+  now,
+  onCancel,
+  showDtf = false,
+  limit,
+  level = "h3",
+  className = "",
+  foot,
+}: {
+  requests: WithdrawalRequest[];
+  now: number;
+  onCancel?: (r: WithdrawalRequest) => void;
+  showDtf?: boolean;
+  limit: number;
+  level?: "h2" | "h3";
+  className?: string;
+  foot?: string;
+}) {
+  const [all, setAll] = useState(false);
+  const id = useId();
+  // Only open requests: settled ones are in Transactions, cancelled ones went back into the position.
+  const shown = requests.filter((r) => r.status === "pending");
+  if (!shown.length) return null;
+  const total = shown.reduce((sum, r) => sum + r.netUsd, 0);
+  const Heading = level;
+  return (
+    <section className={`wd-lp-group ${className}`} aria-labelledby={id}>
+      <div className="wd-lp-head">
+        <Heading id={id}>
+          Withdrawals <span className="muted">({shown.length})</span>
+        </Heading>
+        <span className="wd-lp-total">
+          <small>Total</small> {formatUsd(total)}
+        </span>
       </div>
-      <ul className="wd-list wd-grid">
-        {mine.map((r) => (
-          <LpWithdrawalItem key={r.id} request={r} now={wd.now} onCancel={cancel} showDtf />
+      <ul className={`wd-list ${level === "h2" ? "wd-grid" : ""}`}>
+        {shown.slice(0, limit).map((r) => (
+          <LpWithdrawalItem key={r.id} request={r} now={now} onCancel={onCancel} showDtf={showDtf} />
         ))}
       </ul>
-      <p className="wd-foot">Preview data · no funds move</p>
+      {shown.length > limit && (
+        <button type="button" className="text-link wd-lp-all" onClick={() => setAll(true)}>
+          View all ({shown.length})
+        </button>
+      )}
+      {foot && <p className="wd-foot">{foot}</p>}
+      {all && (
+        <Modal title={`Withdrawals (${shown.length})`} onClose={() => setAll(false)} className="wd-lp-dialog">
+          <div className="wd-lp-dialog-total">
+            <span>
+              {shown.length} request{shown.length === 1 ? "" : "s"} in cooldown
+            </span>
+            <span className="wd-lp-dialog-sum">
+              <small>Total</small>
+              <strong>{formatUsd(total)}</strong>
+            </span>
+          </div>
+          <ul className="wd-rows">
+            {shown.map((r) => (
+              <li key={r.id} className="wd-row">
+                <span className="wd-row-main">
+                  <strong>{tokenAmount(r.netUsd, r.asset)}</strong>
+                  {showDtf && <span className="wd-item-dtf">{r.dtfName}</span>}
+                  <small>Requested {formatDate(r.requestedAt)}</small>
+                </span>
+                <span className="wd-row-status">
+                  <LpStatus request={r} />
+                  <small>Arrives by {formatDate(r.dueAt)}</small>
+                </span>
+                {onCancel && !isProcessing(r) ? (
+                  <button type="button" className="button small wd-cancel-btn" onClick={() => onCancel(r)}>
+                    Cancel
+                  </button>
+                ) : (
+                  <span aria-hidden="true" />
+                )}
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
     </section>
   );
 }

@@ -27,6 +27,7 @@ import {
   type Farm,
   type StrategyType,
   type Values,
+  protocolsOf,
 } from "@/domain/strategy";
 import { deploymentAdapter } from "@/adapters/deployment";
 import { deployDemoFarm } from "@/domain/farm-actions";
@@ -658,12 +659,12 @@ export function Wizard({ farmId }: { farmId?: string }) {
                 {farm.type === "PERPETUAL" ? (
                   <>
                     <div><dt>Markets</dt><dd>{parseMarkets(values.markets, values).map((m) => `${m.symbol}-USD`).join(", ") || "—"}</dd></div>
-                    <div><dt>Venue</dt><dd>{String(values.venue)}</dd></div>
+                    <div><dt>{protocolsOf(values, true).length > 1 ? "Venues" : "Venue"}</dt><dd>{protocolsOf(values, true).join(", ")}</dd></div>
                     <div><dt>Max leverage</dt><dd>{values.leverage}×</dd></div>
                   </>
                 ) : (
                   <>
-                    <div><dt>Protocol</dt><dd>{String(values.protocol)}</dd></div>
+                    <div><dt>{protocolsOf(values).length > 1 ? "Protocols" : "Protocol"}</dt><dd>{protocolsOf(values).join(", ")}</dd></div>
                     <div><dt>Base token</dt><dd className="token-line"><AssetIcon symbol={String(values.asset)} size={16} />{String(values.asset)}</dd></div>
                   </>
                 )}
@@ -868,7 +869,7 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
       ]),
     ],
   });
-  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore")] });
+  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore"), R("LP verification", v.kyc === "On" ? "KYC required to deposit" : "Not required")] });
   return sections;
 }
 

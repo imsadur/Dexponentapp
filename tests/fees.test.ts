@@ -107,24 +107,24 @@ test("cooldown and early withdrawal fee copy", () => {
 });
 
 test("fee limits match the vault contract (bps)", () => {
-  assert.deepEqual(FEE_LIMITS_BPS, { performanceFee: 5000, managementFee: 1000, entryFee: 1000, exitFee: 1000, earlyExitFee: 1000 });
+  assert.deepEqual(FEE_LIMITS_BPS, { performanceFee: 8000, managementFee: 8000, entryFee: 8000, exitFee: 8000, earlyExitFee: 8000 });
   assert.equal(COOLDOWN_MAX_DAYS, 30);
-  assert.ok(isFeeInRange("performanceFee", 50));
-  assert.ok(!isFeeInRange("performanceFee", 50.01));
-  assert.ok(isFeeInRange("managementFee", 10));
-  assert.ok(!isFeeInRange("managementFee", 10.01));
+  assert.ok(isFeeInRange("performanceFee", 80));
+  assert.ok(!isFeeInRange("performanceFee", 80.01));
+  assert.ok(isFeeInRange("managementFee", 80));
+  assert.ok(!isFeeInRange("managementFee", 80.01));
   assert.ok(isFeeInRange("earlyExitFee", 0));
   assert.ok(!isFeeInRange("entryFee", -0.1));
 });
 
 test("out-of-range fees and cooldowns are shown as unknown, never clamped", () => {
   const dtf = demoDtfCatalogue[0];
-  const f = vaultFees({ ...dtf, performanceFee: 60, managementFee: 12, entryFee: 10, exitFee: 11, earlyExitFee: 10, cooldownDays: 31 });
+  const f = vaultFees({ ...dtf, performanceFee: 81, managementFee: 90, entryFee: 10, exitFee: 80.5, earlyExitFee: 80, cooldownDays: 31 });
   assert.equal(f.performanceFee, null);
   assert.equal(f.managementFee, null);
   assert.equal(f.entryFee, 10);
   assert.equal(f.exitFee, null);
-  assert.equal(f.earlyExitFee, 10);
+  assert.equal(f.earlyExitFee, 80);
   assert.equal(f.cooldownDays, null);
   assert.equal(vaultFees({ ...dtf, cooldownDays: 30 }).cooldownDays, 30);
   assert.equal(vaultFees({ ...dtf, cooldownDays: 0 }).cooldownDays, 0);
@@ -143,13 +143,13 @@ test("cooldown is per vault: demo catalogue default, farm config otherwise", () 
 test("creation flow: fee fields use the contract limits; old drafts fall back to template defaults", () => {
   const t = templates[0];
   const field = (key: string) => t.fields.find((f) => f.key === key)!;
-  assert.equal(field("performanceFee").max, 50);
-  assert.equal(field("managementFee").max, 10);
-  assert.equal(field("earlyExitFee").min, 5);
-  assert.equal(field("earlyExitFee").max, 10);
+  for (const key of ["performanceFee", "managementFee", "earlyExitFee"]) {
+    assert.equal(field(key).min, 0);
+    assert.equal(field(key).max, 80);
+  }
   for (const key of ["entryFee", "exitFee"]) {
     assert.equal(field(key).min, 0);
-    assert.equal(field(key).max, 10);
+    assert.equal(field(key).max, 80);
     assert.equal(field(key).advanced, true);
   }
   assert.equal(field("cooldownDays").min, COOLDOWN_MIN_DAYS);
@@ -158,9 +158,10 @@ test("creation flow: fee fields use the contract limits; old drafts fall back to
   const errs = (values: Record<string, unknown>) => validateStrategy(t, values as never, farm.allocations, farm.network);
   assert.equal(errs(farm.values).entryFee, undefined);
   assert.equal(farm.values.earlyExitFee, 5);
-  assert.match(errs({ ...farm.values, earlyExitFee: 2 }).earlyExitFee ?? "", /5 to 10/);
-  assert.match(errs({ ...farm.values, entryFee: 10.5 }).entryFee ?? "", /0 to 10/);
-  assert.match(errs({ ...farm.values, performanceFee: 51 }).performanceFee ?? "", /0 to 50/);
+  assert.equal(errs({ ...farm.values, earlyExitFee: 0 }).earlyExitFee, undefined);
+  assert.match(errs({ ...farm.values, earlyExitFee: 81 }).earlyExitFee ?? "", /0 to 80/);
+  assert.match(errs({ ...farm.values, entryFee: 80.5 }).entryFee ?? "", /0 to 80/);
+  assert.match(errs({ ...farm.values, performanceFee: 81 }).performanceFee ?? "", /0 to 80/);
   assert.match(errs({ ...farm.values, cooldownDays: 31 }).cooldownDays ?? "", /7 to 30/);
   assert.match(errs({ ...farm.values, cooldownDays: 3 }).cooldownDays ?? "", /7 to 30/);
   const { entryFee: _e, cooldownDays: _c, ...older } = farm.values;

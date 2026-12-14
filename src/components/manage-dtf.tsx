@@ -22,7 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { hasFeature, isBasketType, isTargetBasket, type Farm } from "@/domain/strategy";
+import { hasFeature, isBasketType, protocolsOf, isTargetBasket, type Farm } from "@/domain/strategy";
 import { INDICATIVE_NOTE, cleanTicker, demoAddress, dtfFromFarm, dtfHistory, dtfStats, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
 import { formatCount, formatSignedPct, formatSignedUsd, formatUsdCompact, MISSING, toneOf } from "@/domain/format";
 import { indexWeights, spotComposition } from "@/domain/metrics";
@@ -44,6 +44,7 @@ import {
 } from "@/domain/dtf-workspace";
 import { DocIcon, docExt } from "./doc-icons";
 import { KeyStatsRow } from "./key-stats";
+import { EditProfileButton } from "./profile-editor";
 import { DtfWithdrawals, DtfWithdrawalsPreview } from "./withdrawal-ui";
 import { ContractLink, ShareMenu } from "./dtf-detail";
 import { AssetStack, DtfLogo } from "./dtf-shared";
@@ -106,6 +107,8 @@ export function DtfHeader({ farm, status, actions }: { farm: Farm; status: React
           </div>
         </div>
         <div className="dtfw-actions">
+          {/* Live DTFs: only the profile (logo, description, documents) can still change. */}
+          {!local && <EditProfileButton farm={farm} />}
           {actions}
           {!local && (farm.values.visibility === "Private" ? <PrivateShareButton farm={farm} /> : <ShareMenu title={farm.name || "DTF"} href={strategyHref(farm.id)} />)}
         </div>
@@ -485,7 +488,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
   const strategyRows: [string, ReactNode][] =
     farm.type === "PERPETUAL"
       ? [
-          ["Trading venue", String(farm.values.venue || "Hyperliquid")],
+          [protocolsOf(farm.values, true).length > 1 ? "Trading venues" : "Trading venue", protocolsOf(farm.values, true).join(", ") || "Hyperliquid"],
           [
             "Markets",
             <span className="dtfw-pills" key="m">
@@ -499,7 +502,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
         ]
       : isBasketType(farm.type)
         ? [
-            ["Protocol", String(farm.values.protocol || MISSING)],
+            [protocolsOf(farm.values).length > 1 ? "Protocols" : "Protocol", protocolsOf(farm.values).join(", ") || MISSING],
             [
               "Assets",
               <span className="dtfw-pills" key="a">
@@ -512,7 +515,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
             ],
           ]
         : [
-            ["Protocol", String(farm.values.protocol || MISSING)],
+            [protocolsOf(farm.values).length > 1 ? "Protocols" : "Protocol", protocolsOf(farm.values).join(", ") || MISSING],
             ["Strategy", String(farm.values.strategy || MISSING)],
             ["Pool", String(farm.values.pool || MISSING)],
             ["Capital allocated", `${Number(farm.values.allocation) || 0}%`],
@@ -535,6 +538,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
       </span>,
     ],
     ["Minimum deposit", Number(farm.values.minDeposit) > 0 ? `$${Number(farm.values.minDeposit).toLocaleString("en-US")}` : MISSING],
+    ["LP verification", farm.values.kyc === "On" ? "KYC required" : "Not required"],
     [
       "Performance fee",
       <span key="p">

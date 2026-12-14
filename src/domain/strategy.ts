@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PERP_SYMBOLS, PERP_VENUES } from "./venues";
-import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_LIMITS_BPS, INSTANT_FEE_MIN_PCT, bpsToPct, type VaultFeeKey } from "./fees";
+import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_LIMITS_BPS, INSTANT_FEE_DEFAULT_PCT, INSTANT_FEE_MIN_PCT, bpsToPct, type VaultFeeKey } from "./fees";
 
 export type StrategyType = "INDEX" | "SPOT" | "PERPETUAL" | "DEGEN" | "REBALANCED" | "SUPER";
 /** Index, Degen, Rebalanced and Super DTFs hold a basket of tokens under an indicative allocation. */
@@ -52,6 +52,17 @@ export type FarmStatus =
   | "FAILED";
 export type RiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type Values = Record<string, string | number>;
+
+/**
+ * Protocols (or perp venues) a DTF uses. Several can be picked: `values.protocols` lists them all,
+ * and `protocol` / `venue` keep the first one for code that needs a single name.
+ */
+export function protocolsOf(values: Values, perp = false): string[] {
+  const list = String(values.protocols ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (list.length) return list;
+  const one = String((perp ? values.venue : values.protocol) ?? "").trim();
+  return one ? [one] : [];
+}
 export type Field = {
   key: string;
   label: string;
@@ -338,7 +349,7 @@ const baseDefaults: Values = {
   performanceFee: 10,
   entryFee: 0,
   exitFee: 0,
-  earlyExitFee: INSTANT_FEE_MIN_PCT,
+  earlyExitFee: INSTANT_FEE_DEFAULT_PCT,
   cooldownDays: 7,
   allocationMethod: "Custom Weight",
   minWeight: 5,
@@ -920,7 +931,7 @@ export const farmSchema = z.object({
       z.object({
         id: z.string(),
         at: z.string(),
-        kind: z.enum(["deploy", "rebalance", "liquidate", "trade", "bridge", "order", "limit", "targets"]),
+        kind: z.enum(["deploy", "rebalance", "liquidate", "trade", "bridge", "order", "limit", "targets", "profile"]),
         title: z.string(),
         detail: z.string().optional(),
       }),

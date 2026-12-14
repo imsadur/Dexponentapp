@@ -64,6 +64,8 @@ const SOLANA_REFERENCE: Record<string, [number, number]> = {
   RAY: [3.1, 2.2], JTO: [2.35, 1.1], PYTH: [0.16, -1.9], ORCA: [2.6, 0.8], RENDER: [4.9, 3.7], HNT: [3.4, -0.6], W: [0.11, 2.9],
   // Base tokens without a perp market here (Rebalanced DTFs). Same caveat: reference data for the preview.
   AERO: [1.12, 2.6], UNI: [9.8, 1.4], AAVE: [285.4, 0.9], COMP: [58.4, -0.8], MORPHO: [2.05, 4.2], VIRTUAL: [1.62, -3.5], WELL: [0.042, 3.1],
+  // Tokenized stocks (Index asset search). Reference data for the preview, not live quotes.
+  NVDA: [182.4, 1.8], TSLA: [342.1, -2.3], AAPL: [231.6, 0.6], SPY: [612.3, 0.4], COIN: [318.5, 3.2],
 };
 /** Reference USD price for a token (stables at $1, wrapped BTC/ETH incl. cbBTC/cbETH at the underlying). Preview data. */
 export function tokenPrice(symbol: string): number | null {

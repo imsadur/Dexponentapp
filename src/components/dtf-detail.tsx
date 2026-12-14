@@ -15,6 +15,7 @@ import {
   XLogo,
   SpinnerGap,
   WarningCircle,
+  IdentificationCard,
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -103,9 +104,9 @@ import { PrivateDtfGate, PrivateShareButton, PrivateTag } from "./private-share"
 import { useDtfViewer } from "./use-dtf-viewer";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { useWithdrawals } from "./use-withdrawals";
-import { LpWithdrawalItem, WithdrawOptions, recentRequests, useCancelWithdrawal } from "./withdrawal-ui";
+import { LpWithdrawalGroup, WithdrawOptions, recentRequests, useCancelWithdrawal } from "./withdrawal-ui";
 import { Missing, Pct } from "./positions";
-import { AssetIcon, EmptyState, LabelTip, NetworkIcon, Tip } from "./ui";
+import { AssetIcon, EmptyState, LabelTip, Modal, NetworkIcon, Tip } from "./ui";
 import { PageSkeleton } from "./loaders";
 import { DegenRiskAlert } from "./degen-risk";
 
@@ -711,13 +712,16 @@ function DocumentRow({ doc, farmId }: { doc: DtfDocument; farmId?: string }) {
 function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: string; now: number }) {
   const app = useApp();
   const copy = useCopy();
-  const uploads = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId)?.documents : undefined;
+  const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
+  const uploads = own?.documents;
   const docs = dtfDocuments(dtf, uploads);
+  // The manager's own description (editable after launch) leads; the generated strategy summary follows.
+  const managerText = String(own?.values.description ?? "").trim();
   const fees = vaultFees(dtf);
   return (
     <section className="dtfd-section" id="dtf-terms" aria-labelledby="dtf-details-title">
       <div className="dtfd-section-head"><h2 id="dtf-details-title">DTF details</h2></div>
-      <Description text={dtfLongDescription(dtf)} />
+      <Description text={managerText ? `${managerText} ${dtfLongDescription(dtf)}` : dtfLongDescription(dtf)} />
       <div className="dtfd-groups">
         <DetailGroup title="Token">
           <div><dt>Token name</dt><dd>{dtf.name}</dd></div>
@@ -733,6 +737,7 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
         </DetailGroup>
         <DetailGroup title="Terms">
           <div><dt>Minimum deposit</dt><dd>{formatCount(minDepositFor(dtf.minDeposit))} {dtf.baseAsset}</dd></div>
+          {dtf.kycRequired && <div><dt>LP verification</dt><dd>KYC required</dd></div>}
           <div><dt><LabelTip label="Visibility">Set by the manager. Public DTFs are open to any LP; private DTFs are shared by the manager.</LabelTip></dt><dd>{dtf.visibility ?? "Public"}</dd></div>
         </DetailGroup>
         <DetailGroup title="Fees">
@@ -1013,21 +1018,49 @@ export function PositionCard({
           </div>
         )}
       </dl>
-      {requests.length > 0 && (
-        <div className="wd-position" aria-label={`Withdrawals from ${dtf.name}`}>
-          <h3>Withdrawals</h3>
-          <ul className="wd-list">
-            {requests.map((r) => (
-              <LpWithdrawalItem key={r.id} request={r} now={now} onCancel={onCancel} />
-            ))}
-          </ul>
-        </div>
-      )}
+      <LpWithdrawalGroup requests={requests} now={now} onCancel={onCancel} limit={1} className="wd-position" />
     </section>
   );
 }
 
 export type Mode = "deposit" | "withdraw";
+
+/** Verification partner's site. Verification runs there, in a new tab; no data passes through this app. */
+const KYC_URL = "https://sumsub.com";
+
+/** Shown when an LP taps Deposit on a DTF that requires KYC. */
+function KycDialog({ dtfName, onClose }: { dtfName: string; onClose: () => void }) {
+  return (
+    <Modal title="Verify your identity to deposit" onClose={onClose} className="kyc-dialog">
+      <div className="kyc-dialog-icon" aria-hidden="true">
+        <IdentificationCard size={26} />
+      </div>
+      <p>
+        {dtfName} only accepts deposits from verified LPs. Complete a quick identity check (KYC) with our partner Sumsub. It usually takes a few minutes.
+      </p>
+      <ul className="kyc-dialog-points">
+        <li>Opens in a new tab: keep this page open.</li>
+        <li>Have a government ID ready.</li>
+        <li>Nothing is deposited until you&apos;re verified.</li>
+      </ul>
+      <div className="modal-actions">
+        <button type="button" className="button" onClick={onClose}>
+          I&apos;ll do it later
+        </button>
+        <button
+          type="button"
+          className="button primary"
+          onClick={() => {
+            window.open(KYC_URL, "_blank", "noopener,noreferrer");
+            onClose();
+          }}
+        >
+          Continue to verification <ArrowSquareOut size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </Modal>
+  );
+}
 
 /** Withdraw pad summary: shares redeemed, fees, what the LP receives and when. */
 function WithdrawSummary({
@@ -1164,6 +1197,7 @@ export function TradeCard({
   const pickBase = mode === "deposit" ? balance : held;
   const verb = mode === "deposit" ? "Deposit" : kind === "instant" ? "Withdraw instantly" : "Request withdrawal";
 
+  const [kycOpen, setKycOpen] = useState(false);
   function switchMode(next: Mode) {
     if (pending) return;
     setMode(next);
@@ -1181,6 +1215,11 @@ export function TradeCard({
   function submit() {
     if (error || pending) {
       inputRef.current?.focus();
+      return;
+    }
+    // KYC DTFs: LPs verify first. Nothing is deposited until verification is approved.
+    if (mode === "deposit" && dtf.kycRequired) {
+      setKycOpen(true);
       return;
     }
     setPending(true);
@@ -1278,6 +1317,11 @@ export function TradeCard({
       </div>
 
       <div className="dtfd-trade-body">
+        {mode === "deposit" && dtf.kycRequired && (
+          <p className="dtfd-kyc-note">
+            <IdentificationCard size={14} aria-hidden="true" /> Identity verification (KYC) required to deposit
+          </p>
+        )}
         <div className="dtfd-amount-top">
           <span className="dtfd-wallet" title={mode === "deposit" ? "Wallet balance" : "Your position"}>
             <Wallet size={15} aria-hidden="true" />
@@ -1349,6 +1393,7 @@ export function TradeCard({
           <a href="https://docs.dexponent.com/fees-and-costs" target="_blank" rel="noopener noreferrer">Fees</a>.
         </p>
       </div>
+      {kycOpen && <KycDialog dtfName={dtf.name} onClose={() => setKycOpen(false)} />}
     </section>
   );
 }

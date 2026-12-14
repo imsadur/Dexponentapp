@@ -30,11 +30,11 @@ export const PROTOCOL_CONFIG = {
  * Every fee's minimum is 0. The management fee is per year.
  */
 export const FEE_LIMITS_BPS = {
-  performanceFee: 5000,
-  managementFee: 1000,
-  entryFee: 1000,
-  exitFee: 1000,
-  earlyExitFee: 1000,
+  performanceFee: 8000,
+  managementFee: 8000,
+  entryFee: 8000,
+  exitFee: 8000,
+  earlyExitFee: 8000,
 } as const;
 export type VaultFeeKey = keyof typeof FEE_LIMITS_BPS;
 
@@ -47,8 +47,10 @@ export const pctToBps = (pct: number) => Math.round(pct * 100);
 /** Whether a fee (in %) is inside the contract's allowed range. */
 export const isFeeInRange = (key: VaultFeeKey, pct: number) => Number.isFinite(pct) && pct >= 0 && pctToBps(pct) <= FEE_LIMITS_BPS[key];
 
-/** Instant withdrawal fee range a DTF manager can choose in the creation flow, in % (the contract allows 0–10). */
-export const INSTANT_FEE_MIN_PCT = 5;
+/** Lowest instant withdrawal fee a DTF manager can choose, in %. Every fee runs 0–80%. */
+export const INSTANT_FEE_MIN_PCT = 0;
+/** Instant withdrawal fee a new DTF starts with, in %. */
+export const INSTANT_FEE_DEFAULT_PCT = 5;
 
 /** Cooldown range a DTF manager can choose in the creation flow, in days (the contract itself allows 0). */
 export const COOLDOWN_MIN_DAYS = 7;

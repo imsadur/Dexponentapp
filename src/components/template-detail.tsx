@@ -24,7 +24,7 @@ type Section = { title: string; keys: string[] };
 const SECTIONS: Record<StrategyType, Section[]> = {
   INDEX: [
     { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
-    { title: "Market", keys: ["asset", "protocol", "allocationMethod"] },
+    { title: "Market", keys: ["asset", "protocol"] },
     { title: "Weight limits", keys: ["minWeight", "maxWeight"] },
     { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
@@ -42,13 +42,13 @@ const SECTIONS: Record<StrategyType, Section[]> = {
   ],
   DEGEN: [
     { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
-    { title: "Market", keys: ["asset", "protocol", "allocationMethod"] },
+    { title: "Market", keys: ["asset", "protocol"] },
     { title: "Weight limits", keys: ["minWeight", "maxWeight"] },
     { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],
   REBALANCED: [
     { title: "Basics", keys: ["name", "description", "visibility", "capacity"] },
-    { title: "Market", keys: ["asset", "protocol", "allocationMethod"] },
+    { title: "Market", keys: ["asset", "protocol"] },
     { title: "Targets", keys: ["minWeight", "maxWeight", "rebalanceThreshold"] },
     { title: "Fees", keys: ["managementFee", "performanceFee", "entryFee", "exitFee", "earlyExitFee", "assumedApr"] },
   ],

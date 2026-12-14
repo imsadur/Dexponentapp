@@ -385,14 +385,14 @@ export type FeedItem = {
   detail?: string;
 };
 
-const iconFor: Record<string, FeedItem["icon"]> = { targets: "settings", trade: "trade", order: "trade", limit: "trade", rebalance: "rebalance", liquidate: "liquidate", bridge: "bridge", deploy: "deploy" };
+const iconFor: Record<string, FeedItem["icon"]> = { targets: "settings", profile: "settings", trade: "trade", order: "trade", limit: "trade", rebalance: "rebalance", liquidate: "liquidate", bridge: "bridge", deploy: "deploy" };
 
 /** Manager actions, system alerts and LP flows (grouped per day), newest first. */
 export function activityFeed(farm: Farm, now = Date.now()): FeedItem[] {
   const items: FeedItem[] = managerActivity(farm).map((a) => ({
     id: a.id,
     at: a.at,
-    category: a.kind === "deploy" || a.kind === "targets" ? "settings" : "trade",
+    category: a.kind === "deploy" || a.kind === "targets" || a.kind === "profile" ? "settings" : "trade",
     actor: "You",
     icon: iconFor[a.kind] ?? "settings",
     title: a.title,
