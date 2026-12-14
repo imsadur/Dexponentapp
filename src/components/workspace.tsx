@@ -1118,13 +1118,14 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       <KeyStatsRow dtfs={connected ? liveDtfs : []} now={now} scope="overview" emptyCaption={connected ? "No live DTFs yet" : "Connect a wallet to see your DTFs"} />
       {connected && live.length > 0 && <ManagerWithdrawals dtfs={liveDtfs} />}
       <div className="dashboard-middle">
-        <section className="panel portfolio-panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Performance</h3>
-              <p>Across your live DTFs</p>
-            </div>
+        <div className="dashboard-col">
+        <div className="section-heading">
+          <div>
+            <h2 id="overview-performance">Performance</h2>
+            <p>Across your live DTFs</p>
           </div>
+        </div>
+        <section className="panel portfolio-panel" aria-labelledby="overview-performance">
           {history.length > 1 ? (
             <PerformanceCard history={history} metrics={OVERVIEW_METRICS} targetApr={targetApr} footnote="Simulated" />
           ) : connected && !live.length && network === "All Chains" ? (
@@ -1143,13 +1144,15 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
             />
           )}
         </section>
-        <section className="panel allocation-panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Capital allocation</h3>
-              <p>By strategy type</p>
-            </div>
+        </div>
+        <div className="dashboard-col">
+        <div className="section-heading">
+          <div>
+            <h2 id="overview-allocation">Capital allocation</h2>
+            <p>By strategy type</p>
           </div>
+        </div>
+        <section className="panel allocation-panel" aria-labelledby="overview-allocation">
           <div
             className="allocation-donut"
             role="img"
@@ -1185,6 +1188,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
             </p>
           )}
         </section>
+        </div>
       </div>
       <div className="section-heading">
         <div>

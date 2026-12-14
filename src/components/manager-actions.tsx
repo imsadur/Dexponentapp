@@ -82,14 +82,15 @@ export function FarmHoldings({ farm }: { farm: Farm }) {
   const available = rows.reduce((sum, r) => sum + r.available, 0);
   const inUse = total - available;
   return (
-    <section className="panel mgr-panel">
-      <div className="mgr-panel-head">
+    <section className="dtfw-section" aria-labelledby="mgr-holdings-title">
+      <div className="dtfw-section-head">
         <div>
-          <h3>Holdings</h3>
+          <h2 id="mgr-holdings-title">Holdings</h2>
           <p>{farm.type === "PERPETUAL" ? "Collateral in the DTF. Margin backing open positions isn't available." : "Assets in the DTF. Value reserved for pending withdrawals isn't available."}</p>
         </div>
         <span className="mgr-tag">Demo data</span>
       </div>
+      <div className="panel mgr-panel">
       <div className="mgr-totals">
         <div><small>Total value</small><strong>{formatUsdCompact(total)}</strong></div>
         <div><small>Available</small><strong className="positive">{formatUsdCompact(available)}</strong></div>
@@ -114,6 +115,7 @@ export function FarmHoldings({ farm }: { farm: Farm }) {
             ))}
           </tbody>
         </table>
+      </div>
       </div>
     </section>
   );

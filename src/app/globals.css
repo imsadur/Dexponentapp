@@ -10275,5 +10275,16 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .wd-row .wd-item-dtf { font-size: 11px; }
 
 /* === Performance card inside manager panels (Overview, DTF page): the panel is the surface === */
-.panel .dtfd-chart-card { margin-top: 12px; padding: 0; background: none; box-shadow: none; }
+.panel .dtfd-chart-card { padding: 0; background: none; box-shadow: none; }
 .dtfd-chart-note { margin: 8px 0 0; color: var(--text-muted); font-size: 11px; }
+
+/* === Section titles sit above their cards (Overview Performance / Capital allocation, DTF Performance / Activity) === */
+.dashboard-col { display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.dashboard-col > .panel { margin-bottom: 0; }
+.dashboard-middle { margin-bottom: 16px; }
+.dtfw-split-col { grid-template-rows: auto 1fr; }
+.dtfw-split-col > .panel { min-width: 0; }
+.dtfw-view-all { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* The list fills its card edge to edge now that the title sits outside. */
+.dtfw-activity-panel { padding: 0; overflow: hidden; }
+.dtfw-activity-panel .dtfw-list { margin: 0; border-top: 0; border-radius: 0; }

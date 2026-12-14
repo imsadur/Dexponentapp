@@ -173,16 +173,17 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
 
       <div className="dtfw-split">
         <NavPanel farm={farm} />
-        <section className="panel dtfw-activity-panel">
-          <div className="dtfw-panel-head">
+        <section className="dtfw-section dtfw-split-col" aria-labelledby="dtfw-activity-title">
+          <div className="dtfw-section-head">
             <div>
-              <h3>Activity</h3>
+              <h2 id="dtfw-activity-title">Activity</h2>
               <p>Your actions, alerts and LP flows</p>
             </div>
-            <button type="button" className="text-link" onClick={() => onTab("Activity")}>
+            <button type="button" className="text-link dtfw-view-all" onClick={() => onTab("Activity")}>
               View all <ArrowRight size={13} />
             </button>
           </div>
+          <div className="panel dtfw-activity-panel">
           <div className="dtfw-list">
             {feed.map((item) => (
               <div className="dtfw-recent" key={item.id}>
@@ -194,6 +195,7 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
                 <time dateTime={item.at}>{timeAgo(item.at, now)}</time>
               </div>
             ))}
+          </div>
           </div>
         </section>
       </div>
@@ -439,13 +441,16 @@ function NavPanel({ farm }: { farm: Farm }) {
   const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
   const history = useMemo(() => dtfHistory(dtf, now), [dtf, now]);
   return (
-    <section className="panel dtfw-nav">
-      <div className="dtfw-panel-head">
+    <section className="dtfw-section dtfw-split-col" aria-labelledby="dtfw-performance-title">
+      <div className="dtfw-section-head">
         <div>
-          <h3>Performance</h3>
+          <h2 id="dtfw-performance-title">Performance</h2>
+          <p>NAV, share price and yield of this DTF</p>
         </div>
       </div>
-      <PerformanceCard history={history} metrics={MANAGER_METRICS} targetApr={dtf.targetApr} footnote="Simulated" />
+      <div className="panel dtfw-nav">
+        <PerformanceCard history={history} metrics={MANAGER_METRICS} targetApr={dtf.targetApr} footnote="Simulated" />
+      </div>
     </section>
   );
 }
