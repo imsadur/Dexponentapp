@@ -20,7 +20,6 @@ import {
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  DTF_RANGES,
   ageInDays,
   demoHash,
   dtfStats,
@@ -35,7 +34,6 @@ import {
   dtfHistory,
   dtfLongDescription,
   dtfReturn24h,
-  dtfSeries,
   dtfUtilization,
   explorerUrl,
   maskAddress,
@@ -43,10 +41,7 @@ import {
   managerSummary,
   similarDtfs,
   type DtfDocument,
-  type DtfMetric,
-  type DtfRange,
   type PublicDtf,
-  type SeriesPoint,
 } from "@/domain/dtf";
 import {
   minDepositFor,
@@ -87,7 +82,7 @@ import {
 } from "@/domain/fees";
 import { isManagedFarm, lpRow, type LpRow } from "@/domain/positions";
 import { farmDetailHref, strategyHref } from "@/domain/routes";
-import { DtfChart } from "./dtf-chart";
+import { PerformanceCard, type PerformanceMetric } from "./performance-card";
 import { DocIcon } from "./doc-icons";
 import { docKey, isPreviewable, openDocFile } from "./doc-store";
 import {
@@ -95,7 +90,6 @@ import {
   DtfLogo,
   DtfAge,
   UtilizationBar,
-  signedPct,
   tokenAmount,
   typeLabel,
 } from "./dtf-shared";
@@ -395,147 +389,21 @@ function Description({ text }: { text: string }) {
 
 /* ------------------------------- Performance ------------------------------ */
 
-const metricTabs: { id: DtfMetric; label: string }[] = [
+const metricTabs: PerformanceMetric[] = [
   { id: "return", label: "Return" },
   { id: "tvl", label: "NAV" },
   { id: "apy", label: "APY" },
 ];
-const rangeText: Record<DtfRange, string> = { "24H": "past 24 hours", "7D": "past 7 days", "30D": "past 30 days", ALL: "time since launch" };
 
 function PerformanceSection({ dtf, history }: { dtf: PublicDtf; history: ReturnType<typeof dtfHistory> }) {
-  const [metric, setMetric] = useState<DtfMetric>("return");
-  // Young DTFs default to their whole history; older ones to the last 30 days.
-  const [range, setRange] = useState<DtfRange>(() => (ageInDays(dtf.launchedAt) < 90 ? "ALL" : "30D"));
-  const [hover, setHover] = useState<SeriesPoint | null>(null);
-  const points = useMemo(() => dtfSeries(history, metric, range), [history, metric, range]);
-  /** Ranges with at least two points for this metric; the rest show a flat placeholder. */
-  const hasData = useMemo(
-    () => new Map(DTF_RANGES.map((r) => [r, dtfSeries(history, metric, r).length > 1])),
-    [history, metric],
-  );
-  const empty = !(points.length > 1);
-  // A brand-new DTF opens on the longest range that already has history, not an empty one.
-  const pickedRange = useRef(false);
-  useEffect(() => {
-    if (pickedRange.current) return;
-    pickedRange.current = true;
-    if (hasData.get(range)) return;
-    const fallback = (["ALL", "30D", "7D", "24H"] as DtfRange[]).find((r) => hasData.get(r));
-    if (fallback) setRange(fallback);
-  }, [hasData, range]);
-  // Flat line across the selected range so the chart keeps its shape while history builds up.
-  const placeholder = useMemo(() => {
-    const end = Date.now();
-    const span = range === "24H" ? 86_400_000 : range === "7D" ? 7 * 86_400_000 : 30 * 86_400_000;
-    return Array.from({ length: 24 }, (_, i) => ({ time: end - span + (span * i) / 23, value: 0 }));
-  }, [range]);
-  const last = points.at(-1);
-  const first = points[0];
-  const target = useMemo(() => {
-    if (points.length < 2 || metric === "tvl") return undefined;
-    const start = points[0];
-    const end = points[points.length - 1];
-    if (metric === "apy")
-      return { points: [{ time: start.time, value: dtf.targetApr }, { time: end.time, value: dtf.targetApr }], label: `Target APR ${dtf.targetApr.toFixed(2)}%` };
-    // Return the DTF would have earned growing exactly at its target APR over this range.
-    const pace = (time: number) => (dtf.targetApr / 365) * ((time - start.time) / 86_400_000);
-    const line = points.map((p) => ({ time: p.time, value: pace(p.time) }));
-    return { points: line, label: `Target pace ${signedPct(pace(end.time))}` };
-  }, [points, metric, dtf.targetApr]);
-  const shown = hover ?? last;
-  const format = (value: number) =>
-    metric === "tvl" ? formatUsdCompact(value) : metric === "return" ? signedPct(value) : `${value.toFixed(2)}%`;
-  const tone = metric === "tvl" ? (last && first && last.value < first.value ? "down" : "up") : (last?.value ?? 0) < 0 ? "down" : "up";
-  const tvlChange = metric === "tvl" && first && shown ? (shown.value / first.value - 1) * 100 : null;
-  const when = hover
-    ? new Date(hover.time).toLocaleString("en-US", { month: "short", day: "numeric", hour: range === "24H" || range === "7D" ? "numeric" : undefined, minute: range === "24H" ? "2-digit" : undefined })
-    : metric === "apy" ? "trailing 7 days, annualised" : rangeText[range];
-
   return (
     <section className="dtfd-section" aria-labelledby="dtf-performance">
       <div className="dtfd-section-head">
         <h2 id="dtf-performance">Performance</h2>
       </div>
-      <div className="dtfd-chart-card">
-        <div className="dtfd-chart-top">
-          <div className="segmented" role="group" aria-label="Chart metric">
-            {metricTabs.map((tab) => (
-              <button key={tab.id} className={metric === tab.id ? "active" : ""} aria-pressed={metric === tab.id} onClick={() => setMetric(tab.id)}>{tab.label}</button>
-            ))}
-          </div>
-          <div className="segmented" role="group" aria-label="Time range">
-            {DTF_RANGES.map((value) => (
-              <button
-                key={value}
-                className={`${range === value ? "active" : ""} ${hasData.get(value) ? "" : "no-data"}`}
-                aria-pressed={range === value}
-                title={hasData.get(value) ? undefined : "Not enough history yet"}
-                onClick={() => setRange(value)}
-              >
-                {value === "ALL" ? "All" : value}
-              </button>
-            ))}
-          </div>
-        </div>
-        {!empty && shown ? (
-          <>
-            <div className="dtfd-chart-head" aria-live="polite">
-              <span>{metric === "return" ? "Return" : metric === "tvl" ? "NAV" : "APY"}</span>
-              <strong className={metric === "tvl" ? "" : shown.value < 0 ? "negative" : "positive"}>{format(shown.value)}</strong>
-              <small>
-                {tvlChange !== null && <b className={tvlChange < 0 ? "negative" : "positive"}>{signedPct(tvlChange)} </b>}
-                {when}
-              </small>
-            </div>
-            <DtfChart
-              points={points}
-              tone={tone}
-              format={format}
-              intraday={range === "24H" || range === "7D"}
-              label={`${metricTabs.find((t) => t.id === metric)?.label} over the ${rangeText[range]}`}
-              target={target}
-              targetTag={false}
-              onHover={setHover}
-            />
-            {target && <TargetLegend metric={metric} tone={tone} shown={shown} target={target.points} format={format} />}
-          </>
-        ) : (
-          <div className="dtfd-chart-placeholder">
-            <DtfChart points={placeholder} tone="muted" format={format} intraday={false} label="No history for this range yet" onHover={setHover} />
-            <div className="dtfd-chart-empty" role="status">
-              <strong>Not enough history for {range === "ALL" ? "All" : range} yet</strong>
-              {metric === "apy" && <span>APY needs 7 days of history.</span>}
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Young DTFs default to their whole history; older ones to the last 30 days. */}
+      <PerformanceCard history={history} metrics={metricTabs} targetApr={dtf.targetApr} defaultRange={ageInDays(dtf.launchedAt) < 90 ? "ALL" : "30D"} />
     </section>
-  );
-}
-
-/** Legend under the Return / APY chart: current vs target at the hovered (or latest) point. */
-function TargetLegend({ metric, tone, shown, target, format }: { metric: DtfMetric; tone: "up" | "down"; shown: SeriesPoint; target: SeriesPoint[]; format: (value: number) => string }) {
-  const goal = target.find((p) => p.time === shown.time)?.value ?? target.at(-1)?.value ?? 0;
-  const diff = shown.value - goal;
-  const name = metric === "apy" ? "Target APR" : "Target";
-  return (
-    <div className="dtfd-chart-legend" aria-label="Current compared with target">
-      <span className={`dtfd-legend-item current ${tone}`}>
-        <i aria-hidden="true" /> Current <strong>{format(shown.value)}</strong>
-      </span>
-      <span className="dtfd-legend-item target">
-        <i aria-hidden="true" />{" "}
-        <LabelTip label={name}>
-          {metric === "apy"
-            ? "The manager's yearly target. Returns are not guaranteed."
-            : "Return the DTF would have earned growing exactly at its target APR over this range. Returns are not guaranteed."}
-        </LabelTip>{" "}
-        <strong>{format(goal)}</strong>
-      </span>
-      <span className={`dtfd-legend-diff ${diff < 0 ? "negative" : "positive"}`}>
-        {Math.abs(diff) < 0.005 ? "On target" : `${diff > 0 ? "Ahead of" : "Behind"} target by ${Math.abs(diff).toFixed(2)} pts`}
-      </span>
-    </div>
   );
 }
 
@@ -1317,11 +1185,6 @@ export function TradeCard({
       </div>
 
       <div className="dtfd-trade-body">
-        {mode === "deposit" && dtf.kycRequired && (
-          <p className="dtfd-kyc-note">
-            <IdentificationCard size={14} aria-hidden="true" /> Identity verification (KYC) required to deposit
-          </p>
-        )}
         <div className="dtfd-amount-top">
           <span className="dtfd-wallet" title={mode === "deposit" ? "Wallet balance" : "Your position"}>
             <Wallet size={15} aria-hidden="true" />
@@ -1385,6 +1248,11 @@ export function TradeCard({
           </>
         )}
 
+        {mode === "deposit" && dtf.kycRequired && (
+          <p className="dtfd-kyc-note">
+            <IdentificationCard size={14} aria-hidden="true" /> Identity verification (KYC) required to deposit
+          </p>
+        )}
         {cta}
         <p className="dtfd-hint center">
           By continuing, I confirm I&apos;ve read the{" "}

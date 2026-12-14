@@ -132,7 +132,7 @@ export function DtfStrategies({ network }: { network: string }) {
         </nav>
       </details>
       <div className={`dtf-overview ${summary.rows.length ? "with-yours" : ""}`}>
-        <section className="overview-metrics capital-metrics positions-metrics dtf-stats-card" aria-labelledby="dtf-stats-title">
+        <section className="overview-metrics capital-metrics positions-metrics dtf-stats-card four-stats" aria-labelledby="dtf-stats-title">
           <h2 id="dtf-stats-title" className="dtf-card-heading">Stats</h2>
           <Metric
             label={<LabelTip label="NAV">Net asset value across all live DTFs{network === "All Chains" ? "" : ` on ${network}`}.</LabelTip>}
@@ -258,7 +258,7 @@ export function MyPositionCard({ count, value, change24hPct, pnl, pnlPct }: { co
     <section className="overview-metrics capital-metrics positions-metrics dtf-yours-card" aria-labelledby="dtf-yours-title">
       <h2 id="dtf-yours-title" className="dtf-card-heading">
         <Link className="dtf-yours-title-link" href="/app/positions/" aria-label={`My Position, ${count} open. View all positions`}>
-          My Position <span className="dtf-yours-count" aria-hidden="true">{count}</span>
+          My Position <span className="dtf-yours-count" aria-hidden="true">({count})</span>
           <CaretRight size={14} weight="bold" aria-hidden="true" />
         </Link>
       </h2>

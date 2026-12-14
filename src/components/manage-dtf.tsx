@@ -52,7 +52,7 @@ import { useApp } from "./provider";
 import { RebalanceForm } from "./manager-actions";
 import { PrivateShareButton } from "./private-share";
 import { requestLogin } from "./sign-in-dialog";
-import { TradingViewPerformanceChart } from "./tradingview-performance-chart";
+import { PerformanceCard, type PerformanceMetric } from "./performance-card";
 import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon } from "./ui";
 
 /**
@@ -427,45 +427,25 @@ function SpotHoldingsSummary({ farm }: { farm: Farm }) {
   );
 }
 
-const NAV_RANGES = [
-  { id: "7D", days: 7 },
-  { id: "30D", days: 30 },
-  { id: "All", days: 0 },
-] as const;
+const MANAGER_METRICS: PerformanceMetric[] = [
+  { id: "tvl", label: "NAV" },
+  { id: "pps", label: "PPS" },
+  { id: "return", label: "Yield" },
+];
 
 function NavPanel({ farm }: { farm: Farm }) {
   const app = useApp();
-  const [range, setRange] = useState<(typeof NAV_RANGES)[number]["id"]>("30D");
   const [now] = useState(() => Date.now());
-  const history = useMemo(() => dtfHistory(dtfFromFarm(farm, app.profile.name), now).filter((p) => p.live), [farm, app.profile.name, now]);
-  const launch = history[0]?.price ?? 1;
-  const daily = history.filter((_, i) => (history.length - 1 - i) % 24 === 0).map((p) => p.price / launch);
-  const days = NAV_RANGES.find((r) => r.id === range)!.days || daily.length - 1;
-  const points = daily.slice(-(days + 1));
+  const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
+  const history = useMemo(() => dtfHistory(dtf, now), [dtf, now]);
   return (
     <section className="panel dtfw-nav">
       <div className="dtfw-panel-head">
         <div>
           <h3>Performance</h3>
-          <p>PPS (price per share)</p>
-        </div>
-        <div className="segmented" role="group" aria-label="Chart range">
-          {NAV_RANGES.map((r) => (
-            <button key={r.id} className={range === r.id ? "active" : ""} aria-pressed={range === r.id} onClick={() => setRange(r.id)}>
-              {r.id}
-            </button>
-          ))}
         </div>
       </div>
-      {points.length > 1 ? (
-        <TradingViewPerformanceChart points={points} days={Math.max(1, points.length - 1)} label="PPS" endTime={history.at(-1)?.time} />
-      ) : (
-        <EmptyState title="Not enough history" description="The chart fills in after the first full day live." />
-      )}
-      <div className="dtfw-nav-foot">
-        <span>Simulated</span>
-        <span className="mono">PPS {points.at(-1)?.toFixed(4) ?? MISSING}</span>
-      </div>
+      <PerformanceCard history={history} metrics={MANAGER_METRICS} targetApr={dtf.targetApr} footnote="Simulated" />
     </section>
   );
 }

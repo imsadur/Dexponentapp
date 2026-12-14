@@ -129,7 +129,8 @@ import {
   MISSING,
   toneOf,
 } from "@/domain/format";
-import { dtfHistory } from "@/domain/dtf";
+import { combinedHistory, dtfHistory } from "@/domain/dtf";
+import { PerformanceCard, type PerformanceMetric } from "./performance-card";
 import { managerRows, type ManagerRow } from "@/domain/positions";
 import { managerSummary } from "@/domain/position-metrics";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
@@ -1000,30 +1001,10 @@ function useManagerData(network: string) {
   return { rows, summary, byFarm, now, connected };
 }
 
-const OVERVIEW_RANGES = [7, 30, 90] as const;
-type OverviewRange = (typeof OVERVIEW_RANGES)[number];
-
-/** Sum of live TVL across DTFs, sampled daily over the range, ending now. */
-function aumSeries(rows: ManagerRow[], now: number, days: number) {
-  const live = rows.filter((row) => row.live);
-  if (!live.length) return [];
-  const histories = live.map((row) => dtfHistory(row.dtf, now));
-  const length = histories[0].length;
-  const points: { time: number; value: number }[] = [];
-  for (let back = days * 24; back >= 0; back -= 24) {
-    const index = length - 1 - back;
-    if (index < 0) continue;
-    const value = histories.reduce((sum, history) => sum + (history[index]?.live ? history[index].tvl : 0), 0);
-    points.push({ time: histories[0][index].time, value });
-  }
-  return points;
-}
-
-/** "24 Sep" for short ranges; the year is added only when the range crosses into another year. */
-function axisLabel(time: number, withYear: boolean) {
-  const [day, month, year] = formatDate(time).split(" ");
-  return withYear ? `${day} ${month} ${year}` : `${day} ${month}`;
-}
+const OVERVIEW_METRICS: PerformanceMetric[] = [
+  { id: "tvl", label: "NAV" },
+  { id: "return", label: "Yield" },
+];
 
 /** Banner under the Overview heading when there's nothing to show yet: what's missing and the next step. */
 function OverviewBanner({ title, body, note, children }: { title: string; body: string; note?: string; children: ReactNode }) {
@@ -1067,24 +1048,18 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
   const { portfolio } = useDtfPortfolio();
   // DTFs this wallet holds a position in as an LP (for the "invested, not managing yet" banner).
   const investedCount = connected ? Object.keys(portfolio.positions).length : 0;
-  const [range, setRange] = useState<OverviewRange>(30);
   const drafts = connected
     ? app.myFarms.filter((farm) => (farm.status === "DRAFT" || farm.status === "SIMULATION") && (network === "All Chains" || farm.network === network))
     : [];
   const live = rows.filter((row) => row.live);
   const liveDtfs = useMemo(() => rows.filter((row) => row.live).map((row) => row.dtf), [rows]);
   const aum = summary.aum;
-  const series = useMemo(() => aumSeries(rows, now, range), [rows, now, range]);
-  const values = series.map((point) => point.value);
-  const first = values[0] ?? 0;
-  const last = values.at(-1) ?? 0;
-  const rangeChange = first > 0 ? (last / first - 1) * 100 : null;
-  const max = values.length ? Math.max(...values) : 0;
-  const min = values.length ? Math.min(...values) : 0;
-  const ticks = series.length
-    ? [0, 1, 2, 3].map((i) => series[Math.round((i / 3) * (series.length - 1))].time)
-    : [];
-  const crossesYear = ticks.length > 1 && new Date(ticks[0]).getUTCFullYear() !== new Date(ticks.at(-1)!).getUTCFullYear();
+  const history = useMemo(() => combinedHistory(liveDtfs.map((dtf) => dtfHistory(dtf, now))), [liveDtfs, now]);
+  // NAV-weighted target APR, for the Yield target line.
+  const targetApr = useMemo(() => {
+    const nav = liveDtfs.reduce((sum, dtf) => sum + dtf.tvl, 0);
+    return nav > 0 ? liveDtfs.reduce((sum, dtf) => sum + dtf.targetApr * dtf.tvl, 0) / nav : undefined;
+  }, [liveDtfs]);
   const byType = (type: StrategyType) => live.filter((row) => row.farm.type === type).reduce((sum, row) => sum + (row.tvl ?? 0), 0);
   const indexShare = aum ? (byType("INDEX") / aum) * 100 : 0;
   const spotShare = aum ? (byType("SPOT") / aum) * 100 : 0;
@@ -1146,46 +1121,12 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
         <section className="panel portfolio-panel">
           <div className="panel-heading">
             <div>
-              <h3>NAV</h3>
-              <p>NAV across your live DTFs</p>
-            </div>
-            <div className="segmented" role="group" aria-label="Chart range">
-              {OVERVIEW_RANGES.map((d) => (
-                <button
-                  key={d}
-                  className={range === d ? "active" : ""}
-                  aria-pressed={range === d}
-                  onClick={() => setRange(d)}
-                >
-                  {d}D
-                </button>
-              ))}
+              <h3>Performance</h3>
+              <p>Across your live DTFs</p>
             </div>
           </div>
-          <div className="chart-summary">
-            <AnimatedValue value={connected ? formatUsdCompact(aum) : MISSING} />
-            {connected && (
-              <span className={toneOf(rangeChange) ?? "muted"}>
-                {formatSignedPct(rangeChange ?? 0)} <span className="muted">{range}D</span>
-              </span>
-            )}
-          </div>
-          {series.length > 1 ? (
-            <>
-              <div className="chart-with-axis">
-                <PerformanceChart points={values} label="NAV over time" />
-                <div className="chart-y">
-                  <span>{formatUsdCompact(max)}</span>
-                  <span>{formatUsdCompact((max + min) / 2)}</span>
-                  <span>{formatUsdCompact(min)}</span>
-                </div>
-              </div>
-              <div className="chart-axis">
-                {ticks.map((time, i) => (
-                  <span key={i}>{axisLabel(time, crossesYear)}</span>
-                ))}
-              </div>
-            </>
+          {history.length > 1 ? (
+            <PerformanceCard history={history} metrics={OVERVIEW_METRICS} targetApr={targetApr} footnote="Simulated" />
           ) : connected && !live.length && network === "All Chains" ? (
             // Wallet connected, nothing live yet: one quiet line, no call to action (the banner above has it).
             <p className="chart-empty-note">Performance will show here after your first DTF goes live.</p>
@@ -1248,7 +1189,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       <div className="section-heading">
         <div>
           <h2>
-            My DTFs {managed.length > 0 && <span className="count-pill">{formatCount(managed.length)}</span>}
+            My DTFs {managed.length > 0 && <span className="muted">({formatCount(managed.length)})</span>}
           </h2>
         </div>
         {/* Empty: the card below carries the next step, so the header stays quiet. */}

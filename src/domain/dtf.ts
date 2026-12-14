@@ -484,7 +484,8 @@ export function dtfAllocation(dtf: PublicDtf): AllocationRow[] {
   ];
 }
 
-export type DtfMetric = "return" | "tvl" | "apy";
+/** "pps": price per share, 1.0000 at launch. */
+export type DtfMetric = "return" | "tvl" | "apy" | "pps";
 export type DtfRange = "24H" | "7D" | "30D" | "ALL";
 export const DTF_RANGES: DtfRange[] = ["24H", "7D", "30D", "ALL"];
 const HOUR = 3_600_000;
@@ -545,10 +546,14 @@ export function dtfReturn24h(dtf: PublicDtf, now = Date.now()) {
 export const targetPace24h = (targetApr: number) => targetApr / 365;
 
 export function dtfSeries(history: ReturnType<typeof dtfHistory>, metric: DtfMetric, range: DtfRange): SeriesPoint[] {
-  const step = rangeStep[range];
   const startIndex = Math.max(0, history.length - 1 - rangeHours[range]);
+  // A DTF younger than the range has fewer live hours: sample more finely (down to hourly)
+  // so its line still has ~24 real points and fills the chart.
+  const liveHours = history.length - startIndex - history.slice(startIndex).findIndex((p) => p.live);
+  const step = Math.max(1, Math.min(rangeStep[range], Math.floor(liveHours / 24)));
   const out: SeriesPoint[] = [];
   let anchor: number | null = null;
+  const launchPrice = history.find((p) => p.live)?.price ?? 1;
   for (let i = startIndex; i < history.length; i += 1) {
     const point = history[i];
     if (!point.live) continue;
@@ -559,10 +564,46 @@ export function dtfSeries(history: ReturnType<typeof dtfHistory>, metric: DtfMet
       out.push({ time: point.time, value: (point.price / anchor! - 1) * 100 });
     } else if (metric === "tvl") {
       out.push({ time: point.time, value: point.tvl });
+    } else if (metric === "pps") {
+      out.push({ time: point.time, value: point.price / launchPrice });
     } else {
       if (!history[i - 168]?.live) continue;
       out.push({ time: point.time, value: point.apy });
     }
+  }
+  return out;
+}
+
+export type DtfHistoryPoint = ReturnType<typeof dtfHistory>[number];
+
+/**
+ * One history across several DTFs (Overview): NAV is summed, the share price chains the
+ * NAV-weighted hourly return of the DTFs live in both hours, and APY is NAV-weighted.
+ * All histories share one hourly grid when built with the same `now`.
+ */
+export function combinedHistory(histories: DtfHistoryPoint[][]): DtfHistoryPoint[] {
+  if (!histories.length) return [];
+  const length = Math.min(...histories.map((h) => h.length));
+  const out: DtfHistoryPoint[] = [];
+  let price = 1;
+  for (let i = 0; i < length; i += 1) {
+    const now = histories.map((h) => h[h.length - length + i]);
+    const prev = i > 0 ? histories.map((h) => h[h.length - length + i - 1]) : null;
+    const live = now.filter((p) => p.live);
+    const tvl = live.reduce((sum, p) => sum + p.tvl, 0);
+    if (prev) {
+      let weight = 0;
+      let growth = 0;
+      now.forEach((p, j) => {
+        const before = prev[j];
+        if (!p.live || !before.live) return;
+        weight += before.tvl;
+        growth += before.tvl * (p.price / before.price - 1);
+      });
+      if (weight > 0) price *= 1 + growth / weight;
+    }
+    const apy = tvl > 0 ? live.reduce((sum, p) => sum + p.apy * p.tvl, 0) / tvl : 0;
+    out.push({ time: now[0].time, price, tvl, apy, live: live.length > 0 });
   }
   return out;
 }

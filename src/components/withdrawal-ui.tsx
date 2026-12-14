@@ -60,55 +60,55 @@ export function WithdrawOptions({
   disabled?: boolean;
 }) {
   const overLiquidity = Number.isFinite(amount) && amount > liquidity;
-  const options: { value: WithdrawalKind; title: string; when: string; cost: string; free: boolean; icon: ReactNode }[] = [
+  const name = useId();
+  const cooldown = cooldownDays === null ? null : formatCooldown(cooldownDays);
+  const options: { value: WithdrawalKind; title: string; when: string; tip: ReactNode; cost: string; free: boolean }[] = [
     {
       value: "standard",
       title: "Standard",
-      when: cooldownDays === null ? "After the cooldown" : `Within ${formatCooldown(cooldownDays)}`,
+      when: cooldown === null ? "After the cooldown" : `Within ${cooldown}`,
+      tip: <>Cooldown period. Your funds arrive {cooldown === null ? "once it ends" : `within ${cooldown}`}, with no fee.</>,
       cost: "No fee",
       free: true,
-      icon: <Clock size={18} aria-hidden="true" />,
     },
     {
       value: "instant",
       title: "Instant",
       when: "Now",
+      tip: instantFeePct === null
+        ? <>This DTF doesn&apos;t offer instant withdrawals.</>
+        : <>Paid right away from the DTF&apos;s idle funds, minus the {instantFeePct}% instant fee.</>,
       cost: instantFeePct === null ? "Unavailable" : `${instantFeePct}% fee`,
       free: false,
-      icon: <Lightning size={18} aria-hidden="true" />,
     },
   ];
   return (
     <fieldset className="wd-options" disabled={disabled}>
-      <legend>
-        <LabelTip label="How do you want to receive your funds?">
-          Standard is completed within the cooldown at no extra cost. Instant pays you now from the DTF&apos;s idle funds, for the instant withdrawal fee.
-        </LabelTip>
-      </legend>
-      <div className="wd-options-grid" role="radiogroup" aria-label="How do you want to receive your funds?">
+      <legend>How do you want to receive your funds?</legend>
+      <div className="wd-options-grid">
         {options.map((o) => {
           const on = kind === o.value;
           const unavailable = o.value === "instant" && instantFeePct === null;
           return (
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              disabled={disabled || unavailable}
-              className={`wd-option ${on ? "selected" : ""}`}
-              onClick={() => onChange(o.value)}
-            >
+            <label key={o.value} className={`wd-option ${on ? "selected" : ""} ${disabled || unavailable ? "disabled" : ""}`}>
+              <input
+                type="radio"
+                className="sr-only"
+                name={name}
+                value={o.value}
+                checked={on}
+                disabled={disabled || unavailable}
+                onChange={() => onChange(o.value)}
+              />
               <span className="wd-option-top">
-                <span className="wd-option-icon">{o.icon}</span>
+                <strong>{o.title}</strong>
                 <span className={`wd-option-radio ${on ? "on" : ""}`} aria-hidden="true" />
               </span>
-              <span className="wd-option-copy">
-                <strong>{o.title}</strong>
-                <small>{o.when}</small>
-              </span>
+              <small className="wd-option-when">
+                <LabelTip label={o.when}>{o.tip}</LabelTip>
+              </small>
               <span className={`wd-option-fee ${o.free ? "free" : ""}`}>{o.cost}</span>
-            </button>
+            </label>
           );
         })}
       </div>
@@ -602,7 +602,7 @@ function QueueTitle({ count, id, page = false }: { count: number; id: string; pa
   return (
     <Heading id={id} className="wd-title">
       Withdrawal requests
-      {count > 0 && <span className="wd-count" aria-label={`${count} pending`}>{count}</span>}
+      {count > 0 && <span className="muted">({count})</span>}
     </Heading>
   );
 }

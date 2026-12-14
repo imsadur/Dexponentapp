@@ -7,7 +7,6 @@ import {
   LineSeries,
   LineStyle,
   createChart,
-  createSeriesMarkers,
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { SeriesPoint } from "@/domain/dtf";
@@ -46,6 +45,8 @@ export function DtfChart({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const tag = useRef<HTMLSpanElement>(null);
+  const dot = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
   const { theme } = useApp();
   const hover = useRef(onHover);
   const formatter = useRef(format);
@@ -80,7 +81,7 @@ export function DtfChart({
         horzLine: { visible: false, labelVisible: false },
       },
       rightPriceScale: { visible: !placeholder, borderVisible: false, scaleMargins: placeholder ? { top: 0.62, bottom: 0.2 } : { top: 0.14, bottom: 0.1 } },
-      timeScale: { visible: !placeholder, borderVisible: true, borderColor: border, timeVisible: intraday, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
+      timeScale: { visible: !placeholder, borderVisible: true, borderColor: border, timeVisible: intraday, secondsVisible: false },
       localization: { priceFormatter: (value: number) => formatter.current(value) },
       handleScroll: false,
       handleScale: false,
@@ -100,7 +101,6 @@ export function DtfChart({
     const data = toData(points);
     series.setData(data);
     const last = data[data.length - 1];
-    if (!placeholder) createSeriesMarkers(series, [{ time: last.time, position: "atPriceMiddle", price: last.value, shape: "circle", color: line, size: 1 }]);
 
     // The solid baseline is the time axis border; the only other line is the dashed target.
     let reference: ReturnType<typeof chart.addSeries> | null = null;
@@ -115,14 +115,29 @@ export function DtfChart({
       });
       reference.setData(toData(target.points));
     }
-    chart.timeScale().fitContent();
+    // Edge to edge: the first point sits on the left edge and the last on the right, however few there are.
+    chart.timeScale().setVisibleLogicalRange({ from: 0, to: Math.max(1, data.length - 1) });
 
     // Resizes schedule a frame; after cleanup the chart is gone, so ignore any frame still queued.
     let disposed = false;
     let pending = 0;
     const placeTag = () => {
+      if (disposed) return;
+      // Fixed-size dot on the latest point (series markers grow with point spacing).
+      const endDot = dot.current;
+      if (endDot) {
+        const x = chart.timeScale().timeToCoordinate(last.time);
+        const y = series.priceToCoordinate(last.value);
+        if (placeholder || x === null || y === null) endDot.style.display = "none";
+        else {
+          endDot.style.display = "";
+          endDot.style.left = `${x}px`;
+          endDot.style.top = `${y}px`;
+          endDot.style.background = line;
+        }
+      }
       const node = tag.current;
-      if (disposed || !node) return;
+      if (!node) return;
       const end = target?.points.at(-1);
       const y = end && reference ? reference.priceToCoordinate(end.value) : null;
       if (y === null || y === undefined) {
@@ -139,10 +154,51 @@ export function DtfChart({
       pending = requestAnimationFrame(placeTag);
     });
     resize.observe(el);
+    const targetAt = new Map((target?.points ?? []).map((p) => [Math.floor(p.time / 1000), p.value]));
+    /** Tooltip at the hovered or tapped point: date, value and, when drawn, the target. */
+    const showTip = (time: number | null, value: number | null) => {
+      const box = tip.current;
+      if (!box) return;
+      const x = time === null ? null : chart.timeScale().timeToCoordinate(time as UTCTimestamp);
+      const y = value === null ? null : series.priceToCoordinate(value);
+      if (placeholder || time === null || value === null || x === null || y === null) {
+        box.style.display = "none";
+        return;
+      }
+      const when = new Date(time * 1000).toLocaleString("en-GB", intraday ? { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short", year: "numeric" });
+      const goal = targetAt.get(time);
+      box.replaceChildren();
+      const date = document.createElement("span");
+      date.textContent = when;
+      const val = document.createElement("strong");
+      val.textContent = formatter.current(value);
+      box.append(date, val);
+      if (goal !== undefined) {
+        const t = document.createElement("small");
+        t.textContent = `Target ${formatter.current(goal)}`;
+        box.append(t);
+      }
+      box.style.display = "";
+      const plot = el.clientWidth - chart.priceScale("right").width();
+      const width = box.offsetWidth;
+      box.style.left = `${Math.min(Math.max(x - width / 2, 0), Math.max(0, plot - width))}px`;
+      box.style.top = `${Math.max(0, y - box.offsetHeight - 12)}px`;
+    };
     chart.subscribeCrosshairMove((param) => {
       if (placeholder) return;
       const data = param.seriesData.get(series);
-      hover.current(data && "value" in data && param.time ? { time: Number(param.time) * 1000, value: data.value } : null);
+      const point = data && "value" in data && param.time ? { time: Number(param.time) * 1000, value: data.value } : null;
+      hover.current(point);
+      showTip(point ? Number(param.time) : null, point ? point.value : null);
+    });
+    // Tap on touch screens: pin the crosshair and tooltip to the nearest point.
+    chart.subscribeClick((param) => {
+      if (placeholder || !param.time) return;
+      const data = param.seriesData.get(series);
+      if (!data || !("value" in data)) return;
+      chart.setCrosshairPosition(data.value, param.time, series);
+      hover.current({ time: Number(param.time) * 1000, value: data.value });
+      showTip(Number(param.time), data.value);
     });
     return () => {
       disposed = true;
@@ -156,6 +212,8 @@ export function DtfChart({
     <div className="dtfd-chart-wrap">
       <div ref={container} className="dtfd-chart-canvas" role="img" aria-label={target ? `${label}. ${target.label}` : label} />
       {target && targetTag && <span ref={tag} className="dtfd-chart-tag" aria-hidden="true">{target.label}</span>}
+      <span ref={dot} className="dtfd-chart-dot" aria-hidden="true" />
+      <div ref={tip} className="dtfd-chart-tip" aria-hidden="true" style={{ display: "none" }} />
     </div>
   );
 }
