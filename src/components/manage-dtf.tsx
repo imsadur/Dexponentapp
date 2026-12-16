@@ -60,7 +60,7 @@ import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon } fro
  * Transactions and Activity tabs. Preview data throughout; see domain/dtf-workspace.
  */
 
-export const DTF_TABS = ["Overview", "Details", "Assets", "Transactions", "Withdrawals", "Activity", "Holdings"] as const;
+export const DTF_TABS = ["Overview", "Details", "Assets", "Transactions", "Withdrawals", "Fees", "Activity", "Holdings"] as const;
 export type DtfTab = (typeof DTF_TABS)[number];
 
 const typeName: Record<Farm["type"], string> = { INDEX: "Index", SPOT: "Spot", PERPETUAL: "Perpetual", DEGEN: "Degen", REBALANCED: "Rebalanced", SUPER: "Super" };

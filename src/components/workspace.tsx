@@ -148,6 +148,7 @@ import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
 import { applyRebalance, venueOf } from "@/domain/swap";
 import { PreviewScenarioBar } from "./preview-scenarios";
 import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, OverviewTab, TransactionsTab, WithdrawalsTab, type DtfTab } from "./manage-dtf";
+import { FeesTab } from "./manage-fees";
 import { type AttentionAction, type LedgerKind } from "@/domain/dtf-workspace";
 import { BrandLoader, OfflineBanner, PagePreviewBar, PageSkeleton, StatusPage, isPagePreview, type SkeletonVariant } from "./loaders";
 import { logActivity, type ManagerActivity } from "@/domain/manager-activity";
@@ -1830,6 +1831,7 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
       {activeTab === "Assets" && <AssetsTab farm={farm} />}
       {activeTab === "Transactions" && <TransactionsTab key={ledgerFilter} farm={farm} initialFilter={ledgerFilter} />}
       {activeTab === "Withdrawals" && <WithdrawalsTab farm={farm} />}
+      {activeTab === "Fees" && <FeesTab farm={farm} />}
       {activeTab === "Activity" && <ActivityTab farm={farm} />}
       {activeTab === "Holdings" && <FarmHoldings farm={farm} />}
       {action === "Liquidate" && (

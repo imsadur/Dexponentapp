@@ -23,6 +23,7 @@ import { localDataAdapter, seedFarms } from "@/adapters/data";
 import { SESSION_KEY, type Session } from "@/adapters/auth";
 import { EMPTY_PREVIEW_WALLET, EMPTY_WALLET_FLAG } from "@/domain/preview-scenarios";
 import { emptyProfile, isPlaceholderName, parseProfile, profileKey, type UserProfile } from "@/domain/profile";
+import { walletIdentity } from "@/domain/wallet-account";
 import { WALLETS_KEY, findWallet, parseWallets, removeWallet, renameWallet, upsertWallet, type SavedWallet } from "@/domain/wallets";
 import {
   mapOrderEvent,
@@ -87,6 +88,9 @@ type Context = {
   saveUserProfile: (profile: UserProfile) => boolean;
   signIn: (session: Session) => void;
   signOut: () => void;
+  /** True right after a wallet's first connect created its account (shows the welcome dialog). */
+  newAccount: boolean;
+  dismissNewAccount: () => void;
   toast: (text: string) => void;
   /** Top-right notification with a title and optional detail line. */
   notify: (notice: Omit<Notice, "id">) => void;
@@ -204,6 +208,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUserProfile(next);
     if (next.displayName) setProfile((p) => (p.name === next.displayName ? p : { ...p, name: next.displayName }));
   }, [session]);
+  // Wallet-first accounts: a wallet that connects with nobody signed in gets an account. A returning wallet
+  // reuses its saved profile; a new one gets a random name and avatar, which the welcome dialog lets them change.
+  const [newAccount, setNewAccount] = useState(false);
+  useEffect(() => {
+    if (!ready || !wallet) return;
+    const identifier = wallet.toLowerCase();
+    // Signed in another way (email, Google…), or already this wallet's account: nothing to do.
+    if (session && (session.method !== "wallet" || session.identifier === identifier)) return;
+    let stored: UserProfile | null = null;
+    try {
+      stored = parseProfile(localStorage.getItem(profileKey(identifier)));
+    } catch {
+      /* storage blocked: the account lasts for this visit */
+    }
+    if (!stored) {
+      const identity = walletIdentity(identifier);
+      stored = { ...emptyProfile(identity.name), avatar: identity.avatar };
+      try {
+        localStorage.setItem(profileKey(identifier), JSON.stringify(stored));
+      } catch {
+        /* this visit only */
+      }
+      setNewAccount(true);
+    }
+    signIn({ name: stored.displayName, method: "wallet", identifier });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, wallet, session]);
   // Every wallet that becomes active is remembered (address and nickname only).
   useEffect(() => {
     if (!wallet) return;
@@ -417,6 +448,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   function disconnectWallet() {
     setWallet("");
     setWalletChain("");
+    // A wallet account is the wallet: disconnecting signs it out.
+    if (session?.method === "wallet") {
+      setSession(null);
+      setNewAccount(false);
+      try {
+        localStorage.removeItem(SESSION_KEY);
+      } catch {
+        /* nothing persisted */
+      }
+    }
     try {
       localStorage.removeItem(DEMO_WALLET_KEY);
       localStorage.removeItem(BROWSER_WALLET_KEY);
@@ -582,6 +623,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
         signIn,
         signOut,
+        newAccount,
+        dismissNewAccount: () => setNewAccount(false),
         toast: setMessage,
         notify,
         orderToast: {

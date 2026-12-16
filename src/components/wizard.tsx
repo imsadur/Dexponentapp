@@ -1,4 +1,6 @@
 "use client";
+import { parseTiers, quarterlyRate, tierLabel, tiersOn } from "@/domain/fee-schedule";
+import { richTextPlain } from "./rich-text";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -856,6 +858,10 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
       R("Ticker", `$${cleanTicker(v.tokenSymbol) || tickerFromName(String(v.name || "").trim() || "DTF")}`),
       R("Token name", String(v.tokenName || v.name || "").trim() || "—"),
       R("Description", description || "—"),
+      R("Investment thesis", (() => {
+        const words = richTextPlain(String(v.thesis ?? "")).split(/\s+/).filter(Boolean).length;
+        return words ? `${words.toLocaleString("en-US")} word${words === 1 ? "" : "s"}` : "None added";
+      })()),
       R("Documents", docs ? `${docs} file${docs === 1 ? "" : "s"}` : "None added"),
       R("Links", links.length ? chips(links.map(linkLabel)) : "None added"),
     ],
@@ -866,11 +872,23 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
     rows: [
       R("Deposit token", String(v.asset)),
       R("Minimum deposit", v.minDeposit === undefined || v.minDeposit === "" ? "—" : isStable(String(v.asset || "USDC")) ? `$${Number(v.minDeposit).toLocaleString("en-US")}` : `${Number(v.minDeposit).toLocaleString("en-US")} ${String(v.asset)}`),
+      ...pick([["Performance fee", "performanceFee"]]),
+      R(
+        "Performance rules",
+        ["High-water mark", String(v.hurdleOn) === "true" ? `${Number(v.hurdleRate)}% hurdle${String(v.catchUp) === "true" ? " with catch-up" : ""}` : null, `calculated ${String(v.perfFrequency || "Quarterly").toLowerCase()}`]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+      tiersOn(v)
+        ? R("Management fee", parseTiers(v.feeTiers).map((tier) => `${tierLabel(tier)}: ${tier.rate}% / yr`).join(" · "))
+        : R("Management fee", `${Number(v.managementFee)}% / yr · ${quarterlyRate(Number(v.managementFee))}% / quarter`),
       ...pick([
-        ["Performance fee", "performanceFee"],
-        ["Management fee", "managementFee"],
         ["Entry fee", "entryFee"],
         ["Exit fee", "exitFee"],
+      ]),
+      ...(Number(v.entryFee) > 0 || Number(v.exitFee) > 0 ? [R("Approval", "Entry and exit fees need Dexponent approval after launch. LPs pay 0% until approved.")] : []),
+      ...(Number(v.earlyWithdrawalFee) > 0 ? [R("Early withdrawal fee", `${Number(v.earlyWithdrawalFee)}% within ${Number(v.minHoldDays)} days`)] : []),
+      ...pick([
         ["Instant withdrawal fee", "earlyExitFee"],
         ["Cooldown", "cooldownDays"],
       ]),

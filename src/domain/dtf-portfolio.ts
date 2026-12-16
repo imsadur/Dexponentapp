@@ -6,6 +6,7 @@
  */
 
 import { isStable, tokenPrice } from "./trading";
+import type { FeeAgreement } from "./fee-schedule";
 
 /**
  * Deposit tokens: positions, ledgers and withdrawal amounts are kept in USD; wallet balances are kept in token
@@ -31,6 +32,8 @@ export type DtfPosition = {
   lockedUntil?: string;
   /** DTF shares held. When present, value is shares × NAV per share; older positions accrue at the 7D APY. */
   shares?: number;
+  /** The fees this LP agreed to when depositing. Later schedule changes don't touch it unless the LP accepts. */
+  fee?: FeeAgreement;
 };
 
 /** One deposit or withdrawal, in USD at transaction time. Kept after a position closes, for realised P&L. */
@@ -65,6 +68,11 @@ export function emptyPortfolio(): DtfPortfolio {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 
+const validAgreement = (f: unknown): f is FeeAgreement => {
+  const a = f as FeeAgreement | undefined;
+  return !!a && finite(a.managementFee) && finite(a.performanceFee) && typeof a.agreedAt === "string";
+};
+
 /** Reads stored JSON defensively; anything malformed falls back to a fresh demo portfolio. */
 export function parsePortfolio(raw: string | null): DtfPortfolio {
   if (!raw) return emptyPortfolio();
@@ -81,6 +89,7 @@ export function parsePortfolio(raw: string | null): DtfPortfolio {
           valuedAt: p.valuedAt,
           ...(typeof p.lockedUntil === "string" && !Number.isNaN(Date.parse(p.lockedUntil)) ? { lockedUntil: p.lockedUntil } : {}),
           ...(finite(p.shares) && p.shares > 0 ? { shares: p.shares } : {}),
+          ...(validAgreement(p.fee) ? { fee: p.fee } : {}),
         };
     }
     const realized = typeof data.realized === "number" && Number.isFinite(data.realized) ? data.realized : 0;
@@ -175,6 +184,8 @@ type TxOptions = {
   feeUsd?: number;
   /** False for a Standard withdrawal request: shares leave the position now, funds arrive when it settles. */
   credit?: boolean;
+  /** Deposits: the fee agreement after this deposit. */
+  fee?: FeeAgreement;
 };
 
 function entry(dtfId: string, kind: LedgerEntry["kind"], usd: number, nav: number | null | undefined, now: number, ref = ""): LedgerEntry {
@@ -212,6 +223,7 @@ export function applyDeposit(portfolio: DtfPortfolio, dtf: DtfRef, amount: numbe
         valuedAt: new Date(now).toISOString(),
         ...lockFor(current, dtf.lockupDays, now),
         ...shares,
+        ...(opts.fee ? { fee: opts.fee } : current?.fee ? { fee: current.fee } : {}),
       },
     },
   };
@@ -254,6 +266,7 @@ export function applyWithdraw(portfolio: DtfPortfolio, dtf: DtfRef, amount: numb
       valuedAt: new Date(now).toISOString(),
       ...(current.lockedUntil ? { lockedUntil: current.lockedUntil } : {}),
       ...(current.shares !== undefined ? { shares: current.shares * (remaining / value) } : {}),
+      ...(current.fee ? { fee: current.fee } : {}),
     };
   return {
     balances: opts.credit === false ? portfolio.balances : { ...portfolio.balances, [dtf.baseAsset]: roundUnits(balanceOf(portfolio, dtf.baseAsset) + toUnits(received, dtf.baseAsset), dtf.baseAsset) },

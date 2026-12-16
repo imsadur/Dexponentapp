@@ -27,9 +27,12 @@ export function deployDemoFarm(
         ...farm.values,
         demoPosition: 0,
         pauseControl: "manager",
+        // Entry and exit fees go to Dexponent for approval at launch; LPs pay 0% until approved.
+        entryFeeStatus: Number(farm.values.entryFee) > 0 ? "pending" : "none",
+        exitFeeStatus: Number(farm.values.exitFee) > 0 ? "pending" : "none",
       },
     },
-    "DTF deployed",
+    Number(farm.values.entryFee) > 0 || Number(farm.values.exitFee) > 0 ? "DTF deployed · entry/exit fees sent for Dexponent approval" : "DTF deployed",
   );
 }
 

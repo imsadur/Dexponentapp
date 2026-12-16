@@ -78,7 +78,7 @@ export function parseAccessStatus(raw: string | null): AccessStatus {
   }
 }
 
-export function emptyRecord(identifier: string, method: "email" | "mobile" | "google" | "x", name: string): AccessRecord {
+export function emptyRecord(identifier: string, method: "email" | "mobile" | "google" | "x" | "wallet", name: string): AccessRecord {
   const [firstName = "", ...rest] = name.trim().split(/\s+/);
   return {
     profile: {

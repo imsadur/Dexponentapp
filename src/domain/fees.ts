@@ -50,7 +50,7 @@ export const isFeeInRange = (key: VaultFeeKey, pct: number) => Number.isFinite(p
 /** Lowest instant withdrawal fee a DTF manager can choose, in %. Every fee runs 0–80%. */
 export const INSTANT_FEE_MIN_PCT = 0;
 /** Instant withdrawal fee a new DTF starts with, in %. */
-export const INSTANT_FEE_DEFAULT_PCT = 5;
+export const INSTANT_FEE_DEFAULT_PCT = 0;
 
 /** Cooldown range a DTF manager can choose in the creation flow, in days (the contract itself allows 0). */
 export const COOLDOWN_MIN_DAYS = 7;

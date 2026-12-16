@@ -12,6 +12,6 @@ test("deposits respect the DTF's own minimum, never below the platform floor", (
   assert.equal(depositError(20, { balance: 1000, asset: "USDC" }), null);
 });
 
-test("new DTFs don't charge a management fee the flow never asked for", () => {
-  for (const t of templates) assert.equal(makeFarm(t, "x").values.managementFee, 0, t.id);
+test("new DTFs start at Dexponent's recommended 2% management fee", () => {
+  for (const t of templates) assert.equal(makeFarm(t, "x").values.managementFee, 2, t.id);
 });

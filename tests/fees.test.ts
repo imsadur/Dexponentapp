@@ -82,7 +82,9 @@ test("vault fees come from the vault config; missing values stay null", () => {
   assert.equal(f.protocolSplit, PROTOCOL_CONFIG.protocolSplitPct);
 
   const farm = makeFarm(templates[0], "fee-test");
-  const listed = dtfFromFarm({ ...farm, values: { ...farm.values, entryFee: "0.3" } }, "Me");
+  // Entry fees need Dexponent approval: LPs pay 0% while it's pending.
+  assert.equal(vaultFees(dtfFromFarm({ ...farm, values: { ...farm.values, entryFee: "0.3" } }, "Me")).entryFee, 0);
+  const listed = dtfFromFarm({ ...farm, values: { ...farm.values, entryFee: "0.3", entryFeeStatus: "approved" } }, "Me");
   const ff = vaultFees(listed);
   assert.equal(ff.entryFee, 0.3);
   assert.equal(ff.exitFee, 0); // creation-flow default
@@ -143,10 +145,13 @@ test("cooldown is per vault: demo catalogue default, farm config otherwise", () 
 test("creation flow: fee fields use the contract limits; old drafts fall back to template defaults", () => {
   const t = templates[0];
   const field = (key: string) => t.fields.find((f) => f.key === key)!;
-  for (const key of ["performanceFee", "managementFee", "earlyExitFee"]) {
+  for (const key of ["earlyExitFee"]) {
     assert.equal(field(key).min, 0);
     assert.equal(field(key).max, 80);
   }
+  // Dexponent policy: management up to 4% p.a., performance up to 20%.
+  assert.equal(field("managementFee").max, 4);
+  assert.equal(field("performanceFee").max, 20);
   for (const key of ["entryFee", "exitFee"]) {
     assert.equal(field(key).min, 0);
     assert.equal(field(key).max, 80);
@@ -157,11 +162,12 @@ test("creation flow: fee fields use the contract limits; old drafts fall back to
   const farm = makeFarm(t, "wizard-fees");
   const errs = (values: Record<string, unknown>) => validateStrategy(t, values as never, farm.allocations, farm.network);
   assert.equal(errs(farm.values).entryFee, undefined);
-  assert.equal(farm.values.earlyExitFee, 5);
+  assert.equal(farm.values.earlyExitFee, 0);
   assert.equal(errs({ ...farm.values, earlyExitFee: 0 }).earlyExitFee, undefined);
   assert.match(errs({ ...farm.values, earlyExitFee: 81 }).earlyExitFee ?? "", /0 to 80/);
   assert.match(errs({ ...farm.values, entryFee: 80.5 }).entryFee ?? "", /0 to 80/);
-  assert.match(errs({ ...farm.values, performanceFee: 81 }).performanceFee ?? "", /0 to 80/);
+  assert.match(errs({ ...farm.values, performanceFee: 21 }).performanceFee ?? "", /0 to 20/);
+  assert.match(errs({ ...farm.values, managementFee: 4.5 }).managementFee ?? "", /0 to 4/);
   assert.match(errs({ ...farm.values, cooldownDays: 31 }).cooldownDays ?? "", /7 to 30/);
   assert.match(errs({ ...farm.values, cooldownDays: 3 }).cooldownDays ?? "", /7 to 30/);
   const { entryFee: _e, cooldownDays: _c, ...older } = farm.values;

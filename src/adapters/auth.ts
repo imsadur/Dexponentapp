@@ -3,7 +3,7 @@
 // never in plain text, and verification codes are generated client-side.
 // Replace this adapter with a real auth API + SMS/email provider before launch.
 
-export type AuthMethod = "email" | "mobile" | "google" | "x";
+export type AuthMethod = "email" | "mobile" | "google" | "x" | "wallet";
 export type SocialProvider = "google" | "x";
 export type Session = {
   name: string;

@@ -22,13 +22,15 @@ import {
   IdentificationCard,
   Sparkle,
 } from "@phosphor-icons/react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
 import { DEGEN_VENUES, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
 import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
 import { DEPOSIT_TOKENS } from "@/domain/dtf-portfolio";
 import { DegenRiskAlert } from "./degen-risk";
+import { FeeSettings, feeErrors } from "./fee-settings";
+import { RichTextEditor, richTextPlain, type AttachResult } from "./rich-text";
 import {
   DTF_MAX_LEVERAGE,
   NETWORK_INFO,
@@ -68,7 +70,7 @@ export type StepProps = {
 };
 
 /** Keys the Identity and Details steps lay out themselves; the rest go to Advanced settings. */
-export const IDENTITY_KEYS = new Set(["name", "description", "tokenSymbol", "tokenName", "links", "artwork", "documents"]);
+export const IDENTITY_KEYS = new Set(["name", "description", "thesis", "tokenSymbol", "tokenName", "links", "artwork", "documents"]);
 const LAID_OUT = new Set([
   "name",
   "description",
@@ -82,6 +84,8 @@ const LAID_OUT = new Set([
   "exitFee",
   "earlyExitFee",
   "cooldownDays",
+  "earlyWithdrawalFee",
+  "minHoldDays",
   "protocol",
   "venue",
   "underlying",
@@ -111,6 +115,8 @@ export function identityErrors(values: Values): Record<string, string> {
   const description = String(values.description ?? "").trim();
   if (!description) errors.description = "Add a short description for LPs.";
   else if (description.length > DESCRIPTION_MAX) errors.description = `Use ${DESCRIPTION_MAX} characters or fewer.`;
+  const thesis = thesisError(String(values.thesis ?? ""));
+  if (thesis) errors.thesis = thesis;
   return errors;
 }
 
@@ -124,7 +130,7 @@ export function detailsErrors(farm: Farm, values: Values): Record<string, string
     errors.minDeposit = stable ? "Set a minimum deposit of at least $1." : `Set a minimum deposit of at least 0.01 ${String(values.asset)}.`;
   const cooldown = values.cooldownDays;
   if (cooldown !== undefined && cooldown !== "" && !Number.isInteger(Number(cooldown))) errors.cooldownDays = "Use whole days.";
-  return errors;
+  return { ...errors, ...feeErrors(values) };
 }
 
 /* ───────────────────────── shared bits ───────────────────────── */
@@ -251,6 +257,55 @@ export function LogoField({ farm, t, error, setErrors, change }: { farm: Farm; t
       <ErrorText>{error}</ErrorText>
     </div>
   </div>
+  );
+}
+
+export const THESIS_MAX = 5000;
+/** Stored rich text is capped so images can't fill the browser's storage. */
+const THESIS_MAX_BYTES = 1_500_000;
+export function thesisError(html: string): string | null {
+  if (richTextPlain(html).length > THESIS_MAX) return `Keep the thesis under ${THESIS_MAX.toLocaleString("en-US")} characters.`;
+  if (html.length > THESIS_MAX_BYTES) return "The images are too large. Remove one or use smaller images.";
+  return null;
+}
+
+/**
+ * The manager's investment thesis, with formatting, colour, emoji, images and attached files. LPs see it on the
+ * DTF page as written. Attached files also join the DTF's documents. Also used to edit a live DTF's profile.
+ */
+export function ThesisField({ farm, value, error, onChange, change }: { farm: Farm; value: string; error?: string; onChange: (html: string) => void; change: (patch: Partial<Farm>) => void }) {
+  const docs = useRef(farm.documents ?? []);
+  docs.current = farm.documents ?? [];
+  async function onAttach(file: File): Promise<AttachResult> {
+    if (docs.current.length >= MAX_DOCS) return { error: `Only ${MAX_DOCS} documents per DTF. Remove one to attach ${file.name}.` };
+    if (file.size > MAX_DOC_MB * 1024 * 1024) return { error: `${file.name} is larger than ${MAX_DOC_MB} MB.` };
+    const id = crypto.randomUUID();
+    try {
+      await saveDocFile(docKey(farm.id, id), file);
+    } catch {
+      return { error: `Couldn't save ${file.name} in this browser. Try again or use a smaller file.` };
+    }
+    docs.current = [...docs.current, { id, name: file.name, size: file.size, type: file.type, category: guessCategory(file.name) }];
+    change({ documents: docs.current });
+    return { id, name: file.name };
+  }
+  return (
+    <div className="ws-field">
+      <Label aside="Optional">
+        <span id="ws-thesis-label">Investment thesis</span>
+      </Label>
+      <RichTextEditor
+        id="ws-thesis"
+        labelledBy="ws-thesis-label"
+        value={value}
+        onChange={onChange}
+        onAttach={onAttach}
+        maxChars={THESIS_MAX}
+        error={error}
+        placeholder="Why this DTF exists, how it makes money, what can go wrong, and how you manage risk."
+      />
+      {error ? <ErrorText>{error}</ErrorText> : <Help>Shown on your DTF page as you format it. Write for LPs: be clear about risks and never promise returns.</Help>}
+    </div>
   );
 }
 
@@ -435,6 +490,8 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
       </div>
 
       <DescriptionField value={description} error={errors.description} onChange={(v) => set({ description: v })} />
+
+      <ThesisField farm={farm} value={String(values.thesis ?? "")} error={errors.thesis} onChange={(html) => set({ thesis: html })} change={change} />
 
       <DocumentsField farm={farm} error={errors.documents} setErrors={setErrors} change={change} />
 
@@ -710,8 +767,7 @@ export function DetailsStep({
       </Section>
 
       <Section eyebrow="Fees and charges" title="How you get paid">
-        <FeeRows rows={MAIN_FEES} values={values} set={set} errors={errors} t={t} />
-        <AdvancedSettings values={values} set={set} errors={errors} t={t} />
+        <FeeSettings values={values} set={set} errors={errors} t={t} />
       </Section>
 
       <Section eyebrow="Access" title="Who can find and deposit">
@@ -1245,104 +1301,5 @@ export function WeightSlider({ label, value, onChange, min = 0, max = 100 }: { l
   );
 }
 
-/** Shown up front under Fees and charges. */
-const MAIN_FEES = [
-  { key: "performanceFee", help: "On profits above the previous peak." },
-  { key: "managementFee", help: "Per year, on NAV." },
-];
-
-const ADVANCED_GROUPS: { title: string; fields: { key: string; help: string }[]; note?: string }[] = [
-  {
-    title: "Other fees",
-    fields: [
-      { key: "entryFee", help: "Taken from each deposit." },
-      { key: "exitFee", help: "Taken from each withdrawal." },
-      { key: "earlyExitFee", help: "Only on Instant withdrawals." },
-    ],
-  },
-  {
-    title: "Withdrawals",
-    fields: [{ key: "cooldownDays", help: "Time to settle Standard withdrawals." }],
-    note: "Process Standard requests before the cooldown ends, or the protocol settles them and charges a penalty.",
-  },
-];
-
-/** Collapsed by default; opens on its own when one of its fields has an error. */
-function AdvancedSettings({ values, set, errors, t }: { values: Values; set: (p: Values) => void; errors: Record<string, string>; t: StrategyTemplate }) {
-  const [open, setOpen] = useState(false);
-  const hasError = ADVANCED_GROUPS.some((g) => g.fields.some((f) => errors[f.key]));
-  return (
-    <details className="ws-advanced" open={open || hasError} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className="ws-advanced-copy">
-          <strong>All fees</strong>
-          <small>Entry, exit and instant withdrawal fees · cooldown</small>
-        </span>
-        <CaretDown size={14} aria-hidden="true" />
-      </summary>
-      <div className="ws-advanced-body">
-        {ADVANCED_GROUPS.map((group) => (
-          <fieldset key={group.title} className="ws-advanced-group">
-            <legend>{group.title}</legend>
-            <FeeRows rows={group.fields} values={values} set={set} errors={errors} t={t} />
-            {group.note && (
-              <p className="ws-note">
-                <Info size={14} aria-hidden="true" />
-                <span>{group.note}</span>
-              </p>
-            )}
-          </fieldset>
-        ))}
-      </div>
-    </details>
-  );
-}
-
-/**
- * Fee and limit fields as rows, like the indicative allocation: name and help on the left, a slider, then the exact
- * value in a small box. The slider and the box edit the same value.
- */
-function FeeRows({ rows, values, set, errors, t }: { rows: { key: string; help: string }[]; values: Values; set: (p: Values) => void; errors: Record<string, string>; t: StrategyTemplate }) {
-  return (
-    <div className="ws-fee-rows">
-      {rows.map(({ key, help }) => {
-        const f = t.fields.find((x) => x.key === key);
-        if (!f) return null;
-        const raw = values[key] ?? t.defaults[key];
-        const value = raw === "" || raw === undefined ? "" : Number(raw);
-        const min = f.min ?? 0;
-        const max = f.max ?? 100;
-        const unit = f.unit === "days" ? "days" : "%";
-        const id = `ws-${f.key}`;
-        const error = errors[key];
-        const fill = value === "" ? 0 : ((Number(value) - min) / (max - min)) * 100;
-        return (
-          <div key={key} className="ws-fee-row" data-invalid={!!error}>
-            <span className="ws-fee-name">
-              <label htmlFor={id}>{f.label}</label>
-              <small>{help} {min}–{max}{unit === "%" ? "%" : ` ${unit}`}.</small>
-            </span>
-            <input
-              className="ws-range"
-              type="range"
-              min={min}
-              max={max}
-              step={f.step ?? 0.1}
-              value={value === "" ? min : value}
-              aria-label={`${f.label} slider`}
-              style={{ ["--fill" as string]: `${Math.min(100, Math.max(0, fill))}%` }}
-              onChange={(e) => set({ [key]: Number(e.target.value) })}
-            />
-            <span className="ws-affix ws-affix-sm" data-invalid={!!error}>
-              <input id={id} type="number" inputMode="decimal" min={min} max={max} step={f.step} aria-invalid={!!error} value={value} onChange={(e) => set({ [key]: e.target.value === "" ? "" : Number(e.target.value) })} />
-              <span>{unit}</span>
-            </span>
-            {error && <span className="ws-fee-error"><ErrorText>{error}</ErrorText></span>}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 

@@ -5,6 +5,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./globals.css";
 import { AppProvider } from "@/components/provider";
+import { WalletWelcome } from "@/components/wallet-welcome";
 import { BRAND } from "@/brand";
 import { Anuphan, Geist, Geist_Mono } from "next/font/google";
 
@@ -30,7 +31,10 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth" className={`${sansFont.variable} ${monoFont.variable} ${brandFont.variable}`}>
       <body>
-        <AppProvider>{children}</AppProvider>
+        <AppProvider>
+          {children}
+          <WalletWelcome />
+        </AppProvider>
       </body>
     </html>
   );

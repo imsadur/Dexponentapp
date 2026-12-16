@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PERP_SYMBOLS, PERP_VENUES } from "./venues";
+import { FEE_POLICY } from "./fee-schedule";
 import { COOLDOWN_MAX_DAYS, COOLDOWN_MIN_DAYS, FEE_LIMITS_BPS, INSTANT_FEE_DEFAULT_PCT, INSTANT_FEE_MIN_PCT, bpsToPct, type VaultFeeKey } from "./fees";
 
 export type StrategyType = "INDEX" | "SPOT" | "PERPETUAL" | "DEGEN" | "REBALANCED" | "SUPER";
@@ -253,12 +254,15 @@ const common: Field[] = [
   { ...select("visibility", "Visibility", ["Public", "Private"]), help: "Shown to LPs on the DTF page." },
   select("risk", "Risk profile", ["Balanced", "Conservative", "Aggressive"]),
   number("assumedApr", "Assumed annual gross return", -80, 100, "%", true),
-  feeField("managementFee", "Management fee", "% / year"),
-  feeField("performanceFee", "Performance fee", "% of gains"),
+  // Dexponent policy caps these below the contract limit: 4% p.a. and 20% of profits.
+  { ...feeField("managementFee", "Management fee", "% / year"), max: FEE_POLICY.managementFee.hardMax, step: FEE_POLICY.managementFee.step },
+  { ...feeField("performanceFee", "Performance fee", "% of gains"), max: FEE_POLICY.performanceFee.hardMax, step: FEE_POLICY.performanceFee.step },
   feeField("entryFee", "Entry fee", "%"),
   feeField("exitFee", "Exit fee", "%"),
   { ...feeField("earlyExitFee", "Instant withdrawal fee", "%"), min: INSTANT_FEE_MIN_PCT },
   { ...number("cooldownDays", "Cooldown", COOLDOWN_MIN_DAYS, COOLDOWN_MAX_DAYS, "days", true), step: 1 },
+  { ...number("earlyWithdrawalFee", "Early withdrawal fee", 0, 5, "%", true), step: 0.05 },
+  { ...number("minHoldDays", "Minimum holding period", 0, 365, "days", true), step: 1 },
 ];
 const protocolOptions: Record<StrategyType, string[]> = {
   INDEX: ["Uniswap", "Aerodrome", "Jupiter"],
@@ -404,11 +408,18 @@ const baseDefaults: Values = {
   capacity: 1000000,
   visibility: "Public",
   risk: "Balanced",
-  managementFee: 1,
-  performanceFee: 10,
+  managementFee: FEE_POLICY.managementFee.default,
+  performanceFee: FEE_POLICY.performanceFee.default,
   entryFee: 0,
   exitFee: 0,
   earlyExitFee: INSTANT_FEE_DEFAULT_PCT,
+  earlyWithdrawalFee: 0,
+  minHoldDays: 0,
+  perfFrequency: "Quarterly",
+  hurdleOn: "false",
+  hurdleRate: 5,
+  catchUp: "false",
+  feeTiersOn: "false",
   cooldownDays: 7,
   allocationMethod: "Custom Weight",
   minWeight: 5,
@@ -614,7 +625,7 @@ const specs: TemplateSpec[] = [
       entry: "Funding above threshold",
       exit: "Funding below threshold",
       fundingThreshold: 0.02,
-      performanceFee: 20,
+      performanceFee: 15,
     },
   },
   {
@@ -652,7 +663,7 @@ const specs: TemplateSpec[] = [
       risk: "Aggressive",
       minWeight: 0,
       maxWeight: 100,
-      performanceFee: 20,
+      performanceFee: 15,
     },
   },
   {
@@ -705,7 +716,7 @@ const specs: TemplateSpec[] = [
       minWeight: 0,
       maxWeight: 100,
       rebalanceThreshold: 5,
-      performanceFee: 20,
+      performanceFee: 15,
     },
   },
   {
@@ -805,8 +816,8 @@ export function makeFarm(
     network: t.networks[0],
     values: {
       ...t.defaults,
-      // New DTFs start without a management fee; the manager can set one in Advanced settings.
-      managementFee: 0,
+      // Dexponent's recommended default; the manager sets it in the Fees section.
+      managementFee: FEE_POLICY.managementFee.default,
       tokenName: String(t.defaults.name ?? t.name),
       minDeposit: 100,
       launchNetworks: t.networks[0],

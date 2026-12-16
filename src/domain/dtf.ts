@@ -1,5 +1,6 @@
 import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
 import { indexHoldingWeights } from "./metrics";
+import { effectiveApprovedFee, existingReduction, scheduleOf, type FeeSchedule } from "./fee-schedule";
 
 /**
  * A public DTF (decentralised token fund) listing shown to LPs.
@@ -41,6 +42,12 @@ export type PublicDtf = {
   earlyExitFee?: number;
   /** Withdrawal cooldown (settlement time) in days, set by the DTF manager. */
   cooldownDays?: number;
+  /** Full fee schedule for new LPs (tiers, performance rules, early withdrawal). Catalogue DTFs have none. */
+  feeSchedule?: FeeSchedule;
+  /** The manager's investment thesis as rich text (HTML). Always sanitised before display. */
+  thesis?: string;
+  /** A management fee cut the manager applied to existing LPs too. */
+  feeReduction?: { rate: number; effectiveAt: string };
   /** Smallest deposit the manager accepts, in the base token. Unset = platform minimum. */
   minDeposit?: number;
   /** Takes directional (non-hedged) positions. Only meaningful for PERPETUAL. */
@@ -194,9 +201,12 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     trending: 100,
     managementFee: Number(farm.values.managementFee) || 0,
     performanceFee: Number(farm.values.performanceFee) || 0,
-    // One-time fees and holding period, when the Farm's config sets them (the builder doesn't yet).
-    entryFee: optionalNumber(farm.values.entryFee),
-    exitFee: optionalNumber(farm.values.exitFee),
+    // Entry and exit fees apply only once Dexponent approves them; until then LPs pay 0%.
+    entryFee: farm.values.entryFee === undefined ? undefined : effectiveApprovedFee(farm.values, "entryFee"),
+    exitFee: farm.values.exitFee === undefined ? undefined : effectiveApprovedFee(farm.values, "exitFee"),
+    feeSchedule: scheduleOf(farm.values),
+    thesis: typeof farm.values.thesis === "string" && farm.values.thesis.trim() ? farm.values.thesis : undefined,
+    feeReduction: existingReduction(farm.values) ?? undefined,
     earlyExitFee: optionalNumber(farm.values.earlyExitFee),
     cooldownDays: optionalNumber(farm.values.cooldownDays),
     minDeposit: Number(farm.values.minDeposit) > 0 ? Number(farm.values.minDeposit) : undefined,

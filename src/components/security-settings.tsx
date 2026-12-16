@@ -458,7 +458,7 @@ export function SecurityPanel() {
                 {device.name} <span className="sec-on">This device</span>
               </strong>
               <small>
-                Signed in with {app.session.method === "email" ? "email" : app.session.method === "mobile" ? "mobile" : app.session.method === "google" ? "Google" : "X"}
+                Signed in with {app.session.method === "email" ? "email" : app.session.method === "mobile" ? "mobile" : app.session.method === "google" ? "Google" : app.session.method === "wallet" ? "your wallet" : "X"}
                 {app.wallet ? ` · wallet ${shortAddress(app.wallet)}${isPreviewWallet(app.wallet) ? " (preview)" : ""}` : ""}
               </small>
             </span>
