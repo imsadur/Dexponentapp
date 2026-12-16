@@ -30,7 +30,7 @@ import { managerActivity } from "@/domain/manager-activity";
 import { venueByName } from "@/domain/venues";
 import { SWAP_HISTORY_EVENT, useApp } from "./provider";
 import { AssetIcon, EmptyState, NetworkIcon } from "./ui";
-import { DegenRiskAlert } from "./degen-risk";
+import { DegenTrade } from "./degen-trade";
 
 /**
  * Full-page manager tools for a live DTF: Spot trading (market buy, sell and swap) and Perp collateral bridge.
@@ -97,9 +97,17 @@ const TRADE_TABS: { id: TradeSide; label: string }[] = [
 ];
 type RunState = { phase: "idle" } | { phase: "pending" } | { phase: "done"; text: string } | { phase: "error"; text: string };
 
-export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId: string; openSide?: string | null; openAsset?: string | null }) {
+export function SpotSwap(props: { farmId: string; openSide?: string | null; openAsset?: string | null }) {
+  const app = useApp();
+  const farm = app.farms.find((f) => f.id === props.farmId);
+  // Degen DTFs trade with Buy / Sell orders (Market and Limit) and an order book, not a swap card.
+  if (farm?.type === "DEGEN") return <DegenTrade farm={farm} openSide={props.openSide} openAsset={props.openAsset} />;
+  return <SpotSwapCard {...props} />;
+}
+
+function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: string; openSide?: string | null; openAsset?: string | null }) {
   // Spot, Index and Degen DTFs trade here. Index and Degen trade only their own tokens, inside each indicative allocation cap.
-  const { app, farm } = useManagedFarm(farmId, "SPOT", "INDEX", "DEGEN", "REBALANCED", "SUPER");
+  const { app, farm } = useManagedFarm(farmId, "SPOT", "INDEX", "REBALANCED", "SUPER");
   const tokens = farm ? swapTokens(farm) : [];
   const base = farm ? String(farm.values.asset || "USDC") : "USDC";
   // Buy and Sell trade a market token against the DTF's base asset; Swap trades any pair.
@@ -204,7 +212,6 @@ export function SpotSwap({ farmId, openSide = null, openAsset = null }: { farmId
 
   return (
     <PageFrame farm={farm} title="Trade">
-      {farm.type === "DEGEN" && <DegenRiskAlert variant="trade" />}
       <section className="swap-card" aria-label="Trade">
         <div className="swap-card-top">
           {view === "history" ? (

@@ -146,7 +146,8 @@ export function indexWeights(farm: Farm) {
 export function indexHoldingWeights(farm: Farm): { asset: string; weight: number }[] {
   const base = String(farm.values.asset || "USDC");
   // Rebalanced DTFs can swap into tokens outside the allocation: report every stored balance.
-  const stored = farm.type === "REBALANCED" || farm.type === "SUPER" ? storedSpotBalances(farm) : null;
+  // Degen DTFs trade any Solana token, so they also hold tokens outside any allocation.
+  const stored = farm.type === "REBALANCED" || farm.type === "SUPER" || farm.type === "DEGEN" ? storedSpotBalances(farm) : null;
   const storedTotal = stored ? Object.values(stored).reduce((sum, v) => sum + Math.max(0, v), 0) : 0;
   if (stored && storedTotal > 0)
     return Object.entries(stored)

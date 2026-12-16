@@ -10,6 +10,7 @@ import {
   feeSplit,
   formatTimeLeft,
   instantLiquidity,
+  withdrawalGasUsd,
   PROCESSING_MS,
   isProcessing,
   isUrgent,
@@ -69,6 +70,15 @@ test("Standard pays exit + protocol fees; Instant adds the instant withdrawal fe
   // An unpublished fee: no quote rather than a guess
   assert.equal(withdrawalQuote(100, { ...fees, earlyExitFee: null }, "instant"), null);
   assert.ok(withdrawalQuote(100, { ...fees, earlyExitFee: null }, "standard"));
+});
+
+test("the estimated network fee comes off the approximate payout", () => {
+  const q = withdrawalQuote(1000, fees, "standard", withdrawalGasUsd("Base"))!;
+  assert.equal(q.gasUsd, 0.05);
+  assert.equal(q.netUsd, 993.95);
+  assert.equal(withdrawalQuote(1000, fees, "standard")!.gasUsd, 0);
+  // Never a negative payout
+  assert.equal(withdrawalQuote(0.01, fees, "instant", 5)!.netUsd, 0);
 });
 
 test("instant liquidity is the DTF's idle funds", () => {

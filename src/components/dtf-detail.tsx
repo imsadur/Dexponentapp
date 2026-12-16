@@ -44,7 +44,8 @@ import {
   type PublicDtf,
 } from "@/domain/dtf";
 import {
-  minDepositFor,
+  minDepositUnits,
+  unitPrice,
   applyDeposit,
   applyWithdraw,
   balanceOf,
@@ -55,7 +56,8 @@ import {
   redemption,
   withdrawError,
 } from "@/domain/dtf-portfolio";
-import { accruedFees, dueAtFor, instantLiquidity, withdrawalQuote, type WithdrawalKind, type WithdrawalRequest } from "@/domain/withdrawals";
+import { accruedFees, dueAtFor, instantLiquidity, withdrawalGasUsd, withdrawalQuote, type WithdrawalKind, type WithdrawalRequest } from "@/domain/withdrawals";
+import { WithdrawConfirmDialog } from "./withdraw-confirm";
 import {
   formatCount,
   formatDate,
@@ -91,6 +93,7 @@ import {
   DtfAge,
   UtilizationBar,
   tokenAmount,
+  usdAsToken,
   typeLabel,
 } from "./dtf-shared";
 import { useApp } from "./provider";
@@ -605,7 +608,7 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
           </div>
         </DetailGroup>
         <DetailGroup title="Terms">
-          <div><dt>Minimum deposit</dt><dd>{formatCount(minDepositFor(dtf.minDeposit))} {dtf.baseAsset}</dd></div>
+          <div><dt>Minimum deposit</dt><dd>{formatCount(minDepositUnits(dtf.baseAsset, dtf.minDeposit))} {dtf.baseAsset}</dd></div>
           {dtf.kycRequired && <div><dt>LP verification</dt><dd>KYC required</dd></div>}
           <div><dt><LabelTip label="Visibility">Set by the manager. Public DTFs are open to any LP; private DTFs are shared by the manager.</LabelTip></dt><dd>{dtf.visibility ?? "Public"}</dd></div>
         </DetailGroup>
@@ -798,7 +801,7 @@ function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
                     <td><code aria-label="LP wallet, masked">{maskAddress(item.wallet)}</code></td>
                     <td className="numeric">
                       <span className={item.type === "Deposit" ? "positive" : "negative"}>
-                        {item.type === "Deposit" ? "+" : "−"}{tokenAmount(item.amount, dtf.baseAsset)}
+                        {item.type === "Deposit" ? "+" : "−"}{usdAsToken(item.amount, dtf.baseAsset)}
                       </span>
                     </td>
                     <td className="numeric"><TxLink network={dtf.network} hash={item.hash} /></td>
@@ -953,7 +956,7 @@ function WithdrawSummary({
   cooldownDays: number;
   unlocks?: string;
 }) {
-  const quote = withdrawalQuote(amount, fees, kind);
+  const quote = withdrawalQuote(amount, fees, kind, withdrawalGasUsd(dtf.network));
   // Rate only, for the resting state before an amount is entered.
   const rate = withdrawalQuote(1, fees, kind);
   const asset = dtf.baseAsset;
@@ -978,11 +981,15 @@ function WithdrawSummary({
             {kind === "standard" ? " No instant withdrawal fee on Standard." : ""}
           </LabelTip>
         </dt>
-        <dd>{rate === null ? MISSING : show ? `${formatFeePct(quote.feePct)} · ${tokenAmount(quote.feeUsd, asset)}` : formatFeePct(rate.feePct)}</dd>
+        <dd>{rate === null ? MISSING : show ? `${formatFeePct(quote.feePct)} · ${usdAsToken(quote.feeUsd, asset)}` : formatFeePct(rate.feePct)}</dd>
       </div>
       <div>
-        <dt>You receive</dt>
-        <dd aria-live="polite">{show ? `≈ ${tokenAmount(quote.netUsd, asset)}` : MISSING}</dd>
+        <dt>
+          <LabelTip label="Approx. you get">
+            After exit, protocol{kind === "instant" ? ", instant withdrawal" : ""} and network fees. The final amount follows the share price when the withdrawal settles.
+          </LabelTip>
+        </dt>
+        <dd aria-live="polite">{show ? `≈ ${usdAsToken(quote.netUsd, asset)}` : MISSING}</dd>
       </div>
       <div>
         <dt>
@@ -1038,15 +1045,21 @@ export function TradeCard({
   // A missing NAV means the position cannot be priced: block withdrawals instead of treating it as $0.
   const priceMissing = heldValue === null;
   const held = heldValue ?? 0;
-  const amount = parseAmount(text);
+  // The LP types token units; everything priced (positions, fees, quotes) is in USD. 1:1 for stablecoins.
+  const rate = unitPrice(asset);
+  const dp = rate === 1 ? 2 : 4;
+  const units = parseAmount(text);
+  const amount = units * rate;
   const fees = useMemo(() => vaultFees(dtf), [dtf]);
   // Instant withdrawals are paid from the DTF's idle funds, so they can't exceed them.
   const liquidity = instantLiquidity(dtf.tvl, dtfUtilization(dtf));
-  const quote = mode === "withdraw" ? withdrawalQuote(amount, fees, kind) : null;
+  const gasUsd = withdrawalGasUsd(dtf.network);
+  const quote = mode === "withdraw" ? withdrawalQuote(amount, fees, kind, gasUsd) : null;
+  const [confirm, setConfirm] = useState<{ amount: number; kind: WithdrawalKind } | null>(null);
   const cooldownDays = Math.max(1, fees.cooldownDays ?? COOLDOWN_MAX_DAYS);
   const baseError =
     mode === "deposit"
-      ? depositError(amount, { balance, asset, min: dtf.minDeposit })
+      ? depositError(units, { balance, asset, min: dtf.minDeposit })
       : priceMissing
         ? "Price unavailable"
         : withdrawError(amount, held, { lockedUntil: position?.lockedUntil });
@@ -1065,7 +1078,8 @@ export function TradeCard({
   const depositFee = depositFeePct(fees);
   // Live estimate while typing; "—" for an empty or invalid amount.
   const shares = mode === "deposit" && !invalid ? estimateShares(amount, nav, fees) : null;
-  const pickBase = mode === "deposit" ? balance : held;
+  // In token units.
+  const pickBase = mode === "deposit" ? balance : held / rate;
   const verb = mode === "deposit" ? "Deposit" : kind === "instant" ? "Withdraw instantly" : "Request withdrawal";
 
   const [kycOpen, setKycOpen] = useState(false);
@@ -1077,11 +1091,11 @@ export function TradeCard({
   function onChange(raw: string) {
     const cleaned = raw.replace(/[^\d.]/g, "");
     const [whole, ...rest] = cleaned.split(".");
-    setText(rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole);
+    setText(rest.length ? `${whole}.${rest.join("").slice(0, dp)}` : whole);
   }
   function pick(fraction: number) {
-    const value = Math.floor(pickBase * fraction * 100) / 100;
-    setText(value > 0 ? value.toFixed(2) : "");
+    const value = Math.floor(pickBase * fraction * 10 ** dp) / 10 ** dp;
+    setText(value > 0 ? value.toFixed(dp) : "");
   }
   function submit() {
     if (error || pending) {
@@ -1093,19 +1107,24 @@ export function TradeCard({
       setKycOpen(true);
       return;
     }
+    // Withdrawals: show every charge and verify the LP before anything is recorded.
+    if (mode === "withdraw") {
+      setConfirm({ amount, kind });
+      return;
+    }
+    record("deposit", kind, amount);
+  }
+  function record(current: Mode, chosen: WithdrawalKind, value: number) {
     setPending(true);
-    const current = mode;
-    const chosen = kind;
-    const value = amount;
     timer.current = window.setTimeout(() => {
       try {
         const now = Date.now();
         const ref = demoHash(`${dtf.id}:${current}:${now}`);
         if (current === "deposit") {
           save(applyDeposit(portfolio, dtf, value, now, { nav, ref }));
-          app.notify({ kind: "success", title: "Deposit recorded", body: `${tokenAmount(value, asset)} · ${dtf.name}` });
+          app.notify({ kind: "success", title: "Deposit recorded", body: `${usdAsToken(value, asset)} · ${dtf.name}` });
         } else {
-          const q = withdrawalQuote(value, fees, chosen);
+          const q = withdrawalQuote(value, fees, chosen, gasUsd);
           const out = redemption(portfolio, dtf, value, now, nav);
           if (!q || !out || !app.wallet) throw new Error("unpriced");
           const instant = chosen === "instant";
@@ -1142,8 +1161,8 @@ export function TradeCard({
           }
           app.notify(
             instant
-              ? { kind: "success", title: "Ready to claim", body: `${tokenAmount(q.netUsd, asset)} is ready. Claim it to send it to your wallet · ${dtf.name}` }
-              : { kind: "success", title: "Withdrawal requested", body: `${tokenAmount(q.netUsd, asset)} arrives by ${formatDate(request.dueAt)} · ${dtf.name}` },
+              ? { kind: "success", title: "Ready to claim", body: `${usdAsToken(q.netUsd, asset)} is ready. Claim it to send it to your wallet · ${dtf.name}` }
+              : { kind: "success", title: "Withdrawal requested", body: `${usdAsToken(q.netUsd, asset)} arrives by ${formatDate(request.dueAt)} · ${dtf.name}` },
           );
         }
         onRecorded();
@@ -1193,7 +1212,7 @@ export function TradeCard({
           <span className="dtfd-wallet" title={mode === "deposit" ? "Wallet balance" : "Your position"}>
             <Wallet size={15} aria-hidden="true" />
             <span className="sr-only">{mode === "deposit" ? "Wallet balance" : "Your position"}</span>
-            {connected ? tokenAmount(mode === "deposit" ? balance : held, asset) : "—"}
+            {connected ? (mode === "deposit" ? tokenAmount(balance, asset) : usdAsToken(held, asset)) : "—"}
           </span>
           {connected && (
             <span className="dtfd-picks">
@@ -1208,7 +1227,7 @@ export function TradeCard({
             aria-label={`Amount of ${asset} to ${mode}`}
             inputMode="decimal"
             autoComplete="off"
-            placeholder="0.00"
+            placeholder={dp === 2 ? "0.00" : "0.0000"}
             value={text}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={(event) => event.key === "Enter" && submit()}
@@ -1266,6 +1285,26 @@ export function TradeCard({
         </p>
       </div>
       {kycOpen && <KycDialog dtfName={dtf.name} onClose={() => setKycOpen(false)} />}
+      {confirm && (() => {
+        const q = withdrawalQuote(confirm.amount, fees, confirm.kind, gasUsd);
+        if (!q) return null;
+        return (
+          <WithdrawConfirmDialog
+            dtfName={dtf.name}
+            asset={asset}
+            network={dtf.network}
+            kind={confirm.kind}
+            amount={confirm.amount}
+            quote={q}
+            cooldownDays={cooldownDays}
+            onClose={() => setConfirm(null)}
+            onConfirm={() => {
+              setConfirm(null);
+              record("withdraw", confirm.kind, confirm.amount);
+            }}
+          />
+        );
+      })()}
     </section>
   );
 }

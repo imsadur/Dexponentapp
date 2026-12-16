@@ -1,4 +1,5 @@
 import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
+import { indexHoldingWeights } from "./metrics";
 
 /**
  * A public DTF (decentralised token fund) listing shown to LPs.
@@ -108,7 +109,7 @@ export function dtfLongDescription(dtf: PublicDtf) {
   const held = dtf.assets.filter((a) => a !== dtf.baseAsset);
   const list = (held.length ? held : dtf.assets).join(", ");
   if (dtf.type === "DEGEN")
-    return `${dtf.name} swaps ${dtf.baseAsset} deposits into Solana tokens (${list}), including memecoins and new launches. These tokens are extremely volatile: they can lose most of their value within hours, and liquidity can disappear. You can lose your entire deposit. Each token has an indicative allocation the manager can't buy above.`;
+    return `${dtf.name} swaps ${dtf.baseAsset} deposits into Solana tokens (${list}), including memecoins and new launches. The manager can buy and sell any Solana token, so holdings change often. These tokens are extremely volatile: they can lose most of their value within hours, and liquidity can disappear. You can lose your entire deposit.`;
   if (dtf.type === "SUPER")
     return `${dtf.name} holds ${list} on Base at target weights set at launch. Its manager has full access: they can swap between supported tokens, rebalance back to the targets, and may also trade leveraged perpetual markets on Hyperliquid. Leverage can magnify losses, so your deposit can fall sharply as well as rise.`;
   if (dtf.type === "REBALANCED")
@@ -143,6 +144,10 @@ export function farmHoldings(farm: Farm): string[] {
   else if (farm.type === "SPOT") {
     const mix = Object.keys(v).filter((k) => k.startsWith("composition_")).map((k) => k.slice(12));
     assets = mix.length ? mix : [text("asset")];
+  } else if (farm.type === "DEGEN") {
+    // Degen DTFs pick no tokens at launch: list what they hold now (just the base asset before the first buy).
+    assets = indexHoldingWeights(farm).filter((h) => h.weight > 0.005).map((h) => h.asset);
+    if (!assets.length) assets = [text("asset") || "USDC"];
   } else assets = farm.allocations.map((a) => a.asset);
   return [...new Set(assets.filter(Boolean))];
 }
@@ -158,7 +163,9 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
   const lps = Number(farm.values.activeLps) || farm.lpPositions?.length || 0;
   const buffer = Number(farm.values.bufferPct);
   const weights =
-    isBasketType(farm.type)
+    farm.type === "DEGEN"
+      ? indexHoldingWeights(farm).filter((h) => h.weight > 0.005)
+      : isBasketType(farm.type)
       ? farm.allocations.map((a) => ({ asset: a.asset, weight: a.weight }))
       : farm.type === "SPOT"
         ? Object.keys(farm.values)

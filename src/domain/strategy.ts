@@ -189,7 +189,7 @@ const common: Field[] = [
     kind: "textarea",
     help: "The objective and source of return, in plain language.",
   },
-  select("asset", "Base token", ["USDC", "ETH", "WBTC"]),
+  select("asset", "Base token", ["USDC", "ETH", "WBTC", "SOL"]),
   number("capacity", "NAV capacity", 100, 100000000, "USD"),
   { ...select("visibility", "Visibility", ["Public", "Private"]), help: "Shown to LPs on the DTF page." },
   select("risk", "Risk profile", ["Balanced", "Conservative", "Aggressive"]),
@@ -579,17 +579,13 @@ const specs: TemplateSpec[] = [
     id: "solana-degen",
     name: "Solana Degen",
     type: "DEGEN",
-    description: "A basket of Solana memecoins and new tokens, traded by swapping on Jupiter.",
+    description: "Buy and sell any Solana token, from SOL to new memecoins, on Jupiter.",
     risk: "CRITICAL",
     assets: ["SOL", "BONK", "WIF", "POPCAT"],
     protocols: ["Jupiter"],
     networks: ["Solana"],
-    allocations: [
-      { asset: "SOL", weight: 40 },
-      { asset: "BONK", weight: 20 },
-      { asset: "WIF", weight: 20 },
-      { asset: "POPCAT", weight: 20 },
-    ],
+    // No token list at launch: a Degen DTF can trade any Solana token.
+    allocations: [],
     defaults: {
       assumedApr: 30,
       protocol: "Jupiter",
@@ -798,9 +794,8 @@ export function validateStrategy(
     errors.name = "Use 60 characters or fewer.";
   if (!t.networks.includes(network))
     errors.network = "This template is not available on this network.";
-  if (isBasketType(t.type)) {
-    if (t.type === "DEGEN" && allocations.length > DEGEN_MAX_ASSETS)
-      errors.allocations = `A Degen DTF can hold up to ${DEGEN_MAX_ASSETS} tokens.`;
+  // Degen DTFs pick no tokens up front: they can trade any Solana token, so there's no allocation to check.
+  if (isBasketType(t.type) && t.type !== "DEGEN") {
     if (t.type === "SUPER" && !farmFeatures({ type: t.type, values }).length)
       errors.features = "Turn on at least one manager feature.";
     if (t.type === "SUPER" && farmFeatures({ type: t.type, values }).includes("perps") && !(Number(values.leverage) >= 1 && Number(values.leverage) <= 10))

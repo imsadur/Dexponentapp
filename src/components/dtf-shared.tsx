@@ -1,5 +1,6 @@
 "use client";
 import { useId } from "react";
+import { toUnits, unitPrice } from "@/domain/dtf-portfolio";
 import { ageInDays, dtfUtilization, type PublicDtf } from "@/domain/dtf";
 import { formatPct, formatSignedPct, MISSING, toneOf } from "@/domain/format";
 import type { ReturnMetric } from "@/domain/position-metrics";
@@ -16,8 +17,16 @@ export const usd = (value: number, digits = 2) =>
 
 export const signedUsd = (value: number) => `${value < 0 ? "−" : "+"}${usd(Math.abs(value))}`;
 
-export const tokenAmount = (value: number, asset: string) =>
-  `${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${asset}`;
+/** An amount in token units: 2 decimals for stablecoins, up to 4 for tokens like SOL. */
+export const tokenAmount = (value: number, asset: string) => {
+  if (unitPrice(asset) === 1) return `${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${asset}`;
+  // Tiny SOL amounts (fees) keep two significant digits instead of rounding to 0.00.
+  const tiny = value !== 0 && Math.abs(value) < 0.001;
+  return `${value.toLocaleString("en-US", tiny ? { maximumSignificantDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${asset}`;
+};
+
+/** A USD amount shown in the deposit token (same number for stablecoins; converted for SOL). */
+export const usdAsToken = (usd: number, asset: string) => tokenAmount(toUnits(usd, asset), asset);
 
 export function DtfLogo({ dtf, size = "md" }: { dtf: PublicDtf; size?: "sm" | "md" | "lg" }) {
   const app = useApp();

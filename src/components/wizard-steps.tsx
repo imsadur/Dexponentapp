@@ -20,12 +20,14 @@ import {
   X,
   XLogo,
   IdentificationCard,
+  Sparkle,
 } from "@phosphor-icons/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
-import { DEGEN_MAX_ASSETS, DEGEN_TOKENS, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
-import { tokenChange, tokenPrice } from "@/domain/trading";
+import { FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
+import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
+import { DEPOSIT_TOKENS } from "@/domain/dtf-portfolio";
 import { DegenRiskAlert } from "./degen-risk";
 import {
   DTF_MAX_LEVERAGE,
@@ -117,7 +119,9 @@ export function detailsErrors(farm: Farm, values: Values): Record<string, string
   const errors: Record<string, string> = {};
   if (!parseNetworks(values.launchNetworks, farm.network).length) errors.network = "Pick at least one network.";
   const min = Number(values.minDeposit);
-  if (!Number.isFinite(min) || min < 1) errors.minDeposit = "Set a minimum deposit of at least $1.";
+  const stable = isStable(String(values.asset || "USDC"));
+  if (!Number.isFinite(min) || min < (stable ? 1 : 0.01))
+    errors.minDeposit = stable ? "Set a minimum deposit of at least $1." : `Set a minimum deposit of at least 0.01 ${String(values.asset)}.`;
   const cooldown = values.cooldownDays;
   if (cooldown !== undefined && cooldown !== "" && !Number.isInteger(Number(cooldown))) errors.cooldownDays = "Use whole days.";
   return errors;
@@ -613,7 +617,9 @@ export function DetailsStep({
           <PerpMarkets values={values} set={set} errors={errors} />
         ) : farm.type === "INDEX" ? (
           <IndexAssets values={values} allocations={allocations} change={change} set={set} errors={errors} t={t} />
-        ) : farm.type === "DEGEN" || farm.type === "REBALANCED" || farm.type === "SUPER" ? (
+        ) : farm.type === "DEGEN" ? (
+          <DegenAnyToken />
+        ) : farm.type === "REBALANCED" || farm.type === "SUPER" ? (
           <>
             {farm.type === "SUPER" && <SuperFeatures farm={farm} set={set} errors={errors} />}
             <TokenBasket kind={farm.type} allocations={allocations} change={change} errors={errors} />
@@ -628,6 +634,39 @@ export function DetailsStep({
         <div className="ws-grid-2">
           <div className="ws-field">
             <Label>Deposit token</Label>
+            {farm.type === "DEGEN" ? (
+              <>
+                <div className="ws-cards ws-deposit-tokens" role="radiogroup" aria-label="Deposit token">
+                  {DEPOSIT_TOKENS.map((token) => {
+                    const on = String(values.asset) === token;
+                    return (
+                      <button
+                        key={token}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        className={`ws-card ${on ? "selected" : ""}`}
+                        // Switching token resets the minimum to a sensible amount in that token.
+                        onClick={() => !on && set({ asset: token, minDeposit: token === "SOL" ? 0.1 : 10 })}
+                      >
+                        <AssetIcon symbol={token} size={30} />
+                        <span className="ws-card-copy">
+                          <strong>{token}</strong>
+                          <small>{TOKEN_NAMES[token]}</small>
+                        </span>
+                        <span className={`ws-check ${on ? "on" : ""}`} aria-hidden="true">{on && <Check size={12} weight="bold" />}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Help>
+                  {String(values.asset) === "SOL"
+                    ? "LPs deposit and withdraw SOL. Your DTF also trades from SOL. Its value in dollars moves with the SOL price."
+                    : "LPs deposit and withdraw USDC, a dollar stablecoin. Your DTF trades from USDC."}
+                </Help>
+              </>
+            ) : (
+            <>
             <div className="ws-card ws-static">
               <AssetIcon symbol={String(values.asset)} size={30} />
               <span className="ws-card-copy">
@@ -639,19 +678,21 @@ export function DetailsStep({
               </span>
             </div>
             <Help>Same token on every network.</Help>
+            </>
+            )}
           </div>
 
           <div className="ws-field">
             <Label htmlFor="ws-min-deposit">Minimum deposit</Label>
             <div className="ws-affix" data-invalid={!!errors.minDeposit}>
-              <span>$</span>
-              <input id="ws-min-deposit" type="number" min={1} aria-invalid={!!errors.minDeposit} value={values.minDeposit ?? ""} onChange={(e) => set({ minDeposit: e.target.value === "" ? "" : Number(e.target.value) })} />
+              {isStable(String(values.asset)) && <span>$</span>}
+              <input id="ws-min-deposit" type="number" min={isStable(String(values.asset)) ? 1 : 0.01} step="any" aria-invalid={!!errors.minDeposit} value={values.minDeposit ?? ""} onChange={(e) => set({ minDeposit: e.target.value === "" ? "" : Number(e.target.value) })} />
               <span>{String(values.asset)}</span>
             </div>
             <div className="ws-quick" role="group" aria-label="Quick amounts">
-              {[10, 100, 1000].map((n) => (
+              {(isStable(String(values.asset)) ? [10, 100, 1000] : [0.1, 1, 5]).map((n) => (
                 <button key={n} type="button" className={Number(values.minDeposit) === n ? "active" : ""} aria-pressed={Number(values.minDeposit) === n} onClick={() => set({ minDeposit: n })}>
-                  ${n.toLocaleString("en-US")}
+                  {isStable(String(values.asset)) ? `$${n.toLocaleString("en-US")}` : `${n} ${String(values.asset)}`}
                 </button>
               ))}
             </div>
@@ -717,7 +758,7 @@ export function DetailsStep({
   );
 }
 
-const TOKEN_NAMES: Record<string, string> = { USDC: "USD Coin", USDT: "Tether USD", ETH: "Ether", WBTC: "Wrapped Bitcoin" };
+const TOKEN_NAMES: Record<string, string> = { SOL: "Solana", USDC: "USD Coin", USDT: "Tether USD", ETH: "Ether", WBTC: "Wrapped Bitcoin" };
 
 function PerpMarkets({ values, set, errors }: { values: Values; set: (p: Values) => void; errors: Record<string, string> }) {
   // Markets across every picked venue; each market's venue max is the highest any picked venue allows.
@@ -952,16 +993,31 @@ function PairSummary({ ids }: { ids: string[] }) {
   );
 }
 
-/** Degen DTFs: every Solana token the manager can hold, shown up front, plus the indicative allocation of the ones picked. */
-/** Copy and token list per basket kind. Degen caps each token; Rebalanced treats weights as targets. */
+/**
+ * Degen DTFs pick no tokens up front: after launch the manager can buy and sell any token on Solana.
+ * A short, beginner-friendly note replaces the token picker.
+ */
+function DegenAnyToken() {
+  return (
+    <div className="ws-field">
+      <Label>Tokens</Label>
+      <div className="degen-any">
+        <span className="degen-any-icon" aria-hidden="true"><Sparkle size={20} /></span>
+        <div>
+          <strong>No need to pick tokens</strong>
+          <p>
+            Your DTF can buy and sell any token on Solana once it&apos;s live, from SOL to the newest memecoins. Just
+            launch it, then trade from your DTF dashboard whenever you spot an opportunity.
+          </p>
+        </div>
+      </div>
+      <Help>LPs see that this DTF can hold any Solana token. Prices of these tokens can swing a lot in minutes.</Help>
+    </div>
+  );
+}
+
+/** Copy and token list per basket kind. Rebalanced and Super treat weights as targets. */
 const BASKET = {
-  DEGEN: {
-    tokens: DEGEN_TOKENS,
-    max: DEGEN_MAX_ASSETS,
-    pickerHelp: "Every Solana token this DTF can hold. Tap to add or remove.",
-    weightHelp: "The most of the DTF each token can hold. You can hold less, but you can't buy above its cap. LPs see these caps.",
-    weightLabel: "Maximum weight",
-  },
   REBALANCED: {
     tokens: REBALANCED_TOKENS,
     max: REBALANCED_MAX_ASSETS,
@@ -1055,7 +1111,7 @@ function TokenBasket({ kind, allocations, change, errors }: { kind: keyof typeof
           <MagnifyingGlass size={14} aria-hidden="true" />
           <input type="search" placeholder="Search tokens" aria-label="Search tokens" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <div className="degen-tokens" role="group" aria-label={kind === "DEGEN" ? "Solana tokens" : "Base tokens"}>
+        <div className="degen-tokens" role="group" aria-label="Base tokens">
           {shown.map((t) => {
             const on = has(t);
             const change24 = tokenChange(t);

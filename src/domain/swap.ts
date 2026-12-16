@@ -1,4 +1,4 @@
-import { REBALANCED_TOKENS, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
+import { DEGEN_TOKENS, REBALANCED_TOKENS, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
 import { indexHoldingWeights, indexWeights, perpBalances, spotComposition } from "./metrics";
 import { logActivity } from "./manager-activity";
 import { tokenPrice } from "./trading";
@@ -39,7 +39,10 @@ export function swapTokens(farm: Farm) {
   // Rebalanced and Super DTFs can sell anything they hold and buy any supported Base token.
   if (isTargetBasket(farm.type))
     return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset), ...Object.keys(spotBalancesUsd(farm)), ...REBALANCED_TOKENS]));
-  // Index and Degen DTFs trade only their own tokens and their base asset.
+  // Degen DTFs can trade any Solana token (the preview lists the supported ones), plus anything they hold.
+  if (farm.type === "DEGEN")
+    return Array.from(new Set([String(farm.values.asset || "USDC"), ...DEGEN_TOKENS, ...farm.allocations.map((a) => a.asset), ...Object.keys(spotBalancesUsd(farm))]));
+  // Index DTFs trade only their own tokens and their base asset.
   if (isBasketType(farm.type)) return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset)]));
   return Array.from(new Set([...spotComposition(farm).assets.map((a) => a.asset), ...SWAP_TOKENS]));
 }
@@ -52,7 +55,8 @@ export type IndexCap = { asset: string; cap: number; current: number; after: num
  */
 export function indexCapCheck(farm: Farm, from: string, to: string, amountIn: number): IndexCap | null {
   // Rebalanced: the allocation is a target to rebalance back to, not a cap, so swaps aren't blocked.
-  if (!isBasketType(farm.type) || isTargetBasket(farm.type) || to === String(farm.values.asset || "USDC")) return null;
+  // Degen: no caps, any Solana token.
+  if (!isBasketType(farm.type) || isTargetBasket(farm.type) || farm.type === "DEGEN" || to === String(farm.values.asset || "USDC")) return null;
   const w = indexWeights(farm).find((x) => x.asset === to);
   const cap = w?.weight ?? 0;
   const current = w?.current ?? 0;

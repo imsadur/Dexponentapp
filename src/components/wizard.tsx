@@ -31,6 +31,7 @@ import {
 } from "@/domain/strategy";
 import { deploymentAdapter } from "@/adapters/deployment";
 import { deployDemoFarm } from "@/domain/farm-actions";
+import { isStable } from "@/domain/trading";
 import { farmDetailHref } from "@/domain/routes";
 import { useApp } from "./provider";
 import { accessRequestHref, LaunchGate, readyToLaunch } from "./launch-gate";
@@ -819,17 +820,22 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
             ],
           };
   const sections: ReviewSection[] = [market];
-  if (isBasketType(farm.type))
-  if (farm.type === "SUPER")
-    sections.push({
-      title: "Manager features",
-      step: 2,
-      rows: [
-        R("Turned on", farmFeatures(farm).map((f) => FEATURE_LABELS[f].title).join(" · ") || "None"),
-        ...(farmFeatures(farm).includes("perps") ? [R("Max perp leverage", `${Number(farm.values.leverage) || 1}× on Hyperliquid`)] : []),
-      ],
-    });
-    sections.push({ title: "Indicative allocation", step: 2, rows: allocations.map((a) => R(a.asset, farm.type === "REBALANCED" || farm.type === "SUPER" ? `Target ${a.weight}%` : `Up to ${a.weight}%`)) });
+  if (isBasketType(farm.type)) {
+    if (farm.type === "SUPER")
+      sections.push({
+        title: "Manager features",
+        step: 2,
+        rows: [
+          R("Turned on", farmFeatures(farm).map((f) => FEATURE_LABELS[f].title).join(" · ") || "None"),
+          ...(farmFeatures(farm).includes("perps") ? [R("Max perp leverage", `${Number(farm.values.leverage) || 1}× on Hyperliquid`)] : []),
+        ],
+      });
+    sections.push(
+      farm.type === "DEGEN"
+        ? { title: "Tokens", step: 2, rows: [R("Can trade", "Any Solana token · via Jupiter")] }
+        : { title: "Indicative allocation", step: 2, rows: allocations.map((a) => R(a.asset, farm.type === "REBALANCED" || farm.type === "SUPER" ? `Target ${a.weight}%` : `Up to ${a.weight}%`)) },
+    );
+  }
   const sizing: ReviewSection = {
     title: farm.type === "PERPETUAL" ? "Leverage" : "Capital",
     step: 2,
@@ -857,8 +863,8 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
     title: "Deposits & fees",
     step: 2,
     rows: [
-      R("Base token", String(v.asset)),
-      R("Minimum deposit", v.minDeposit === undefined || v.minDeposit === "" ? "—" : `$${Number(v.minDeposit).toLocaleString("en-US")}`),
+      R("Deposit token", String(v.asset)),
+      R("Minimum deposit", v.minDeposit === undefined || v.minDeposit === "" ? "—" : isStable(String(v.asset || "USDC")) ? `$${Number(v.minDeposit).toLocaleString("en-US")}` : `${Number(v.minDeposit).toLocaleString("en-US")} ${String(v.asset)}`),
       ...pick([
         ["Performance fee", "performanceFee"],
         ["Management fee", "managementFee"],

@@ -7274,9 +7274,9 @@ a.dtfd-ca:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
 .positions-dtf small > span { margin: 0; }
 .positions-dtf .strategy-tag { text-transform: uppercase; font-size: 9px; }
 .positions-chain { display: inline-flex; }
-.positions-pill { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 10px; font-weight: 600; white-space: nowrap; }
-.positions-pill.own { border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
-.positions-pill.amber { border-color: color-mix(in srgb, var(--warning) 45%, transparent); color: var(--warning); }
+.positions-pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px; background: var(--surface-elevated); color: var(--text-muted); font-size: 10px; font-weight: 500; white-space: nowrap; }
+.positions-pill.own { background: color-mix(in srgb, var(--accent) 10%, transparent); color: color-mix(in srgb, var(--accent) 80%, var(--text-muted)); }
+.positions-pill.amber { background: color-mix(in srgb, var(--warning) 10%, transparent); color: color-mix(in srgb, var(--warning) 80%, var(--text-muted)); }
 .positions-status { font-size: 11px; }
 .positions-status.mint { color: var(--text-muted); }
 .positions-status.amber { color: var(--warning); }
@@ -10311,4 +10311,139 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
   .positions-table tr { position: relative; }
   .positions-table td.positions-actions { position: absolute; top: 10px; right: 10px; width: auto; }
   .positions-table td[data-label="DTF"] { padding-right: 40px; }
+}
+
+/* Withdrawal confirmation: separate charges, approximate payout, then verification. */
+.modal.wd-confirm { width: min(440px, calc(100% - 32px)); }
+.wd-confirm-lead { margin: 0 0 14px; color: var(--text-secondary); font-size: 14px; }
+.wd-confirm-lead strong { color: var(--text-primary); font-weight: 600; }
+.wd-confirm-rows { display: grid; gap: 10px; margin: 0; padding: 14px; border-radius: 12px; background: var(--surface-elevated); }
+.wd-confirm-rows > div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.wd-confirm-rows dt { color: var(--text-secondary); }
+.wd-confirm-rows dt small { margin-left: 4px; color: var(--text-muted); font-size: 12px; }
+.wd-confirm-rows dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.wd-confirm-total { margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--border); }
+.wd-confirm-rows .wd-confirm-total dt { color: var(--text-primary); font-weight: 600; }
+.wd-confirm-total dd { font-size: 16px; font-weight: 600; }
+.wd-confirm-note { margin: 12px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.wd-confirm-preview { margin: 10px 0 0; color: var(--text-muted); font-size: 12px; }
+.wd-confirm-preview strong { color: var(--text-primary); font-family: var(--font-code); letter-spacing: .08em; }
+.wd-confirm .sec-passkey-btn { width: 100%; margin-top: 10px; }
+.wd-confirm .field-error { margin: 10px 0 0; }
+.wd-confirm .sec-fine { margin-top: 12px; }
+.wd-confirm .sec-code-form .field { width: 100%; }
+
+/* Degen DTF wizard: no token picking, any Solana token. */
+.degen-any { display: flex; align-items: flex-start; gap: 14px; padding: 16px; border-radius: 14px; background: var(--surface-elevated); }
+.degen-any-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--accent-dim); color: var(--accent); }
+.degen-any strong { display: block; font-size: 15px; font-weight: 600; }
+.degen-any p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+@media (max-width: 560px) { .degen-any { flex-direction: column; } }
+
+/* Degen trading terminal: tokens · order book · Buy/Sell ticket, then open orders. */
+.dgx-page { display: grid; gap: 16px; width: 100%; max-width: 1280px; margin: 0 auto; padding-bottom: 32px; }
+.dgx-grid { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(300px, 360px); grid-template-areas: "tokens market market" "tokens book ticket"; gap: 12px; align-items: start; }
+.dgx-tokens { grid-area: tokens; }
+.dgx-market { grid-area: market; }
+.dgx-book { grid-area: book; }
+.dgx-ticket { grid-area: ticket; }
+.dgx-market .dgx-market-head { padding: 0; }
+.dgx-panel { display: grid; gap: 10px; align-content: start; padding: 14px; border-radius: 16px; background: var(--surface); min-width: 0; }
+.dgx-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dgx-panel-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.dgx-panel-head small { color: var(--text-muted); font-size: 12px; }
+.dgx-search { display: block; }
+.dgx-search > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+.dgx-search > input { width: 100%; min-height: 36px; padding: 0 12px 0 34px; border: 0; border-radius: 10px; background: var(--surface-elevated); color: var(--text-primary); font: inherit; font-size: 13px; }
+.dgx-token-cols, .dgx-token-list button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 64px; align-items: center; gap: 8px; }
+.dgx-token-cols { grid-template-columns: minmax(0, 1fr) auto 64px; padding: 0 8px; color: var(--text-muted); font-size: 11px; }
+.dgx-token-cols span:not(:first-child) { text-align: right; }
+.dgx-token-list { display: grid; gap: 2px; max-height: 560px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.dgx-token-list button { width: 100%; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: right; cursor: pointer; }
+.dgx-token-list button:hover { background: var(--surface-elevated); }
+.dgx-token-list button[aria-pressed="true"] { background: var(--accent-dim); }
+.dgx-token-name { display: grid; min-width: 0; text-align: left; }
+.dgx-token-name strong { font-weight: 600; }
+.dgx-token-name small { color: var(--text-muted); font-size: 11px; }
+.dgx-market-head { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; }
+.dgx-market-head > div:nth-child(2) { display: grid; }
+.dgx-market-head strong { font-size: 16px; font-weight: 600; }
+.dgx-market-head strong span { color: var(--text-muted); font-weight: 500; }
+.dgx-market-head small { color: var(--text-muted); font-size: 12px; }
+.dgx-market-price { display: grid; margin-left: auto; text-align: right; }
+.dgx-market-price strong { font-size: 18px; }
+.dgx-ob { display: grid; gap: 1px; font-size: 12px; }
+.dgx-ob-cols, .dgx-ob-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; padding: 4px 8px; }
+.dgx-ob-cols { color: var(--text-muted); font-size: 11px; }
+.dgx-ob-cols span:not(:first-child), .dgx-ob-row span:not(:first-child) { text-align: right; }
+.dgx-ob-row { position: relative; border: 0; border-radius: 4px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.dgx-ob-row:hover { background: var(--surface-elevated); }
+.dgx-ob-row > span { position: relative; z-index: 1; }
+.dgx-ob-row i { position: absolute; inset: 0 0 0 auto; border-radius: 4px; opacity: .12; }
+.dgx-ob-row.ask i { background: var(--danger); }
+.dgx-ob-row.bid i { background: var(--success); }
+.dgx-ob-row.ask span:first-child { color: var(--danger); }
+.dgx-ob-row.bid span:first-child { color: var(--success); }
+.dgx-ob-mid { display: flex; align-items: baseline; justify-content: space-between; padding: 8px; }
+.dgx-ob-mid strong { font-size: 15px; }
+.dgx-ob-mid small { color: var(--text-muted); font-size: 11px; }
+.dgx-hint { margin: 0; color: var(--text-muted); font-size: 11px; }
+.dgx-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface-elevated); }
+.dgx-sides button { min-height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.dgx-sides button.buy[aria-selected="true"] { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+.dgx-sides button.sell[aria-selected="true"] { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.dgx-types { display: flex; gap: 16px; }
+.dgx-types button { padding: 4px 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.dgx-types button[aria-checked="true"] { border-bottom-color: var(--accent); color: var(--text-primary); }
+.dgx-type-help { margin: -4px 0 0; color: var(--text-muted); font-size: 12px; }
+.dgx-input { display: grid; gap: 6px; }
+.dgx-input > span:first-child { display: flex; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.dgx-input > span:first-child small { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11px; }
+.dgx-input-box { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--surface-elevated); box-shadow: inset 0 0 0 1px transparent; }
+.dgx-input-box:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.dgx-input-box.invalid { box-shadow: inset 0 0 0 1px var(--danger); }
+.dgx-input-box input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text-primary); font-family: var(--font-code); font-size: 15px; outline: none; }
+.dgx-input-box em { color: var(--text-muted); font-size: 12px; font-style: normal; font-weight: 600; }
+.dgx-input-box button { padding: 3px 8px; border: 0; border-radius: 6px; background: var(--surface); color: var(--accent); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.dgx-pcts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.dgx-pcts button, .dgx-slip button { min-height: 28px; border: 0; border-radius: 8px; background: var(--surface-elevated); color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.dgx-pcts button:hover:not(:disabled) { color: var(--text-primary); }
+.dgx-pcts button:disabled { opacity: .5; cursor: not-allowed; }
+.dgx-details { display: grid; gap: 8px; margin: 4px 0 0; font-size: 12px; }
+.dgx-details > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dgx-details dt { color: var(--text-muted); }
+.dgx-details dd { margin: 0; text-align: right; }
+.dgx-slip { display: flex; gap: 4px; }
+.dgx-slip button { min-height: 24px; padding: 0 8px; }
+.dgx-slip button[aria-pressed="true"] { background: var(--accent-dim); color: var(--accent); }
+.dgx-note { display: flex; gap: 6px; margin: 0; color: var(--text-secondary); font-size: 12px; }
+.dgx-note svg { flex: none; margin-top: 1px; color: var(--accent); }
+.dgx-ticket .swap-cta { min-height: 48px; border-radius: 12px; font-size: 15px; }
+.dgx-ticket .swap-cta.buy:not(:disabled) { background: var(--success); }
+.dgx-tabs { display: flex; gap: 18px; }
+.dgx-tabs button { padding: 4px 0 8px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.dgx-tabs button span { color: var(--text-muted); font-weight: 500; }
+.dgx-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text-primary); }
+.dgx-table-wrap { overflow-x: auto; }
+.dgx-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dgx-table th { padding: 8px 10px; color: var(--text-muted); font-size: 11px; font-weight: 600; text-align: left; white-space: nowrap; }
+.dgx-table td { padding: 10px; border-top: 1px solid var(--border-soft); white-space: nowrap; }
+.dgx-table td:last-child { text-align: right; }
+.dgx-cell-token { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.dgx-history { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.dgx-history li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 4px; border-top: 1px solid var(--border-soft); font-size: 13px; }
+.dgx-history li > div { display: grid; }
+.dgx-history small, .dgx-history time { color: var(--text-muted); font-size: 12px; }
+.dgx-empty { margin: 0; padding: 14px 4px; color: var(--text-muted); font-size: 13px; }
+@media (max-width: 1100px) {
+  .dgx-grid { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); grid-template-areas: "tokens tokens" "market market" "book ticket"; }
+  .dgx-token-list { display: flex; max-height: none; overflow-x: auto; gap: 6px; }
+  .dgx-token-list li { flex: none; }
+  .dgx-token-list button { grid-template-columns: 24px auto auto; background: var(--surface-elevated); }
+  .dgx-token-list button > span:nth-child(3) { display: none; }
+  .dgx-token-name small { display: none; }
+  .dgx-token-cols { display: none; }
+}
+@media (max-width: 760px) {
+  .dgx-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tokens" "market" "ticket" "book"; }
 }

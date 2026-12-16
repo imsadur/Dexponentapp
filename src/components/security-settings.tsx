@@ -107,7 +107,7 @@ const fromB64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").repl
 const randomBytes = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const passkeysSupported = () => typeof window !== "undefined" && "PublicKeyCredential" in window && Boolean(navigator.credentials);
 
-async function assertPasskey(ids: string[]): Promise<string | null> {
+export async function assertPasskey(ids: string[]): Promise<string | null> {
   const cred = (await navigator.credentials.get({
     publicKey: { challenge: randomBytes(32), allowCredentials: ids.map((id) => ({ type: "public-key" as const, id: fromB64url(id) })), userVerification: "preferred", timeout: 60_000 },
   })) as PublicKeyCredential | null;

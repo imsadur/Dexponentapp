@@ -25,10 +25,10 @@ import { useMemo, useState, type ReactNode } from "react";
 import { hasFeature, isBasketType, protocolsOf, isTargetBasket, type Farm } from "@/domain/strategy";
 import { INDICATIVE_NOTE, cleanTicker, demoAddress, dtfFromFarm, dtfHistory, dtfStats, explorerUrl, tickerFromName, txExplorerUrl } from "@/domain/dtf";
 import { formatCount, formatSignedPct, formatSignedUsd, formatUsdCompact, MISSING, toneOf } from "@/domain/format";
-import { indexWeights, spotComposition } from "@/domain/metrics";
+import { indexHoldingWeights, indexWeights, spotComposition } from "@/domain/metrics";
 import { farmSwapHref, farmTradeHref, strategyHref } from "@/domain/routes";
 import { applyRebalance, rebalancePlan } from "@/domain/swap";
-import { findPerpetualMarket, marketPair, placeDemoOrder } from "@/domain/trading";
+import { findPerpetualMarket, marketPair, placeDemoOrder, tokenChange } from "@/domain/trading";
 import { DTF_MAX_LEVERAGE, linkLabel, parseLinks, parseMarkets, parseNetworks, venueByName } from "@/domain/venues";
 import {
   activityFeed,
@@ -988,10 +988,74 @@ function DtfPairs({ farm }: { farm: Farm }) {
 }
 
 export function AssetsTab({ farm }: { farm: Farm }) {
+  if (farm.type === "DEGEN") return <DegenHoldings farm={farm} />;
   if (isTargetBasket(farm.type)) return <RebalancedAllocation farm={farm} />;
   if (isBasketType(farm.type)) return <IndexAllocation farm={farm} />;
   if (farm.type === "PERPETUAL") return <DtfPairs farm={farm} />;
   return <SpotHoldingsSummary farm={farm} />;
+}
+
+/** Degen DTFs: what the DTF holds right now. No caps or targets: it can buy and sell any Solana token. */
+function DegenHoldings({ farm }: { farm: Farm }) {
+  const base = String(farm.values.asset || "USDC");
+  const rows = indexHoldingWeights(farm)
+    .filter((r) => r.weight > 0.005)
+    .sort((a, b) => (a.asset === base ? 1 : b.asset === base ? -1 : b.weight - a.weight));
+  return (
+    <section className="dtfw-section">
+      <div className="dtfw-section-head">
+        <div>
+          <h2>Holdings</h2>
+          <p>This DTF can buy and sell any Solana token. Whatever isn&apos;t in a token stays in {base}.</p>
+        </div>
+        <Link className="button small primary" href={farmSwapHref(farm.id)}>
+          <ArrowsLeftRight size={14} /> Trade
+        </Link>
+      </div>
+      <div className="panel dtfw-table-wrap">
+        <table className="dtfw-table">
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Value</th>
+              <th>Share of NAV</th>
+              <th>24h</th>
+              <th><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const isBase = r.asset === base;
+              const ch = tokenChange(r.asset);
+              return (
+                <tr key={r.asset}>
+                  <td><span className="dtfw-market"><AssetIcon symbol={r.asset} size={22} /><strong>{r.asset}</strong></span></td>
+                  <td className="mono">{formatUsdCompact((r.weight / 100) * farm.tvl)}</td>
+                  <td className="mono">{r.weight.toFixed(1)}%</td>
+                  <td className={`mono ${isBase ? "" : toneOf(ch) ?? ""}`}>{isBase ? "—" : formatSignedPct(ch)}</td>
+                  <td>
+                    {isBase ? (
+                      <span className="dtfw-row-note">Base asset</span>
+                    ) : (
+                      <span className="dtfw-row-actions">
+                        <Link className="button small dtfw-buy" href={farmSwapHref(farm.id, { side: "buy", asset: r.asset })} aria-label={`Buy ${r.asset}`}>Buy</Link>
+                        <Link className="button small dtfw-sell" href={farmSwapHref(farm.id, { side: "sell", asset: r.asset })} aria-label={`Sell ${r.asset}`}>Sell</Link>
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rows.length <= 1 && (
+        <p className="dtfw-note">
+          <Info size={14} aria-hidden="true" /> No tokens yet. Open Trade to buy your first Solana token.
+        </p>
+      )}
+    </section>
+  );
 }
 
 const ALLOCATION_COLORS = ["#f5a524", "#818cf8", "#f472b6", "#5fd0ae", "#61a5fa", "#f97362"];

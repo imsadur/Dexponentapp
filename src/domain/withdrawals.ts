@@ -75,8 +75,18 @@ export type WithdrawalQuote = {
   parts: { label: string; pct: number }[];
   feePct: number;
   feeUsd: number;
+  /** Estimated network (gas) fee for the payout transaction, deducted from it. */
+  gasUsd: number;
   netUsd: number;
 };
+
+/**
+ * Estimated network fee to pay a withdrawal out, in USD. Simulated: real gas is quoted by the
+ * network when the payout is sent and changes with congestion.
+ */
+export function withdrawalGasUsd(network: string): number {
+  return network === "Solana" ? 0.01 : 0.05;
+}
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 const pctRound = (n: number) => Math.round(n * 100) / 100;
@@ -85,7 +95,7 @@ const pctRound = (n: number) => Math.round(n * 100) / 100;
  * What the LP pays and receives. Exit and protocol fees apply to every withdrawal; Instant adds the
  * instant withdrawal fee (the vault's early-exit fee). Null when the amount is invalid or a fee isn't published.
  */
-export function withdrawalQuote(amount: number, fees: VaultFees, kind: WithdrawalKind): WithdrawalQuote | null {
+export function withdrawalQuote(amount: number, fees: VaultFees, kind: WithdrawalKind, gasUsd = 0): WithdrawalQuote | null {
   if (!Number.isFinite(amount) || amount <= 0) return null;
   const parts = [
     { label: "Exit fee", pct: fees.exitFee },
@@ -96,7 +106,8 @@ export function withdrawalQuote(amount: number, fees: VaultFees, kind: Withdrawa
   const known = parts as { label: string; pct: number }[];
   const feePct = pctRound(known.reduce((sum, p) => sum + p.pct, 0));
   const feeUsd = cents((amount * feePct) / 100);
-  return { kind, parts: known, feePct, feeUsd, netUsd: cents(amount - feeUsd) };
+  const gas = cents(Math.max(0, gasUsd));
+  return { kind, parts: known, feePct, feeUsd, gasUsd: gas, netUsd: Math.max(0, cents(amount - feeUsd - gas)) };
 }
 
 /** Funds the DTF can pay out right now: its idle balance. Instant withdrawals above this aren't possible. */

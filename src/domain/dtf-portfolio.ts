@@ -5,6 +5,22 @@
  * every figure from here as simulated.
  */
 
+import { isStable, tokenPrice } from "./trading";
+
+/**
+ * Deposit tokens: positions, ledgers and withdrawal amounts are kept in USD; wallet balances are kept in token
+ * units. Stablecoins convert 1:1, so nothing changes for USDC DTFs. SOL converts at its reference price (preview data).
+ */
+export const DEPOSIT_TOKENS = ["USDC", "SOL"] as const;
+export const unitPrice = (asset: string) => (isStable(asset) ? 1 : tokenPrice(asset) ?? 1);
+const roundUnits = (n: number, asset: string) => (unitPrice(asset) === 1 ? cents(n) : Math.round(n * 1e6) / 1e6);
+/** Token units for a USD amount. */
+export const toUnits = (usd: number, asset: string) => usd / unitPrice(asset);
+/** USD for an amount of token units. */
+export const toUsd = (units: number, asset: string) => units * unitPrice(asset);
+/** Smallest deposit in token units: $10 floor for stablecoins, 0.05 for SOL-like tokens. */
+export const minDepositUnits = (asset: string, dtfMin?: number) => (unitPrice(asset) === 1 ? minDepositFor(dtfMin) : Math.max(0.05, dtfMin ?? 0));
+
 export type DtfPosition = {
   /** Net amount deposited (deposits minus the cost share of withdrawals). */
   costBasis: number;
@@ -36,7 +52,7 @@ export type DtfPortfolio = {
   ledger: LedgerEntry[];
 };
 
-export const DEMO_BALANCES: Record<string, number> = { USDC: 25_000, USDT: 10_000 };
+export const DEMO_BALANCES: Record<string, number> = { USDC: 25_000, USDT: 10_000, SOL: 40 };
 export const MIN_DEPOSIT = 10;
 
 export const portfolioKey = (identifier: string) => `fm:dtf-portfolio:${identifier.toLowerCase()}`;
@@ -121,8 +137,9 @@ export function parseAmount(text: string) {
 /** The DTF's own minimum when the manager set one, never below the platform minimum. */
 export const minDepositFor = (dtfMin?: number) => Math.max(MIN_DEPOSIT, dtfMin ?? 0);
 
+/** `amount`, `balance` and `min` are in token units. */
 export function depositError(amount: number, { balance, asset, min }: { balance: number; asset: string; min?: number }) {
-  const minimum = minDepositFor(min);
+  const minimum = minDepositUnits(asset, min);
   if (!Number.isFinite(amount) || amount <= 0) return "Enter an amount";
   if (amount < minimum) return `Minimum ${minimum.toLocaleString("en-US")} ${asset}`;
   if (amount > balance) return `Insufficient ${asset} balance`;
@@ -185,7 +202,8 @@ export function applyDeposit(portfolio: DtfPortfolio, dtf: DtfRef, amount: numbe
   return {
     ...portfolio,
     ledger: [...portfolio.ledger, entry(dtf.id, "deposit", amount, opts.nav, now, opts.ref)],
-    balances: { ...portfolio.balances, [dtf.baseAsset]: cents(balanceOf(portfolio, dtf.baseAsset) - amount) },
+    // `amount` is USD; the wallet pays it in the deposit token.
+    balances: { ...portfolio.balances, [dtf.baseAsset]: roundUnits(balanceOf(portfolio, dtf.baseAsset) - toUnits(amount, dtf.baseAsset), dtf.baseAsset) },
     positions: {
       ...portfolio.positions,
       [dtf.id]: {
@@ -238,7 +256,7 @@ export function applyWithdraw(portfolio: DtfPortfolio, dtf: DtfRef, amount: numb
       ...(current.shares !== undefined ? { shares: current.shares * (remaining / value) } : {}),
     };
   return {
-    balances: opts.credit === false ? portfolio.balances : { ...portfolio.balances, [dtf.baseAsset]: cents(balanceOf(portfolio, dtf.baseAsset) + received) },
+    balances: opts.credit === false ? portfolio.balances : { ...portfolio.balances, [dtf.baseAsset]: roundUnits(balanceOf(portfolio, dtf.baseAsset) + toUnits(received, dtf.baseAsset), dtf.baseAsset) },
     positions,
     realized: cents(portfolio.realized + received - costOut),
     ledger: [...portfolio.ledger, entry(dtf.id, "withdraw", received, opts.nav, now, opts.ref)],
@@ -246,9 +264,10 @@ export function applyWithdraw(portfolio: DtfPortfolio, dtf: DtfRef, amount: numb
 }
 
 /** Pays a settled withdrawal into the wallet balance. */
-export const creditBalance = (portfolio: DtfPortfolio, asset: string, amount: number): DtfPortfolio => ({
+/** Pays `usd` into the wallet in `asset` units. */
+export const creditBalance = (portfolio: DtfPortfolio, asset: string, usd: number): DtfPortfolio => ({
   ...portfolio,
-  balances: { ...portfolio.balances, [asset]: cents(balanceOf(portfolio, asset) + amount) },
+  balances: { ...portfolio.balances, [asset]: roundUnits(balanceOf(portfolio, asset) + toUnits(usd, asset), asset) },
 });
 
 /**

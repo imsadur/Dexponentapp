@@ -455,8 +455,8 @@ function LpView({
                         {r.yourDtf && <span className="positions-pill own">Your DTF</span>}
                         {r.closed && <span className="positions-pill">Closed</span>}
                         {r.lockedUntil && <span className="positions-pill amber">Locked until {shortDate(r.lockedUntil)}</span>}
-                        {pendingByDtf.has(r.dtf.id) && <span className="positions-pill amber">Withdrawing {formatUsd(pendingByDtf.get(r.dtf.id)!)}</span>}
-                        {claimableByDtf.has(r.dtf.id) && <span className="positions-pill own">Ready to claim {formatUsd(claimTotal(r.dtf.id))}</span>}
+                        {pendingByDtf.has(r.dtf.id) && <span className="positions-pill amber">Withdrawing</span>}
+                        {claimableByDtf.has(r.dtf.id) && <span className="positions-pill own">Ready to claim</span>}
                       </DtfCell>
                     </td>
                     <td className="numeric" data-label="Value">

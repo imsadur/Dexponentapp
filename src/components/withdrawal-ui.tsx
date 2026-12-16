@@ -30,7 +30,7 @@ import {
   type WithdrawalKind,
   type WithdrawalRequest,
 } from "@/domain/withdrawals";
-import { tokenAmount } from "./dtf-shared";
+import { usdAsToken } from "./dtf-shared";
 import { useApp } from "./provider";
 import { LabelTip, Modal } from "./ui";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
@@ -117,8 +117,8 @@ export function WithdrawOptions({
       {kind === "instant" && (
         <p className={`wd-options-note ${overLiquidity ? "warn" : ""}`}>
           {overLiquidity
-            ? <>Only {tokenAmount(liquidity, asset)} can be paid instantly right now. Lower the amount or choose Standard.</>
-            : <>Paid now from the DTF&apos;s idle funds ({tokenAmount(liquidity, asset)} available).</>}
+            ? <>Only {usdAsToken(liquidity, asset)} can be paid instantly right now. Lower the amount or choose Standard.</>
+            : <>Paid now from the DTF&apos;s idle funds ({usdAsToken(liquidity, asset)} available).</>}
         </p>
       )}
     </fieldset>
@@ -170,7 +170,7 @@ export function LpWithdrawalItem({
     <li className={`wd-item ${ready ? "ready" : ""}`}>
       <div className="wd-item-head">
         <div>
-          <strong>{tokenAmount(r.netUsd, r.asset)}</strong>
+          <strong>{usdAsToken(r.netUsd, r.asset)}</strong>
           {showDtf && <span className="wd-item-dtf">{r.dtfName}</span>}
         </div>
         <LpStatus request={r} />
@@ -230,7 +230,7 @@ export function useClaimWithdrawals(onDone?: () => void) {
       app.notify({
         kind: "success",
         title: "Claimed",
-        body: `${tokenAmount(total, paid[0].asset)} sent to your wallet · ${[...new Set(paid.map((r) => r.dtfName))].join(", ")}`,
+        body: `${usdAsToken(total, paid[0].asset)} sent to your wallet · ${[...new Set(paid.map((r) => r.dtfName))].join(", ")}`,
       });
     } catch (error) {
       app.notify({ kind: "error", title: "Couldn't claim", body: error instanceof Error ? error.message : "Nothing was paid. Try again." });
@@ -340,7 +340,7 @@ export function LpWithdrawalGroup({
             {shown.map((r) => (
               <li key={r.id} className="wd-row">
                 <span className="wd-row-main">
-                  <strong>{tokenAmount(r.netUsd, r.asset)}</strong>
+                  <strong>{usdAsToken(r.netUsd, r.asset)}</strong>
                   {showDtf && <span className="wd-item-dtf">{r.dtfName}</span>}
                   <small>Requested {formatDate(r.requestedAt)}</small>
                 </span>
@@ -467,12 +467,12 @@ function ProcessDialog({ request: r, dtf, now, onClose, onProcess, onExpire }: {
   return (
     <Modal title="Process withdrawal" onClose={busy ? () => {} : onClose} className="wd-dialog">
       <p className="wd-dialog-lead">
-        Send <strong>{tokenAmount(r.netUsd, r.asset)}</strong> to LP <span className="mono">{shortAddress(r.lp)}</span> from {r.dtfName}.
+        Send <strong>{usdAsToken(r.netUsd, r.asset)}</strong> to LP <span className="mono">{shortAddress(r.lp)}</span> from {r.dtfName}.
       </p>
       <dl className="wd-dialog-rows">
         <div><dt>Shares redeemed</dt><dd>{formatUsd(r.grossUsd)}</dd></div>
         <div><dt>Exit and protocol fees ({r.feePct}%)</dt><dd>−{formatUsd(r.feeUsd)}</dd></div>
-        <div className="total"><dt>LP receives</dt><dd>{tokenAmount(r.netUsd, r.asset)}</dd></div>
+        <div className="total"><dt>LP receives</dt><dd>{usdAsToken(r.netUsd, r.asset)}</dd></div>
         <div>
           <dt>Liquidity</dt>
           <dd>
@@ -575,7 +575,7 @@ function useManagerQueue(dtfs: PublicDtf[]) {
         try {
           wd.startProcessing(active.id);
           setOpen(null);
-          app.notify({ kind: "success", title: "Payout submitted", body: `${tokenAmount(active.netUsd, active.asset)} to ${shortAddress(active.lp)} · ${active.dtfName}. It moves to Transactions once confirmed.` });
+          app.notify({ kind: "success", title: "Payout submitted", body: `${usdAsToken(active.netUsd, active.asset)} to ${shortAddress(active.lp)} · ${active.dtfName}. It moves to Transactions once confirmed.` });
         } catch (error) {
           app.notify({ kind: "error", title: "Couldn't process withdrawal", body: error instanceof Error ? error.message : "Nothing changed. Try again." });
         }

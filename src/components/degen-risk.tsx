@@ -4,7 +4,7 @@ import { WarningOctagon } from "@phosphor-icons/react";
 const COPY = {
   manager: {
     title: "Very high risk: LPs can lose their entire deposit",
-    body: "Degen DTFs hold memecoins and new Solana tokens. Prices can fall 90% or more within hours, liquidity can disappear, and a token can go to zero. You can only swap these tokens through Jupiter on Solana; there's no leverage, lending or hedging.",
+    body: "Degen DTFs hold memecoins and new Solana tokens. Prices can fall 90% or more within hours, liquidity can disappear, and a token can go to zero. The DTF can buy and sell any Solana token through Jupiter; there's no leverage, lending or hedging.",
   },
   lp: {
     title: "Very high risk: you can lose your entire deposit",
@@ -12,7 +12,7 @@ const COPY = {
   },
   trade: {
     title: "Very high risk tokens",
-    body: "Memecoins move fast and liquidity is thin. Check price impact before you swap; large orders can move the price.",
+    body: "Memecoins move fast and liquidity is thin. Check price impact before you buy or sell; large orders can move the price.",
   },
 } as const;
 
