@@ -16,6 +16,7 @@ import {
 import {
   families,
   FEATURE_LABELS,
+  degenVenues,
   farmFeatures,
   isBasketType,
   makeFarm,
@@ -832,7 +833,7 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
       });
     sections.push(
       farm.type === "DEGEN"
-        ? { title: "Tokens", step: 2, rows: [R("Can trade", "Any Solana token · via Jupiter")] }
+        ? { title: "Tokens", step: 2, rows: [R("Can trade", `Every token on ${degenVenues(v).map((x) => x.name).join(", ")} · via Jupiter`)] }
         : { title: "Indicative allocation", step: 2, rows: allocations.map((a) => R(a.asset, farm.type === "REBALANCED" || farm.type === "SUPER" ? `Target ${a.weight}%` : `Up to ${a.weight}%`)) },
     );
   }

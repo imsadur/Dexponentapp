@@ -2,7 +2,7 @@
 import { ArrowLeft, Info, MagnifyingGlass, Wallet, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Farm } from "@/domain/strategy";
+import { DEGEN_TOKEN_VENUES, degenVenues, type Farm } from "@/domain/strategy";
 import { formatUsdCompact } from "@/domain/format";
 import { farmDetailHref } from "@/domain/routes";
 import { SLIPPAGE_OPTIONS, fmtUnits, quoteSwap, spotBalanceUnits, swapTokens } from "@/domain/swap";
@@ -76,7 +76,14 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
   const orders = openOrders(farm);
   const history = managerActivity(farm).filter((a) => a.kind === "trade");
   const q = query.trim().replace(/^\$/, "").toUpperCase();
-  const shown = tokens.filter((t) => !q || t.includes(q));
+  // Venues this DTF trades on; Jupiter routes each order across their pools.
+  const venues = degenVenues(farm.values);
+  const [venue, setVenue] = useState<string>("all");
+  const venueNames = (t: string) => venues.filter((v) => DEGEN_TOKEN_VENUES[t]?.includes(v.id)).map((v) => v.name);
+  const listedOn = (t: string): readonly string[] | undefined => DEGEN_TOKEN_VENUES[t];
+  // Tokens the DTF holds but no venue lists (older DTFs) stay visible under every filter.
+  const shown = tokens.filter((t) => (!q || t.includes(q)) && (venue === "all" || (listedOn(t)?.includes(venue) ?? true)));
+  const route = `Jupiter · ${venues.map((v) => v.name).join(", ")}`;
   const crosses = type === "limit" && limitPrice > 0 && isMarketable(side, asset, limitPrice, base);
 
   const problem = !amountIn
@@ -179,7 +186,12 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
         <section className="dgx-panel dgx-tokens" aria-label="Solana tokens">
           <div className="dgx-panel-head">
             <h2>Tokens</h2>
-            <small>{tokens.length} on Solana</small>
+            <small>{tokens.length} on your venues</small>
+          </div>
+          <div className="dgx-venues" role="group" aria-label="Filter by venue">
+            {[{ id: "all", name: "All" }, ...venues].map((v) => (
+              <button key={v.id} type="button" aria-pressed={venue === v.id} onClick={() => setVenue(v.id)}>{v.name}</button>
+            ))}
           </div>
           <label className="ws-search dgx-search">
             <MagnifyingGlass size={14} aria-hidden="true" />
@@ -196,7 +208,7 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
                     <AssetIcon symbol={t} size={24} />
                     <span className="dgx-token-name">
                       <strong>{t}</strong>
-                      {units > 0 && <small>Hold {formatUsdCompact(units * (tokenPrice(t) ?? 0))}</small>}
+                      <small>{units > 0 ? `Hold ${formatUsdCompact(units * (tokenPrice(t) ?? 0))}` : venueNames(t).join(" · ")}</small>
                     </span>
                     <span className="mono">${fmtPrice(tokenPrice(t) ?? 0)}</span>
                     <span className={`mono ${tone(ch)}`}>{signed(ch)}</span>
@@ -223,7 +235,7 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
         </section>
 
         <section className="dgx-panel dgx-book" aria-label={`${asset} order book`}>
-          <div className="dgx-panel-head"><h2>Order book</h2><small>Jupiter · preview</small></div>
+          <div className="dgx-panel-head"><h2>Order book</h2><small>Via Jupiter · preview</small></div>
           {book ? (
             <div className="dgx-ob" role="table" aria-label="Order book">
               <div className="dgx-ob-cols" role="row"><span role="columnheader">Price ({base})</span><span role="columnheader">Size ({asset})</span><span role="columnheader">Total</span></div>
@@ -296,7 +308,7 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
               </>
             ) : null}
             <div><dt>Route fee (est.)</dt><dd className="mono">0.10%</dd></div>
-            <div><dt>Route</dt><dd>Jupiter</dd></div>
+            <div><dt>Route</dt><dd className="dgx-route">{venueNames(asset).length ? `Jupiter · ${venueNames(asset).join(", ")}` : route}</dd></div>
           </dl>
           {crosses && (
             <p className="dgx-note" id="dgx-limit-note"><Info size={14} aria-hidden="true" /> This price is already available, so the order fills right away.</p>

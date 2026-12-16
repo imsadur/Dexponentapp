@@ -1,4 +1,4 @@
-import { DEGEN_TOKENS, REBALANCED_TOKENS, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
+import { REBALANCED_TOKENS, degenTokensFor, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
 import { indexHoldingWeights, indexWeights, perpBalances, spotComposition } from "./metrics";
 import { logActivity } from "./manager-activity";
 import { tokenPrice } from "./trading";
@@ -39,9 +39,9 @@ export function swapTokens(farm: Farm) {
   // Rebalanced and Super DTFs can sell anything they hold and buy any supported Base token.
   if (isTargetBasket(farm.type))
     return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset), ...Object.keys(spotBalancesUsd(farm)), ...REBALANCED_TOKENS]));
-  // Degen DTFs can trade any Solana token (the preview lists the supported ones), plus anything they hold.
+  // Degen DTFs can trade every token listed on their venues, plus anything they hold.
   if (farm.type === "DEGEN")
-    return Array.from(new Set([String(farm.values.asset || "USDC"), ...DEGEN_TOKENS, ...farm.allocations.map((a) => a.asset), ...Object.keys(spotBalancesUsd(farm))]));
+    return Array.from(new Set([String(farm.values.asset || "USDC"), ...degenTokensFor(farm.values), ...farm.allocations.map((a) => a.asset), ...Object.keys(spotBalancesUsd(farm))]));
   // Index DTFs trade only their own tokens and their base asset.
   if (isBasketType(farm.type)) return Array.from(new Set([String(farm.values.asset || "USDC"), ...farm.allocations.map((a) => a.asset)]));
   return Array.from(new Set([...spotComposition(farm).assets.map((a) => a.asset), ...SWAP_TOKENS]));

@@ -25,7 +25,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
-import { FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
+import { DEGEN_VENUES, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
 import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
 import { DEPOSIT_TOKENS } from "@/domain/dtf-portfolio";
 import { DegenRiskAlert } from "./degen-risk";
@@ -486,7 +486,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
 
 /* ───────────────────────── Details ───────────────────────── */
 
-type Option = { name: string; code: string; chain: string; networks: string[]; count?: number };
+type Option = { name: string; code: string; chain: string; networks: string[]; count?: number; pools?: string };
 
 export function DetailsStep({
   farm,
@@ -507,7 +507,9 @@ export function DetailsStep({
         code: name.slice(0, 2).toUpperCase(),
         chain: PROTOCOL_NETWORKS[name]?.chain ?? "",
         networks: PROTOCOL_NETWORKS[name]?.networks ?? t.networks,
+        pools: DEGEN_VENUES.find((v) => v.name === name)?.pools.join(", "),
       }));
+  const isDegen = farm.type === "DEGEN";
   const selected = protocolsOf(values, isPerp);
   const available = (o: Option) => o.networks.some((n) => networks.includes(n));
 
@@ -582,8 +584,8 @@ export function DetailsStep({
         </div>
 
         <div className="ws-field">
-          <Label aside={`${selected.length} of ${options.filter(available).length} selected`}>{isPerp ? "Trading venues" : "Protocols"}</Label>
-          <div className="ws-cards" role="group" aria-label={isPerp ? "Trading venues" : "Protocols"}>
+          <Label aside={`${selected.length} of ${options.filter(available).length} selected`}>{isPerp || isDegen ? "Trading venues" : "Protocols"}</Label>
+          <div className="ws-cards" role="group" aria-label={isPerp || isDegen ? "Trading venues" : "Protocols"}>
             {options.map((o) => {
               const on = selected.includes(o.name);
               const ok = available(o);
@@ -597,7 +599,7 @@ export function DetailsStep({
                     <strong>{o.name}</strong>
                     <small>
                       <i className="ws-dot" aria-hidden="true" />
-                      {o.chain}
+                      {o.pools ?? o.chain}
                       {o.count ? ` · ${o.count} markets` : ""}
                       {!ok ? ` · not on ${networks.join(" or ")}` : ""}
                     </small>
@@ -609,7 +611,13 @@ export function DetailsStep({
               );
             })}
           </div>
-          <Help>{isPerp ? "Pick one or more. Markets come from the venues you pick." : "Pick one or more. Options depend on your networks."}</Help>
+          <Help>
+            {isPerp
+              ? "Pick one or more. Markets come from the venues you pick."
+              : isDegen
+                ? "Pick one or more. Jupiter sends each order to the best price across these venues' pools, and your DTF can trade every Solana token they list."
+                : "Pick one or more. Options depend on your networks."}
+          </Help>
           <ErrorText>{errors.protocol || errors.venue}</ErrorText>
         </div>
 
@@ -631,7 +639,7 @@ export function DetailsStep({
       </Section>
 
       <Section eyebrow="Deposits" title="How LPs deposit">
-        <div className="ws-grid-2">
+        <div className="ws-deposit-rows">
           <div className="ws-field">
             <Label>Deposit token</Label>
             {farm.type === "DEGEN" ? (
@@ -682,7 +690,7 @@ export function DetailsStep({
             )}
           </div>
 
-          <div className="ws-field">
+          <div className="ws-field ws-min-deposit">
             <Label htmlFor="ws-min-deposit">Minimum deposit</Label>
             <div className="ws-affix" data-invalid={!!errors.minDeposit}>
               {isStable(String(values.asset)) && <span>$</span>}
@@ -702,12 +710,7 @@ export function DetailsStep({
       </Section>
 
       <Section eyebrow="Fees and charges" title="How you get paid">
-        <div className="ws-grid-2">
-          {MAIN_FEES.map(({ key, help }) => {
-            const f = t.fields.find((x) => x.key === key);
-            return f ? <LimitField key={key} field={f} value={values[key] ?? t.defaults[key]} error={errors[key]} help={help} onChange={(v) => set({ [key]: v })} /> : null;
-          })}
-        </div>
+        <FeeRows rows={MAIN_FEES} values={values} set={set} errors={errors} t={t} />
         <AdvancedSettings values={values} set={set} errors={errors} t={t} />
       </Section>
 
@@ -1006,12 +1009,13 @@ function DegenAnyToken() {
         <div>
           <strong>No need to pick tokens</strong>
           <p>
-            Your DTF can buy and sell any token on Solana once it&apos;s live, from SOL to the newest memecoins. Just
-            launch it, then trade from your DTF dashboard whenever you spot an opportunity.
+            Once it&apos;s live, your DTF can buy and sell every Solana token listed on the venues you picked above,
+            from SOL to the newest memecoins. Just launch it, then trade from your DTF dashboard whenever you spot an
+            opportunity.
           </p>
         </div>
       </div>
-      <Help>LPs see that this DTF can hold any Solana token. Prices of these tokens can swing a lot in minutes.</Help>
+      <Help>LPs see which venues this DTF trades on. Prices of these tokens can swing a lot in minutes.</Help>
     </div>
   );
 }
@@ -1280,12 +1284,7 @@ function AdvancedSettings({ values, set, errors, t }: { values: Values; set: (p:
         {ADVANCED_GROUPS.map((group) => (
           <fieldset key={group.title} className="ws-advanced-group">
             <legend>{group.title}</legend>
-            <div className="ws-grid-2">
-              {group.fields.map(({ key, help }) => {
-                const f = t.fields.find((x) => x.key === key);
-                return f ? <LimitField key={key} field={f} value={values[key] ?? t.defaults[key]} error={errors[key]} help={help} onChange={(v) => set({ [key]: v })} /> : null;
-              })}
-            </div>
+            <FeeRows rows={group.fields} values={values} set={set} errors={errors} t={t} />
             {group.note && (
               <p className="ws-note">
                 <Info size={14} aria-hidden="true" />
@@ -1299,19 +1298,51 @@ function AdvancedSettings({ values, set, errors, t }: { values: Values; set: (p:
   );
 }
 
-/** A number field with its allowed range beside the label and its unit inside the input. */
-function LimitField({ field: f, value, error, help, onChange }: { field: Field; value: string | number | undefined; error?: string; help: string; onChange: (v: number | "") => void }) {
-  const id = `ws-${f.key}`;
-  const unit = f.unit === "days" ? " days" : "%";
+/**
+ * Fee and limit fields as rows, like the indicative allocation: name and help on the left, a slider, then the exact
+ * value in a small box. The slider and the box edit the same value.
+ */
+function FeeRows({ rows, values, set, errors, t }: { rows: { key: string; help: string }[]; values: Values; set: (p: Values) => void; errors: Record<string, string>; t: StrategyTemplate }) {
   return (
-    <div className="ws-field">
-      <Label htmlFor={id} aside={`${f.min}–${f.max}${unit}`}>{f.label}</Label>
-      <div className="ws-affix" data-invalid={!!error}>
-        <input id={id} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} aria-invalid={!!error} value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />
-        <span>{f.unit}</span>
-      </div>
-      {error ? <ErrorText>{error}</ErrorText> : <Help>{help}</Help>}
+    <div className="ws-fee-rows">
+      {rows.map(({ key, help }) => {
+        const f = t.fields.find((x) => x.key === key);
+        if (!f) return null;
+        const raw = values[key] ?? t.defaults[key];
+        const value = raw === "" || raw === undefined ? "" : Number(raw);
+        const min = f.min ?? 0;
+        const max = f.max ?? 100;
+        const unit = f.unit === "days" ? "days" : "%";
+        const id = `ws-${f.key}`;
+        const error = errors[key];
+        const fill = value === "" ? 0 : ((Number(value) - min) / (max - min)) * 100;
+        return (
+          <div key={key} className="ws-fee-row" data-invalid={!!error}>
+            <span className="ws-fee-name">
+              <label htmlFor={id}>{f.label}</label>
+              <small>{help} {min}–{max}{unit === "%" ? "%" : ` ${unit}`}.</small>
+            </span>
+            <input
+              className="ws-range"
+              type="range"
+              min={min}
+              max={max}
+              step={f.step ?? 0.1}
+              value={value === "" ? min : value}
+              aria-label={`${f.label} slider`}
+              style={{ ["--fill" as string]: `${Math.min(100, Math.max(0, fill))}%` }}
+              onChange={(e) => set({ [key]: Number(e.target.value) })}
+            />
+            <span className="ws-affix ws-affix-sm" data-invalid={!!error}>
+              <input id={id} type="number" inputMode="decimal" min={min} max={max} step={f.step} aria-invalid={!!error} value={value} onChange={(e) => set({ [key]: e.target.value === "" ? "" : Number(e.target.value) })} />
+              <span>{unit}</span>
+            </span>
+            {error && <span className="ws-fee-error"><ErrorText>{error}</ErrorText></span>}
+          </div>
+        );
+      })}
     </div>
   );
 }
+
 

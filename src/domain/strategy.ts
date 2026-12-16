@@ -31,10 +31,69 @@ export function farmFeatures(farm: { type: StrategyType; values: Values }): Mana
 }
 export const hasFeature = (farm: { type: StrategyType; values: Values }, feature: ManagerFeature) => farmFeatures(farm).includes(feature);
 /**
- * Solana tokens a Degen DTF can hold. Memecoins and new launches are volatile and can lose most of their value fast.
- * Preview list; a live build would read Jupiter's verified token list.
+ * Solana venues a Degen DTF trades on. Orders are routed by Jupiter across the pools of the venues the manager picks.
  */
-export const DEGEN_TOKENS = ["SOL", "JUP", "BONK", "WIF", "POPCAT", "PENGU", "TRUMP", "FARTCOIN", "MEW", "BOME", "PNUT", "RAY", "JTO", "PYTH", "ORCA", "RENDER", "HNT", "W"];
+export const DEGEN_VENUES = [
+  { id: "orca", name: "Orca", pools: ["Whirlpool", "Orca V1", "Orca V2"] },
+  { id: "raydium", name: "Raydium", pools: ["Raydium", "Raydium CLMM", "Raydium CP", "Raydium Launchlab"] },
+  { id: "meteora", name: "Meteora", pools: ["Meteora", "Meteora DLMM", "Meteora DAMM v2", "Meteora DLMM Pro"] },
+  { id: "pumpfun", name: "pump.fun", pools: ["Pump.fun", "Pump.fun Amm"] },
+] as const;
+export type DegenVenueId = (typeof DEGEN_VENUES)[number]["id"];
+export const DEGEN_VENUE_NAMES: string[] = DEGEN_VENUES.map((v) => v.name);
+
+/**
+ * Solana tokens and the venues that list them. Memecoins and new launches are volatile and can lose most of their
+ * value fast. Preview list; a live build would read Jupiter's token list for the picked venues.
+ */
+export const DEGEN_TOKEN_VENUES: Record<string, DegenVenueId[]> = {
+  SOL: ["orca", "raydium", "meteora", "pumpfun"],
+  JUP: ["orca", "raydium", "meteora"],
+  BONK: ["orca", "raydium", "meteora"],
+  WIF: ["orca", "raydium", "meteora"],
+  POPCAT: ["raydium", "meteora"],
+  PENGU: ["orca", "raydium", "meteora"],
+  TRUMP: ["meteora"],
+  FARTCOIN: ["raydium", "meteora", "pumpfun"],
+  MEW: ["orca", "raydium"],
+  BOME: ["raydium"],
+  PNUT: ["raydium", "pumpfun"],
+  RAY: ["orca", "raydium"],
+  JTO: ["orca", "raydium", "meteora"],
+  PYTH: ["orca", "raydium"],
+  ORCA: ["orca"],
+  RENDER: ["orca", "raydium"],
+  HNT: ["orca"],
+  W: ["orca", "raydium", "meteora"],
+  GOAT: ["raydium", "pumpfun"],
+  MOODENG: ["raydium", "pumpfun"],
+  CHILLGUY: ["raydium", "pumpfun"],
+  FWOG: ["raydium", "pumpfun"],
+  ZEREBRO: ["raydium", "pumpfun"],
+  AI16Z: ["raydium", "meteora"],
+  SPX: ["raydium", "meteora"],
+  GIGA: ["orca", "raydium"],
+  MICHI: ["raydium"],
+  KMNO: ["orca", "meteora"],
+  DRIFT: ["orca", "raydium"],
+  TNSR: ["orca", "raydium"],
+  SAMO: ["orca", "raydium"],
+  SLERF: ["raydium"],
+  MOBILE: ["orca"],
+};
+export const DEGEN_TOKENS = Object.keys(DEGEN_TOKEN_VENUES);
+
+/** The venues a Degen DTF trades on. DTFs saved before venues existed ("Jupiter") use all of them. */
+export function degenVenues(values: Values): (typeof DEGEN_VENUES)[number][] {
+  const picked = protocolsOf(values).filter((n) => DEGEN_VENUE_NAMES.includes(n));
+  return picked.length ? DEGEN_VENUES.filter((v) => picked.includes(v.name)) : [...DEGEN_VENUES];
+}
+
+/** Every token listed on at least one of the DTF's venues. */
+export function degenTokensFor(values: Values): string[] {
+  const ids = new Set<string>(degenVenues(values).map((v) => v.id));
+  return DEGEN_TOKENS.filter((t) => DEGEN_TOKEN_VENUES[t].some((v) => ids.has(v)));
+}
 export const DEGEN_MAX_ASSETS = 10;
 /**
  * Base tokens a Rebalanced DTF can hold and swap into. Its indicative allocation is a target, not a cap: the manager
@@ -205,7 +264,7 @@ const protocolOptions: Record<StrategyType, string[]> = {
   INDEX: ["Uniswap", "Aerodrome", "Jupiter"],
   SPOT: ["Aave", "Morpho", "Aerodrome", "Kamino"],
   PERPETUAL: ["Hyperliquid", "Drift"],
-  DEGEN: ["Jupiter"],
+  DEGEN: ["Orca", "Raydium", "Meteora", "pump.fun"],
   REBALANCED: ["Aerodrome", "Uniswap"],
   SUPER: ["Aerodrome", "Uniswap"],
 };
@@ -579,16 +638,17 @@ const specs: TemplateSpec[] = [
     id: "solana-degen",
     name: "Solana Degen",
     type: "DEGEN",
-    description: "Buy and sell any Solana token, from SOL to new memecoins, on Jupiter.",
+    description: "Buy and sell Solana tokens on Orca, Raydium, Meteora and pump.fun.",
     risk: "CRITICAL",
     assets: ["SOL", "BONK", "WIF", "POPCAT"],
-    protocols: ["Jupiter"],
+    protocols: ["Orca", "Raydium", "Meteora", "pump.fun"],
     networks: ["Solana"],
     // No token list at launch: a Degen DTF can trade any Solana token.
     allocations: [],
     defaults: {
       assumedApr: 30,
-      protocol: "Jupiter",
+      protocol: "Orca",
+      protocols: "Orca,Raydium,Meteora,pump.fun",
       risk: "Aggressive",
       minWeight: 0,
       maxWeight: 100,

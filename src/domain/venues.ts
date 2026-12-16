@@ -96,6 +96,10 @@ export const PROTOCOL_NETWORKS: Record<string, { chain: string; networks: string
   Aave: { chain: "Base", networks: ["Base"] },
   Morpho: { chain: "Base", networks: ["Base"] },
   Kamino: { chain: "Solana", networks: ["Solana"] },
+  Orca: { chain: "Solana", networks: ["Solana"] },
+  Raydium: { chain: "Solana", networks: ["Solana"] },
+  Meteora: { chain: "Solana", networks: ["Solana"] },
+  "pump.fun": { chain: "Solana", networks: ["Solana"] },
 };
 
 export const NETWORK_INFO: Record<string, { sub: string }> = {

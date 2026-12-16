@@ -63,7 +63,7 @@ test("Degen is a Solana-only, swap-only basket marked very high risk", () => {
   assert.ok(degen.length >= 1);
   for (const t of degen) {
     assert.equal(t.risk, "CRITICAL", t.name);
-    assert.deepEqual(t.protocols, ["Jupiter"], t.name);
+    assert.deepEqual(t.protocols, ["Orca", "Raydium", "Meteora", "pump.fun"], t.name);
   }
 });
 test("retired template ids resolve to a current template", () => {

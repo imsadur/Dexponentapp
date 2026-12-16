@@ -83,3 +83,16 @@ test("a SOL-based Degen DTF trades with prices quoted in SOL", () => {
   assert.ok(spotBalanceUnits(next, "WIF") > 0);
   assert.ok(!swapTokens(f).filter((x) => x !== "SOL").includes("SOL"));
 });
+
+test("Degen venues: Orca, Raydium, Meteora and pump.fun; tokens follow the picked venues", async () => {
+  const { DEGEN_VENUES, degenTokensFor, degenVenues } = await import("../src/domain/strategy");
+  assert.deepEqual(DEGEN_VENUES.map((v) => v.name), ["Orca", "Raydium", "Meteora", "pump.fun"]);
+  assert.deepEqual(DEGEN_VENUES.find((v) => v.id === "pumpfun")!.pools, ["Pump.fun", "Pump.fun Amm"]);
+  const all = degenTokensFor(live().values);
+  const pumpOnly = degenTokensFor({ protocols: "pump.fun" });
+  assert.ok(pumpOnly.includes("GOAT") && !pumpOnly.includes("ORCA"));
+  assert.ok(all.length > pumpOnly.length);
+  // Older DTFs saved with "Jupiter" trade on every venue.
+  assert.equal(degenVenues({ protocol: "Jupiter" }).length, 4);
+  assert.ok(swapTokens({ ...live(), values: { ...live().values, protocols: "pump.fun" } }).includes("MOODENG"));
+});

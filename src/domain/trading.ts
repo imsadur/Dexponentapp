@@ -62,6 +62,9 @@ const SOLANA_REFERENCE: Record<string, [number, number]> = {
   JUP: [0.92, 3.4], BONK: [0.0000238, -6.8], WIF: [1.42, 9.1], POPCAT: [0.61, -4.2], PENGU: [0.031, 12.5],
   TRUMP: [9.8, -2.7], FARTCOIN: [0.94, 15.3], MEW: [0.0052, -8.9], BOME: [0.0031, 4.6], PNUT: [0.27, -11.4],
   RAY: [3.1, 2.2], JTO: [2.35, 1.1], PYTH: [0.16, -1.9], ORCA: [2.6, 0.8], RENDER: [4.9, 3.7], HNT: [3.4, -0.6], W: [0.11, 2.9],
+  GOAT: [0.21, 6.2], MOODENG: [0.18, -5.1], CHILLGUY: [0.07, 8.4], FWOG: [0.09, -7.8], ZEREBRO: [0.05, 11.2], AI16Z: [0.32, -3.3],
+  SPX: [1.24, 2.1], GIGA: [0.016, 5.5], MICHI: [0.03, -2.4], KMNO: [0.08, 1.3], DRIFT: [0.62, 0.9], TNSR: [0.21, -1.1],
+  SAMO: [0.006, 1.8], SLERF: [0.12, -4.4], MOBILE: [0.0011, -2.2],
   // Base tokens without a perp market here (Rebalanced DTFs). Same caveat: reference data for the preview.
   AERO: [1.12, 2.6], UNI: [9.8, 1.4], AAVE: [285.4, 0.9], COMP: [58.4, -0.8], MORPHO: [2.05, 4.2], VIRTUAL: [1.62, -3.5], WELL: [0.042, 3.1],
   // Tokenized stocks (Index asset search). Reference data for the preview, not live quotes.
