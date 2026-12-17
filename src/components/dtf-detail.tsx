@@ -597,16 +597,14 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
   const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
   const uploads = own?.documents;
   const docs = dtfDocuments(dtf, uploads);
-  // The manager's own description (editable after launch) leads; the generated strategy summary follows.
-  const managerText = String(own?.values.description ?? "").trim();
   const fees = vaultFees(dtf);
   return (
     <section className="dtfd-section" id="dtf-terms" aria-labelledby="dtf-details-title">
       <div className="dtfd-section-head"><h2 id="dtf-details-title">DTF details</h2></div>
-      <Description text={managerText ? `${managerText} ${dtfLongDescription(dtf)}` : dtfLongDescription(dtf)} />
+      <Description text={dtfLongDescription(dtf)} />
       {dtf.thesis && (
         <div className="dtfd-thesis">
-          <h3>Investment thesis</h3>
+          <h3>DTF thesis</h3>
           <RichTextView
             html={dtf.thesis}
             onOpenDoc={(docId) => {

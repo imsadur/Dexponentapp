@@ -45,6 +45,8 @@ import {
 import { DocIcon, docExt } from "./doc-icons";
 import { KeyStatsRow } from "./key-stats";
 import { EditProfileButton } from "./profile-editor";
+import { RichTextView } from "./rich-text";
+import { thesisOf } from "@/domain/thesis";
 import { DtfWithdrawals, DtfWithdrawalsPreview } from "./withdrawal-ui";
 import { ContractLink, ShareMenu } from "./dtf-detail";
 import { AssetStack, DtfLogo } from "./dtf-shared";
@@ -107,7 +109,7 @@ export function DtfHeader({ farm, status, actions }: { farm: Farm; status: React
           </div>
         </div>
         <div className="dtfw-actions">
-          {/* Live DTFs: only the profile (logo, description, documents) can still change. */}
+          {/* Live DTFs: only the profile (logo, thesis, documents) can still change. */}
           {!local && <EditProfileButton farm={farm} />}
           {actions}
           {!local && (farm.values.visibility === "Private" ? <PrivateShareButton farm={farm} /> : <ShareMenu title={farm.name || "DTF"} href={strategyHref(farm.id)} />)}
@@ -460,7 +462,6 @@ function NavPanel({ farm }: { farm: Farm }) {
 export function DetailsTab({ farm }: { farm: Farm }) {
   const copy = useCopy();
   const networks = parseNetworks(farm.values.launchNetworks, farm.network);
-  const description = String(farm.values.description || farm.values.shortDescription || "");
   const local = farm.source === "local";
   const contracts = local
     ? []
@@ -541,7 +542,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
       <div className="dtfw-col">
         <section className="panel dtfw-card">
           <h3>About</h3>
-          <p className="dtfw-about">{description || "No description yet."}</p>
+          {thesisOf(farm.values) ? <RichTextView html={thesisOf(farm.values)} className="dtfw-about" /> : <p className="dtfw-about">No thesis yet.</p>}
           <div className="dtfw-pills">
             <span>{typeName[farm.type]}</span>
             <span>{farm.values.visibility === "Private" ? "Private" : "Public"}</span>

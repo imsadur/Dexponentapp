@@ -26,6 +26,7 @@ import type { StrategyType } from "@/domain/strategy";
 import { DtfLogo, DtfAge, ReturnFigure, typeLabel } from "./dtf-shared";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
+import { HighRiskTag } from "./degen-risk";
 import { EmptyState, LabelTip, Metric, NetworkIcon, PageHeading } from "./ui";
 import { DtfGridSkeleton, DtfListSkeleton } from "./loaders";
 
@@ -67,13 +68,14 @@ export function DtfStrategies({ network }: { network: string }) {
   // Narrow the list to what's mine: DTFs I hold a position in, or DTFs I created.
   const [scope, setScope] = useState<"all" | "positions" | "created">("all");
   const [visible, setVisible] = useState(DTF_PAGE_SIZE);
-  const [view, setView] = useState<"grid" | "list">("grid");
+  // List is the default layout; grid is the alternative.
+  const [view, setView] = useState<"grid" | "list">("list");
 
   useEffect(() => {
     try {
-      if (localStorage.getItem(VIEW_KEY) === "list") setView("list");
+      if (localStorage.getItem(VIEW_KEY) === "grid") setView("grid");
     } catch {
-      /* storage unavailable: keep grid */
+      /* storage unavailable: keep list */
     }
   }, []);
   // Switching layout shows that layout's shimmer briefly, so the change reads as a reload of the list.
@@ -188,11 +190,11 @@ export function DtfStrategies({ network }: { network: string }) {
         </div>
         <div className="dtf-toolbar-end">
           <div className="dtf-segment dtf-view" role="group" aria-label="Layout">
-            <button aria-pressed={view === "grid"} aria-label="Grid view" title="Grid view" onClick={() => changeView("grid")}>
-              <SquaresFour size={16} weight={view === "grid" ? "fill" : "regular"} />
-            </button>
             <button aria-pressed={view === "list"} aria-label="List view" title="List view" onClick={() => changeView("list")}>
               <ListBullets size={16} weight={view === "list" ? "bold" : "regular"} />
+            </button>
+            <button aria-pressed={view === "grid"} aria-label="Grid view" title="Grid view" onClick={() => changeView("grid")}>
+              <SquaresFour size={16} weight={view === "grid" ? "fill" : "regular"} />
             </button>
           </div>
           <label className="dtf-search">
@@ -217,7 +219,7 @@ export function DtfStrategies({ network }: { network: string }) {
             {shown.map((dtf) => <DtfCard key={dtf.id} dtf={dtf} perf={perf.get(dtf.id)!} now={now} holding={holdings.get(dtf.id)} />)}
           </div>
         ) : (
-          <DtfTable dtfs={shown} perf={perf} now={now} holdings={holdings} />
+          <DtfTable dtfs={shown} perf={perf} />
         )
       ) : scope === "positions" ? (
         <EmptyState title="No positions yet" description="Deposit into a DTF to track it here." />
@@ -286,6 +288,7 @@ export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Per
           <p>
             <span className="dtf-ticker">${dtf.symbol}</span>
             <span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span>
+            {dtf.type === "DEGEN" && <HighRiskTag />}
             {dtf.visibility === "Private" && <PrivateTag />}
             <span className="dtf-card-network" title={dtf.network}>
               <NetworkIcon network={dtf.network} size={14} />
@@ -318,7 +321,7 @@ export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Per
   );
 }
 
-function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<string, Perf>; now: number; holdings: Map<string, Holding> }) {
+function DtfTable({ dtfs, perf }: { dtfs: PublicDtf[]; perf: Map<string, Perf> }) {
   const router = useRouter();
   return (
     <div className="dtf-table-wrap">
@@ -332,9 +335,6 @@ function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<
               <LabelTip label="Return">After fees. APY for DTFs 90+ days old, return since launch for younger ones. The small figure is the last 24h.</LabelTip>
             </th>
             <th scope="col" className="numeric">Target APR</th>
-            <th scope="col" className="numeric">LPs</th>
-            <th scope="col">Age</th>
-            <th scope="col" className="numeric">My position</th>
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -360,6 +360,7 @@ function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<
                 </td>
                 <td>
                   <span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span>
+                  {dtf.type === "DEGEN" && <HighRiskTag />}
                   {dtf.visibility === "Private" && <PrivateTag />}
                 </td>
                 <td className="numeric">{formatUsdCompact(dtf.tvl)}</td>
@@ -370,9 +371,6 @@ function DtfTable({ dtfs, perf, now, holdings }: { dtfs: PublicDtf[]; perf: Map<
                   </span>
                 </td>
                 <td className="numeric">{formatPct(dtf.targetApr)}</td>
-                <td className="numeric">{formatCount(dtf.lps)}</td>
-                <td><DtfAge launchedAt={dtf.launchedAt} now={now} /></td>
-                <td className="numeric"><PositionValue holding={holdings.get(dtf.id)} /></td>
                 <td className="dtf-row-caret"><CaretRight size={14} aria-hidden="true" /></td>
               </tr>
             );

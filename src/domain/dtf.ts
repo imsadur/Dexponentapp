@@ -1,6 +1,7 @@
 import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
 import { indexHoldingWeights } from "./metrics";
 import { effectiveApprovedFee, existingReduction, scheduleOf, type FeeSchedule } from "./fee-schedule";
+import { thesisOf } from "./thesis";
 
 /**
  * A public DTF (decentralised token fund) listing shown to LPs.
@@ -44,7 +45,7 @@ export type PublicDtf = {
   cooldownDays?: number;
   /** Full fee schedule for new LPs (tiers, performance rules, early withdrawal). Catalogue DTFs have none. */
   feeSchedule?: FeeSchedule;
-  /** The manager's investment thesis as rich text (HTML). Always sanitised before display. */
+  /** The manager's DTF thesis as rich text (HTML). Always sanitised before display. */
   thesis?: string;
   /** A management fee cut the manager applied to existing LPs too. */
   feeReduction?: { rate: number; effectiveAt: string };
@@ -205,7 +206,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     entryFee: farm.values.entryFee === undefined ? undefined : effectiveApprovedFee(farm.values, "entryFee"),
     exitFee: farm.values.exitFee === undefined ? undefined : effectiveApprovedFee(farm.values, "exitFee"),
     feeSchedule: scheduleOf(farm.values),
-    thesis: typeof farm.values.thesis === "string" && farm.values.thesis.trim() ? farm.values.thesis : undefined,
+    thesis: thesisOf(farm.values) || undefined,
     feeReduction: existingReduction(farm.values) ?? undefined,
     earlyExitFee: optionalNumber(farm.values.earlyExitFee),
     cooldownDays: optionalNumber(farm.values.cooldownDays),

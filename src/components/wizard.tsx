@@ -1,6 +1,6 @@
 "use client";
 import { parseTiers, quarterlyRate, tierLabel, tiersOn } from "@/domain/fee-schedule";
-import { richTextPlain } from "./rich-text";
+import { richTextPlain, thesisOf, thesisSummary } from "@/domain/thesis";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -643,8 +643,8 @@ export function Wizard({ farmId }: { farmId?: string }) {
                   </p>
                 </div>
               </header>
-              <p className={`wizard-preview-desc ${String(values.description || "").trim() ? "" : "is-placeholder"}`}>
-                {String(values.description || "").trim() || "A one-line description of the strategy."}
+              <p className={`wizard-preview-desc ${thesisSummary(thesisOf(values), 160) ? "" : "is-placeholder"}`}>
+                {thesisSummary(thesisOf(values), 160) || "The opening lines of your DTF thesis show here."}
               </p>
               <div className="dtf-card-apy">
                 <div>
@@ -792,7 +792,6 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
   // management fee, TVL capacity) stay out of the review.
   const pick = (pairs: [string, string][]) =>
     pairs.filter(([, key]) => has(key) && !NOT_ASKED.has(key)).map(([label, key]) => [label, fmt(key)] as [string, React.ReactNode]);
-  const description = String(v.description || "").trim();
   const docs = farm.documents?.length ?? 0;
   const links = parseLinks(v.links);
   const networks = parseNetworks(v.launchNetworks, farm.network);
@@ -857,10 +856,10 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
     rows: [
       R("Ticker", `$${cleanTicker(v.tokenSymbol) || tickerFromName(String(v.name || "").trim() || "DTF")}`),
       R("Token name", String(v.tokenName || v.name || "").trim() || "—"),
-      R("Description", description || "—"),
-      R("Investment thesis", (() => {
-        const words = richTextPlain(String(v.thesis ?? "")).split(/\s+/).filter(Boolean).length;
-        return words ? `${words.toLocaleString("en-US")} word${words === 1 ? "" : "s"}` : "None added";
+      R("DTF thesis", (() => {
+        const thesis = thesisOf(v);
+        const words = richTextPlain(thesis).split(/\s+/).filter(Boolean).length;
+        return words ? `${thesisSummary(thesis, 120)} · ${words.toLocaleString("en-US")} word${words === 1 ? "" : "s"}` : "—";
       })()),
       R("Documents", docs ? `${docs} file${docs === 1 ? "" : "s"}` : "None added"),
       R("Links", links.length ? chips(links.map(linkLabel)) : "None added"),

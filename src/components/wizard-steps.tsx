@@ -30,7 +30,8 @@ import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
 import { DEPOSIT_TOKENS } from "@/domain/dtf-portfolio";
 import { DegenRiskAlert } from "./degen-risk";
 import { FeeSettings, feeErrors } from "./fee-settings";
-import { RichTextEditor, richTextPlain, type AttachResult } from "./rich-text";
+import { RichTextEditor, type AttachResult } from "./rich-text";
+import { THESIS_MAX, richTextPlain, thesisOf, thesisSummary } from "@/domain/thesis";
 import {
   DTF_MAX_LEVERAGE,
   NETWORK_INFO,
@@ -56,7 +57,6 @@ import { pairFromId, pairsOf, parsePairs } from "@/domain/token-pairs";
 export const MAX_DOCS = 10;
 const MAX_DOC_MB = 10;
 const MAX_LOGO_MB = 2;
-export const DESCRIPTION_MAX = 280;
 export const DOC_CATEGORIES = ["Strategy deck", "Factsheet", "Methodology", "Audit report", "Risk disclosure", "Terms", "Other"];
 
 export type StepProps = {
@@ -112,10 +112,7 @@ export function identityErrors(values: Values): Record<string, string> {
   const ticker = cleanTicker(values.tokenSymbol);
   if (String(values.tokenSymbol ?? "").trim() && (ticker.length < 3 || ticker.length > 6)) errors.tokenSymbol = "Use 3–6 letters or numbers.";
   if (String(values.tokenName ?? "").trim().length > 40) errors.tokenName = "Use 40 characters or fewer.";
-  const description = String(values.description ?? "").trim();
-  if (!description) errors.description = "Add a short description for LPs.";
-  else if (description.length > DESCRIPTION_MAX) errors.description = `Use ${DESCRIPTION_MAX} characters or fewer.`;
-  const thesis = thesisError(String(values.thesis ?? ""));
+  const thesis = thesisError(thesisOf(values));
   if (thesis) errors.thesis = thesis;
   return errors;
 }
@@ -260,17 +257,17 @@ export function LogoField({ farm, t, error, setErrors, change }: { farm: Farm; t
   );
 }
 
-export const THESIS_MAX = 5000;
 /** Stored rich text is capped so images can't fill the browser's storage. */
 const THESIS_MAX_BYTES = 1_500_000;
 export function thesisError(html: string): string | null {
+  if (!richTextPlain(html)) return "Add your DTF thesis: what it does and where returns come from.";
   if (richTextPlain(html).length > THESIS_MAX) return `Keep the thesis under ${THESIS_MAX.toLocaleString("en-US")} characters.`;
   if (html.length > THESIS_MAX_BYTES) return "The images are too large. Remove one or use smaller images.";
   return null;
 }
 
 /**
- * The manager's investment thesis, with formatting, colour, emoji, images and attached files. LPs see it on the
+ * The DTF thesis: the one place the manager describes the DTF, with formatting, colour, emoji, images and attached files. LPs see it on the
  * DTF page as written. Attached files also join the DTF's documents. Also used to edit a live DTF's profile.
  */
 export function ThesisField({ farm, value, error, onChange, change }: { farm: Farm; value: string; error?: string; onChange: (html: string) => void; change: (patch: Partial<Farm>) => void }) {
@@ -291,8 +288,8 @@ export function ThesisField({ farm, value, error, onChange, change }: { farm: Fa
   }
   return (
     <div className="ws-field">
-      <Label aside="Optional">
-        <span id="ws-thesis-label">Investment thesis</span>
+      <Label>
+        <span id="ws-thesis-label">DTF thesis</span>
       </Label>
       <RichTextEditor
         id="ws-thesis"
@@ -302,32 +299,10 @@ export function ThesisField({ farm, value, error, onChange, change }: { farm: Fa
         onAttach={onAttach}
         maxChars={THESIS_MAX}
         error={error}
-        placeholder="Why this DTF exists, how it makes money, what can go wrong, and how you manage risk."
+        placeholder="What this DTF does, where returns come from, what can go wrong, and how you manage risk."
       />
-      {error ? <ErrorText>{error}</ErrorText> : <Help>Shown on your DTF page as you format it. Write for LPs: be clear about risks and never promise returns.</Help>}
+      {error ? <ErrorText>{error}</ErrorText> : <Help>LPs read this first. The opening lines show on Explore cards. Be clear about risks and never promise returns.</Help>}
     </div>
-  );
-}
-
-/** Short description LPs read first. Also used to edit a live DTF's profile. */
-export function DescriptionField({ value: description, error, onChange }: { value: string; error?: string; onChange: (v: string) => void }) {
-  return (
-  <div className="ws-field">
-    <Label htmlFor="ws-description" aside={<span className={description.length > DESCRIPTION_MAX ? "warning-text" : undefined}>{`${description.length}/${DESCRIPTION_MAX}`}</span>}>
-      Description
-    </Label>
-    <textarea
-      id="ws-description"
-      className="ws-input ws-textarea"
-      aria-invalid={!!error}
-      rows={3}
-      maxLength={DESCRIPTION_MAX}
-      placeholder="What it does and where returns come from."
-      value={description}
-      onChange={(e) => onChange(e.target.value)}
-    />
-    {error ? <ErrorText>{error}</ErrorText> : <Help>Plain language, 1–2 sentences. LPs read this first.</Help>}
-  </div>
   );
 }
 
@@ -416,7 +391,6 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
   const [linkError, setLinkError] = useState("");
   const name = String(values.name ?? "");
   const tokenName = String(values.tokenName ?? "");
-  const description = String(values.description ?? "");
   const links = parseLinks(values.links);
   const derivedTicker = tickerFromName(name.trim() || t.name);
 
@@ -489,9 +463,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
         </div>
       </div>
 
-      <DescriptionField value={description} error={errors.description} onChange={(v) => set({ description: v })} />
-
-      <ThesisField farm={farm} value={String(values.thesis ?? "")} error={errors.thesis} onChange={(html) => set({ thesis: html })} change={change} />
+      <ThesisField farm={farm} value={thesisOf(values)} error={errors.thesis} onChange={(html) => set({ thesis: html, description: thesisSummary(html) })} change={change} />
 
       <DocumentsField farm={farm} error={errors.documents} setErrors={setErrors} change={change} />
 

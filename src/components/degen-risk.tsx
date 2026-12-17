@@ -1,5 +1,6 @@
 "use client";
 import { WarningOctagon } from "@phosphor-icons/react";
+import { Tip } from "./ui";
 
 const COPY = {
   manager: {
@@ -27,5 +28,23 @@ export function DegenRiskAlert({ variant = "manager" }: { variant?: keyof typeof
         <p>{copy.body}</p>
       </div>
     </aside>
+  );
+}
+
+/** Compact "High risk" tag for Degen DTFs in lists, with the reason in a tooltip (hover or keyboard focus). */
+export function HighRiskTag() {
+  return (
+    <Tip
+      className="degen-tag-tip"
+      tip={
+        <>
+          <strong>Very high risk.</strong> This DTF holds memecoins and new Solana tokens. Prices can fall 90% or more within hours, liquidity can disappear and a token can go to zero. You can lose your entire deposit.
+        </>
+      }
+    >
+      <span className="degen-tag">
+        <WarningOctagon size={11} weight="fill" aria-hidden="true" /> High risk
+      </span>
+    </Tip>
   );
 }

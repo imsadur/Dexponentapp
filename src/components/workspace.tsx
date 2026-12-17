@@ -191,12 +191,12 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const [menu, setMenu] = useState(false);
   const identity = useIdentity();
   // Explore's saved layout, so its loading shimmer matches (read after mount to keep hydration stable).
-  const [exploreLayout, setExploreLayout] = useState<"grid" | "list">("grid");
+  const [exploreLayout, setExploreLayout] = useState<"grid" | "list">("list");
   useEffect(() => {
     try {
-      if (localStorage.getItem(EXPLORE_VIEW_KEY) === "list") setExploreLayout("list");
+      if (localStorage.getItem(EXPLORE_VIEW_KEY) === "grid") setExploreLayout("grid");
     } catch {
-      /* storage blocked: grid */
+      /* storage blocked: list */
     }
   }, []);
   const [modal, setModal] = useState("");

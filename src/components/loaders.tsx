@@ -124,7 +124,7 @@ export function DtfGridSkeleton({ count = 6 }: { count?: number }) {
 
 /** Explore list: a table of DTF rows. */
 export function DtfListSkeleton({ rows = 6 }: { rows?: number }) {
-  return <SkeletonTable rows={rows} columns={7} />;
+  return <SkeletonTable rows={rows} columns={5} />;
 }
 
 export type SkeletonVariant = "dashboard" | "table" | "cards" | "detail" | "form" | "trade" | "swap";

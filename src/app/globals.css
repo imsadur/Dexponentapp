@@ -6699,7 +6699,7 @@ textarea:focus-visible {
 .dtf-footnote { display: flex; align-items: center; gap: 8px; margin: 32px 0 0; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 11px; }
 .dtf-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
 .dtf-table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.dtf-table { width: 100%; min-width: 960px; border-collapse: collapse; font-size: 13px; }
+.dtf-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 13px; }
 .dtf-table th { padding: 12px 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 11px; font-weight: 500; text-align: left; white-space: nowrap; }
 .dtf-table td { padding: 14px 16px; border-bottom: 1px solid var(--border); color: var(--text-primary); white-space: nowrap; vertical-align: middle; }
 .dtf-table tbody tr:last-child td { border-bottom: 0; }
@@ -10829,3 +10829,13 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .ws-affix > .fs-pop { color: var(--danger); font-size: 12px; }
 .ww-lead { display: block; line-height: 1.55; }
 .ww-lead svg { vertical-align: -2px; margin-right: 4px; }
+
+/* Degen "High risk" tag in Explore lists. Icon + text, never colour alone. */
+.degen-tag-tip { margin-left: 6px; vertical-align: middle; }
+.degen-tag {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger);
+  font: 600 11px/18px var(--font-ui); white-space: nowrap;
+}
+.degen-tag-tip .tip-body { max-width: 280px; }
+.degen-tag-tip .tip-body strong { color: var(--danger); }

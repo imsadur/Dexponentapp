@@ -19,6 +19,7 @@ import {
   CaretDown,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { escapeHtml, richTextPlain } from "@/domain/thesis";
 
 /* ─────────────────────────── sanitising ─────────────────────────── */
 
@@ -103,20 +104,7 @@ export function sanitizeRichText(html: string): string {
   return wrap.innerHTML;
 }
 
-/** Visible text of stored rich text, for counts and previews. Works without a DOM. */
-export function richTextPlain(html: string): string {
-  return html
-    .replace(/<(br|\/p|\/h[23]|\/li|\/blockquote)[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+export { richTextPlain };
 
 /* ─────────────────────────── editor ─────────────────────────── */
 
@@ -173,7 +161,6 @@ async function imageDataUrl(file: File): Promise<string> {
   }
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 type Popover = "block" | "color" | "emoji" | "link" | null;
 
