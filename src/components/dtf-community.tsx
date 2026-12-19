@@ -293,17 +293,25 @@ export function PostCard({ post, now, mine, onDelete, showDtf }: { post: DtfPost
 }
 
 /** The signed-in subscriber's own posts across every DTF (Positions → My activity → Posts). */
-export function MyPosts({ dtfs }: { dtfs: { id: string; name: string }[] }) {
+export function MyPosts({ dtfs, kind = "all", dtfId }: { dtfs: { id: string; name: string }[]; kind?: PostKind | "all"; dtfId?: string }) {
   const app = useApp();
   const { posts, remove } = usePosts();
   const [now] = useState(() => Date.now());
   const me = app.wallet?.toLowerCase() ?? "";
   const names = useMemo(() => new Map(dtfs.map((d) => [d.id, d.name])), [dtfs]);
-  const mine = useMemo(() => posts.filter((p) => p.author === me).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), [posts, me]);
+  const mine = useMemo(
+    () =>
+      posts
+        .filter((p) => p.author === me && (kind === "all" || p.kind === kind) && (!dtfId || p.dtfId === dtfId))
+        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    [posts, me, kind, dtfId],
+  );
   if (!mine.length)
     return (
       <p className="dtfd-empty-line">
-        You haven&apos;t posted yet. Open a DTF you hold and share a comment, feedback, a suggestion or your thesis in its Activity tab.
+        {kind !== "all" || dtfId
+          ? "Nothing matches this filter yet."
+          : "You haven't posted yet. Open a DTF you hold and share a comment, feedback, a suggestion or your thesis in its Activity tab."}
       </p>
     );
   return (

@@ -209,7 +209,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (next.displayName) setProfile((p) => (p.name === next.displayName ? p : { ...p, name: next.displayName }));
   }, [session]);
   // Wallet-first accounts: a wallet that connects with nobody signed in gets an account. A returning wallet
-  // reuses its saved profile; a new one gets a random name and avatar, which the welcome dialog lets them change.
+  // reuses its saved profile; a new one gets a random name and avatar, changeable anytime in Settings → Profile.
   const [newAccount, setNewAccount] = useState(false);
   useEffect(() => {
     if (!ready || !wallet) return;
@@ -231,6 +231,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         /* this visit only */
       }
       setNewAccount(true);
+      // Created silently, like most onchain apps: a short note instead of a dialog.
+      setMessage(`Signed in with your wallet as ${stored.displayName}.`);
     }
     signIn({ name: stored.displayName, method: "wallet", identifier });
     // eslint-disable-next-line react-hooks/exhaustive-deps

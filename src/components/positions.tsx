@@ -32,9 +32,6 @@ import { LpWithdrawalsPanel, useClaimWithdrawals } from "./withdrawal-ui";
 import { isClaimable, type WithdrawalRequest } from "@/domain/withdrawals";
 import { EarningsDialog, useEarnings } from "./earnings-card";
 import { keyStats } from "@/domain/key-stats";
-import type { DtfPortfolio } from "@/domain/dtf-portfolio";
-import { TransactionHistory } from "./tx-history";
-import { MyPosts } from "./dtf-community";
 
 type TypeFilter = StrategyType | "ALL";
 
@@ -187,7 +184,7 @@ export function Positions({ network }: { network: string }) {
       </div>
       <div role="tabpanel" id="positions-panel" aria-labelledby={`positions-tab-${role}`}>
         {role === "lp" ? (
-          <LpView rows={data.lp} directory={data.directory} now={data.now} connected={data.connected} wallet={data.wallet} failed={data.lpFailed} onRetry={data.retry} portfolio={data.portfolio} allDtfs={data.allDtfs} network={data.network} />
+          <LpView rows={data.lp} directory={data.directory} now={data.now} connected={data.connected} wallet={data.wallet} failed={data.lpFailed} onRetry={data.retry} />
         ) : (
           <ManagerView rows={data.managed} now={data.now} connected={data.connected} failed={data.managerFailed} onRetry={data.retry} />
         )}
@@ -308,9 +305,6 @@ function LpView({
   wallet,
   failed = false,
   onRetry,
-  portfolio,
-  allDtfs,
-  network,
 }: {
   rows: LpRow[];
   directory: PublicDtf[];
@@ -319,9 +313,6 @@ function LpView({
   wallet: string;
   failed?: boolean;
   onRetry: () => void;
-  portfolio: DtfPortfolio;
-  allDtfs: PublicDtf[];
-  network: string;
 }) {
   const router = useRouter();
   const withdrawals = useWithdrawals();
@@ -525,7 +516,15 @@ function LpView({
           </table>
         </div>
       )}
-      {connected && !failed && <MyActivity portfolio={portfolio} requests={withdrawals.requests} dtfs={allDtfs} wallet={wallet} network={network} />}
+      {connected && !failed && (
+        <Link className="ma-link" href="/app/activity/">
+          <span>
+            <strong>My activity</strong>
+            <small>Your posts, theses and transactions across every DTF</small>
+          </span>
+          <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      )}
     </section>
   );
 }
@@ -835,25 +834,3 @@ function ManagerView({ rows, now, connected, failed = false, onRetry }: { rows: 
   );
 }
 
-/** Positions → My activity: the subscriber's own transactions, and the posts they wrote on DTFs. */
-function MyActivity(props: { portfolio: DtfPortfolio; requests: WithdrawalRequest[]; dtfs: PublicDtf[]; wallet: string; network: string }) {
-  const [tab, setTab] = useState<"transactions" | "posts">("transactions");
-  const id = useId();
-  return (
-    <section className="my-activity" aria-labelledby={`${id}-title`}>
-      <div className="positions-table-head">
-        <h2 id={`${id}-title`}>My activity</h2>
-      </div>
-      <div className="dtfw-filter cm-tabs" role="tablist" aria-label="My activity">
-        {(["transactions", "posts"] as const).map((t) => (
-          <button key={t} type="button" role="tab" id={`${id}-${t}`} aria-selected={tab === t} aria-pressed={tab === t} aria-controls={`${id}-panel`} onClick={() => setTab(t)}>
-            {t === "transactions" ? "Transactions" : "Posts"}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
-        {tab === "transactions" ? <TransactionHistory {...props} embedded /> : <MyPosts dtfs={props.dtfs} />}
-      </div>
-    </section>
-  );
-}

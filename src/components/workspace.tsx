@@ -18,6 +18,7 @@ import {
   Bell,
   BookOpen,
   Briefcase,
+  ChatCircleText,
   Buildings,
   Check,
   CaretDown as ChevronDown,
@@ -141,6 +142,9 @@ import { FarmHoldings, LiquidateForm, RebalanceForm } from "./manager-actions";
 import { PerpBridge, SpotSwap } from "./swap-pages";
 import { KeyStatsRow } from "./key-stats";
 import { SwapHub, isHubTab } from "./swap-hub";
+import { profileSteps } from "@/domain/community";
+import { WalletMenu } from "./wallet-menu";
+import { MyActivityPage } from "./my-activity";
 import { WalletSettings } from "./wallet-settings";
 import { TeamSettings } from "./team-settings";
 import { Avatar, IdentityText, ProfileSettings, useIdentity } from "./profile-settings";
@@ -169,6 +173,7 @@ type NavItem = { label: string; section: string; href: string; icon: typeof Comp
 const investNav: NavItem[] = [
   { label: "Explore DTFs", section: "strategies", href: "/app/strategies", icon: Compass },
   { label: "Positions", section: "positions", href: "/app/positions", icon: Briefcase },
+  { label: "My activity", section: "activity", href: "/app/activity", icon: ChatCircleText },
 ];
 const manageNav: NavItem[] = [
   { label: "Overview", section: "dashboard", href: "/app/dashboard", icon: LayoutDashboard },
@@ -196,8 +201,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const app = useApp();
   const [menu, setMenu] = useState(false);
   const identity = useIdentity();
-  // Signed in with the connected wallet: the top bar shows its account (avatar and name), like most onchain apps.
-  const walletAccount = Boolean(app.wallet && app.session?.method === "wallet" && app.session.identifier === app.wallet.toLowerCase());
+  // Profile steps still open (email, a social link): the sidebar nudges to finish them.
+  const profileTodo = app.session ? profileSteps(app.userProfile).filter((s) => s.id !== "kyc" && !s.done).length : 0;
   // Explore's saved layout, so its loading shimmer matches (read after mount to keep hydration stable).
   const [exploreLayout, setExploreLayout] = useState<"grid" | "list">("list");
   useEffect(() => {
@@ -208,6 +213,10 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
     }
   }, []);
   const [modal, setModal] = useState("");
+  // The connect dialog closes once a wallet connects; the top-bar wallet menu takes over from there.
+  useEffect(() => {
+    if (app.wallet) setModal((m) => (m === "wallet" ? "" : m));
+  }, [app.wallet]);
   const [supportOpen, setSupportOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notifications = useNotifications();
@@ -333,6 +342,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
     );
   else if (section === "analytics") content = <Analytics network={network} />;
   else if (section === "positions") content = <Positions network={network} />;
+  else if (section === "activity") content = <MyActivityPage network={network} />;
   else if (section === "withdrawals") content = <AllWithdrawals network={network} />;
   else if (section === "settings")
     content = <WorkspaceSettings tab={segments[2]} />;
@@ -522,6 +532,12 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
             <div className="profile-account">
               {profileMenu && (
                 <div className="profile-account-menu" role="menu">
+                  {profileTodo > 0 && (
+                    <Link href="/app/settings" role="menuitem" className="profile-complete-item" onClick={() => setProfileMenu(false)}>
+                      <UserCircle size={17} /> Complete your profile
+                      <small>{profileTodo} step{profileTodo === 1 ? "" : "s"} left</small>
+                    </Link>
+                  )}
                   <Link href="/app/settings" role="menuitem" onClick={() => setProfileMenu(false)}>
                     <UserCircle size={17} /> Settings
                   </Link>
@@ -563,7 +579,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                 <span className="profile-copy">
                   <strong>{identity.name}</strong>
                   <small>
-                    <IdentityText line={identity.line} compact />
+                    {profileTodo > 0 && identity.line.state === "guest" ? <span className="profile-cta">Complete your profile</span> : <IdentityText line={identity.line} compact />}
                   </small>
                 </span>
                 <ChevronDown className={profileMenu ? "workspace-chevron open" : "workspace-chevron"} size={15} />
@@ -738,27 +754,13 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                 </select>
               </label>
             )}
-            <button
-              className={`button wallet-button ${app.wallet ? "connected" : ""}`}
-              onClick={() => setModal("wallet")}
-              aria-label={app.wallet ? `${walletAccount ? `${identity.name}, wallet` : "Wallet"} ${shortAddress(app.wallet)} on ${walletNetwork(app.walletChain)}` : "Connect wallet"}
-              title={app.wallet ? `${shortAddress(app.wallet)} · ${walletNetwork(app.walletChain)}` : undefined}
-              aria-haspopup="dialog"
-            >
-              {app.wallet ? (
-                <>
-                  {walletAccount ? (
-                    <>
-                      <Avatar name={identity.name} src={identity.avatar} size={22} />
-                      <span className="wallet-name">{identity.name}</span>
-                    </>
-                  ) : (
-                    <span className="mono">{shortAddress(app.wallet)}</span>
-                  )}
-                  <ChevronDown size={14} aria-hidden="true" />
-                </>
-              ) : "Connect"}
-            </button>
+            {app.wallet ? (
+              <WalletMenu network={walletNetwork(app.walletChain)} />
+            ) : (
+              <button className="button wallet-button" onClick={() => setModal("wallet")} aria-label="Connect wallet" aria-haspopup="dialog">
+                Connect
+              </button>
+            )}
             <button
               className="icon-button notification-button"
               aria-label={notifications.unread ? `Notifications, ${notifications.unread} unread` : "Notifications"}

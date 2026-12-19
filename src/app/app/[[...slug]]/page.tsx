@@ -18,6 +18,7 @@ const staticRoutes = [
   ["swap"],
   ["bridge"],
   ["positions"],
+  ["activity"],
   ["withdrawals"],
   ["strategies"],
   ["strategies", "view"],

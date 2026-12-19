@@ -242,7 +242,7 @@ export function InvestmentReviewDialog({
           Back to strategy
         </button>
         <button type="button" className="button primary" disabled={!ack} onClick={onConfirm}>
-          Confirm and subscribe
+          Confirm deposit
         </button>
       </div>
     </Modal>

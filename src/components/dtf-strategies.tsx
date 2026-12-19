@@ -29,6 +29,7 @@ import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { HighRiskTag } from "./degen-risk";
 import { SortableTh, sortRows, type SortState, EmptyState, LabelTip, Metric, NetworkIcon, PageHeading } from "./ui";
 import { DtfGridSkeleton, DtfListSkeleton } from "./loaders";
+import { QuickDeposit } from "./quick-deposit";
 
 const typeFilters: (StrategyType | "ALL")[] = ["ALL", "INDEX", "SPOT", "PERPETUAL"];
 /** Stored Explore layout ("grid" or "list"). Read by the page skeleton too. */
@@ -72,6 +73,8 @@ export function DtfStrategies({ network }: { network: string }) {
   const [visible, setVisible] = useState(DTF_PAGE_SIZE);
   // List is the default layout; grid is the alternative.
   const [view, setView] = useState<"grid" | "list">("list");
+  // Deposit from the list: a right-side order pad for this DTF.
+  const [quick, setQuick] = useState<PublicDtf | null>(null);
 
   useEffect(() => {
     try {
@@ -226,10 +229,10 @@ export function DtfStrategies({ network }: { network: string }) {
       ) : shown.length ? (
         view === "grid" ? (
           <div className="dtf-grid">
-            {shown.map((dtf) => <DtfCard key={dtf.id} dtf={dtf} perf={perf.get(dtf.id)!} now={now} holding={holdings.get(dtf.id)} />)}
+            {shown.map((dtf) => <DtfCard key={dtf.id} dtf={dtf} perf={perf.get(dtf.id)!} now={now} holding={holdings.get(dtf.id)} onDeposit={() => setQuick(dtf)} />)}
           </div>
         ) : (
-          <DtfTable dtfs={shown} perf={perf} colSort={colSort} onSort={setColSort} />
+          <DtfTable dtfs={shown} perf={perf} colSort={colSort} onSort={setColSort} onDeposit={setQuick} />
         )
       ) : scope === "positions" ? (
         <EmptyState title="No positions yet" description="Deposit into a DTF to track it here." />
@@ -250,6 +253,7 @@ export function DtfStrategies({ network }: { network: string }) {
           )}
         </div>
       )}
+      {quick && <QuickDeposit dtf={quick} onClose={() => setQuick(null)} />}
     </>
   );
 }
@@ -288,7 +292,7 @@ export function MyPositionCard({ count, value, change24hPct, pnl, pnlPct }: { co
   );
 }
 
-export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Perf; now: number; holding?: Holding }) {
+export function DtfCard({ dtf, perf, now, holding, onDeposit }: { dtf: PublicDtf; perf: Perf; now: number; holding?: Holding; onDeposit?: () => void }) {
   return (
     <article className={`dtf-card ${holding ? "held" : ""}`}>
       <header className="dtf-card-head">
@@ -327,6 +331,11 @@ export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Per
         <div><dt>Age</dt><dd><DtfAge launchedAt={dtf.launchedAt} now={now} /></dd></div>
         {holding && <div className="dtf-card-position"><dt>My position</dt><dd><PositionValue holding={holding} /></dd></div>}
       </dl>
+      {onDeposit && (
+        <button type="button" className="button primary dtf-quick-deposit" onClick={onDeposit} aria-label={`Deposit into ${dtf.name}`}>
+          Deposit
+        </button>
+      )}
     </article>
   );
 }
@@ -336,7 +345,7 @@ type ColSort = SortState<ColKey>;
 const colValue = (d: PublicDtf, key: ColKey, perf: Map<string, Perf>) =>
   key === "nav" ? d.tvl : key === "apr" ? d.targetApr : perf.get(d.id)?.ret.value ?? null;
 
-function DtfTable({ dtfs, perf, colSort, onSort }: { dtfs: PublicDtf[]; perf: Map<string, Perf>; colSort: ColSort; onSort: (s: ColSort) => void }) {
+function DtfTable({ dtfs, perf, colSort, onSort, onDeposit }: { dtfs: PublicDtf[]; perf: Map<string, Perf>; colSort: ColSort; onSort: (s: ColSort) => void; onDeposit: (dtf: PublicDtf) => void }) {
   const router = useRouter();
   return (
     <div className="dtf-table-wrap">
@@ -350,7 +359,7 @@ function DtfTable({ dtfs, perf, colSort, onSort }: { dtfs: PublicDtf[]; perf: Ma
               <LabelTip label="Return">After fees. APY for DTFs 90+ days old, return since launch for younger ones.</LabelTip>
             </SortableTh>
             <SortableTh col="apr" label="target APR" sort={colSort} onSort={onSort} className="numeric" />
-            <th scope="col"><span className="sr-only">Open</span></th>
+            <th scope="col"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -386,7 +395,20 @@ function DtfTable({ dtfs, perf, colSort, onSort }: { dtfs: PublicDtf[]; perf: Ma
                   </span>
                 </td>
                 <td className="numeric">{formatPct(dtf.targetApr)}</td>
-                <td className="dtf-row-caret"><CaretRight size={14} aria-hidden="true" /></td>
+                <td className="dtf-row-actions">
+                  <button
+                    type="button"
+                    className="button small primary dtf-quick-deposit"
+                    aria-label={`Deposit into ${dtf.name}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onDeposit(dtf);
+                    }}
+                  >
+                    Deposit
+                  </button>
+                  <CaretRight size={14} aria-hidden="true" className="dtf-row-caret" />
+                </td>
               </tr>
             );
           })}

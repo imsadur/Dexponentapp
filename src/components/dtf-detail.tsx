@@ -88,7 +88,7 @@ import {
   vaultFees,
   type VaultFees,
 } from "@/domain/fees";
-import { isManagedFarm, lpRow, type LpRow } from "@/domain/positions";
+import { dtfReturn, isManagedFarm, lpRow, type LpRow } from "@/domain/positions";
 import { farmDetailHref, strategyHref } from "@/domain/routes";
 import { PerformanceCard, type PerformanceMetric } from "./performance-card";
 import { DocIcon } from "./doc-icons";
@@ -97,6 +97,7 @@ import {
   AssetStack,
   DtfLogo,
   DtfAge,
+  ReturnFigure,
   tokenAmount,
   usdAsToken,
   typeLabel,
@@ -346,23 +347,33 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
             </div>
           </dl>
 
-          <div className="dtfd-main">
-            <DetailsSection dtf={dtf} />
-            <PerformanceSection dtf={dtf} history={history} />
-            <KeyDetailsSection dtf={dtf} contract={contract} now={now} />
-            <AllocationSection dtf={dtf} />
-            <FeesAndCharges dtf={dtf} />
-            <ActivitySection
-              dtf={dtf}
-              now={now}
-              canPost={isLP}
-              blocked={
-                !connected
-                  ? { title: "Connect a wallet to post", body: `Subscribers of ${dtf.name} can share comments, feedback, suggestions and their thesis here.` }
-                  : { title: "Deposit to join the conversation", body: `Only subscribers of ${dtf.name} can post. Reading is open to everyone.` }
-              }
-            />
-          </div>
+          <DtfTabs
+            panels={{
+              performance: () => (
+                <>
+                  <PerformanceSection dtf={dtf} history={history} />
+                  <SimilarDtfs items={similarDtfs(dtfs, dtf, 3)} now={now} />
+                </>
+              ),
+              thesis: () => <DetailsSection dtf={dtf} />,
+              stats: () => <KeyDetailsSection dtf={dtf} contract={contract} now={now} />,
+              activity: () => (
+                <DtfCommunity
+                  dtf={dtf}
+                  canPost={isLP}
+                  blocked={
+                    !connected
+                      ? { title: "Connect a wallet to post", body: `Subscribers of ${dtf.name} can share comments, feedback, suggestions and their thesis here.` }
+                      : { title: "Deposit to join the conversation", body: `Only subscribers of ${dtf.name} can post. Reading is open to everyone.` }
+                  }
+                />
+              ),
+              transactions: () => <TransactionsPanel dtf={dtf} now={now} />,
+              fees: () => <FeesAndCharges dtf={dtf} />,
+              documents: () => <DocumentsCard dtf={dtf} />,
+              allocation: () => <AllocationSection dtf={dtf} startOpen />,
+            }}
+          />
         </div>
 
         <div className="dtfd-side">
@@ -403,11 +414,9 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
               />
             )}
           </div>
-          <DocumentsCard dtf={dtf} />
           <div className="dtfd-about">
             {/* Manage link only for the DTF's own manager; gated on workspace ownership, not the URL. */}
             <ManagerCard dtfs={dtfs} manager={dtf.manager} manageHref={farm ? farmDetailHref(farm.id) : undefined} />
-            <SimilarCard items={similarDtfs(dtfs, dtf)} />
           </div>
         </div>
       </div>
@@ -451,12 +460,12 @@ function PerformanceSection({ dtf, history }: { dtf: PublicDtf; history: ReturnT
 
 /* -------------------------------- Allocation ------------------------------ */
 
-function AllocationSection({ dtf }: { dtf: PublicDtf }) {
+function AllocationSection({ dtf, startOpen = false }: { dtf: PublicDtf; startOpen?: boolean }) {
   const rows = useMemo(() => dtfAllocation(dtf), [dtf]);
   const caps = useMemo(() => indicativeAllocation(dtf), [dtf]);
   const capped = caps.length > 0;
   const hasRates = rows.some((row) => row.apy !== null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const bodyId = useId();
   const count = capped ? caps.length : rows.length;
   return (
@@ -821,41 +830,66 @@ function TxLink({ network, hash }: { network: string; hash: string }) {
   );
 }
 
-type ActivityTab = "activity" | "transactions";
-const ACTIVITY_TABS: { id: ActivityTab; label: string }[] = [
+/* ---------------------------------- Tabs ---------------------------------- */
+
+const DTF_TABS = [
+  { id: "performance", label: "Performance" },
+  { id: "thesis", label: "Thesis" },
+  { id: "stats", label: "Key stats" },
   { id: "activity", label: "Activity" },
   { id: "transactions", label: "Transactions" },
-];
+  { id: "fees", label: "Fees" },
+  { id: "documents", label: "Documents" },
+  { id: "allocation", label: "Allocation" },
+] as const;
+type DtfTab = (typeof DTF_TABS)[number]["id"];
+const isDtfTab = (v: string | null): v is DtfTab => DTF_TABS.some((t) => t.id === v);
 
-/** Subscriber activity: posts from subscribers (Activity) and deposits / withdrawals (Transactions). */
-function ActivitySection({ dtf, now, canPost, blocked }: { dtf: PublicDtf; now: number; canPost: boolean; blocked: { title: string; body: string } }) {
-  const [tab, setTab] = useState<ActivityTab>("activity");
-  const tabsId = useId();
+/** The DTF page below its headline stats: one section at a time. The open tab is kept in the address (?tab=). */
+function DtfTabs({ panels }: { panels: Record<DtfTab, () => ReactNode> }) {
+  const [tab, setTab] = useState<DtfTab>("performance");
+  const id = useId();
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (isDtfTab(t)) setTab(t);
+  }, []);
+  function select(next: DtfTab, focus = false) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "performance") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+    if (focus) document.getElementById(`${id}-${next}`)?.focus();
+  }
+  function onKey(e: React.KeyboardEvent) {
+    const i = DTF_TABS.findIndex((t) => t.id === tab);
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? DTF_TABS.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    select(DTF_TABS[(next + DTF_TABS.length) % DTF_TABS.length].id, true);
+  }
   return (
-    <section className="dtfd-section" aria-labelledby="dtf-activity">
-      <div className="dtfd-section-head">
-        <h2 id="dtf-activity">Subscriber activity</h2>
-      </div>
-      <div className="dtfw-filter cm-tabs" role="tablist" aria-label="Subscriber activity">
-        {ACTIVITY_TABS.map((t) => (
+    <div className="dtfd-main dtfd-tabbed">
+      <div className="dtfd-tabs" role="tablist" aria-label="DTF sections" onKeyDown={onKey}>
+        {DTF_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
-            id={`${tabsId}-${t.id}`}
+            id={`${id}-${t.id}`}
             aria-selected={tab === t.id}
-            aria-pressed={tab === t.id}
-            aria-controls={`${tabsId}-panel`}
-            onClick={() => setTab(t.id)}
+            aria-controls={`${id}-panel`}
+            tabIndex={tab === t.id ? 0 : -1}
+            onClick={() => select(t.id)}
           >
             {t.label}
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
-        {tab === "activity" ? <DtfCommunity dtf={dtf} canPost={canPost} blocked={blocked} /> : <TransactionsPanel dtf={dtf} now={now} />}
+      <div className="dtfd-tabpanel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} tabIndex={0}>
+        {panels[tab]()}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -1451,22 +1485,37 @@ function ManagerCard({ dtfs, manager, manageHref }: { dtfs: PublicDtf[]; manager
   );
 }
 
-function SimilarCard({ items }: { items: PublicDtf[] }) {
+/** Performance tab → Similar DTFs: up to three cards under the chart, each opening that DTF. */
+function SimilarDtfs({ items, now }: { items: PublicDtf[]; now: number }) {
   if (!items.length) return null;
   return (
-    <section className="dtfd-card" aria-labelledby="dtf-similar">
-      <h2 id="dtf-similar" className="dtfd-card-title">Similar DTFs</h2>
-      <ul className="dtfd-similar">
-        {items.map((item) => (
-          <li key={item.id}>
-            <Link href={strategyHref(item.id)}>
-              <DtfLogo dtf={item} size="sm" />
-              <span><strong>{item.name}</strong><small><span className="dtf-ticker">${item.symbol}</span> · {typeLabel[item.type]}</small></span>
-              <span className="dtfd-similar-apy"><small>Target APR</small><strong>{formatPct(item.targetApr)}</strong></span>
-              <CaretRight size={13} aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
+    <section className="dtfd-similar-section" aria-labelledby="dtf-similar">
+      <h2 id="dtf-similar" className="dtfd-side-title">Similar DTFs</h2>
+      <ul className="dtfd-similar-grid">
+        {items.map((item) => {
+          const ret = dtfReturn(item, now);
+          return (
+            <li key={item.id}>
+              <Link className="dtfd-similar-card" href={strategyHref(item.id)}>
+                <span className="dtfd-similar-top">
+                  <DtfLogo dtf={item} size="sm" />
+                  <span>
+                    <strong>{item.name}</strong>
+                    <small>
+                      <span className="dtf-ticker">${item.symbol}</span>
+                      <span className={`dtf-type ${item.type.toLowerCase()}`}>{typeLabel[item.type]}</span>
+                    </small>
+                  </span>
+                </span>
+                <dl>
+                  <div><dt>{ret.kind === "apy" ? "APY" : "Return"}</dt><dd><ReturnFigure ret={ret} change24h={null} /></dd></div>
+                  <div><dt>Target APR</dt><dd>{formatPct(item.targetApr)}</dd></div>
+                  <div><dt>NAV</dt><dd>{formatUsdCompact(item.tvl)}</dd></div>
+                </dl>
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
