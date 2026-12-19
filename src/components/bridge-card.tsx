@@ -273,7 +273,7 @@ export function BridgeCard() {
         <aside className="sx-aside" aria-label="Bridges">
           {amountIn > 0 && !sameChain ? (
             quotes.length ? (
-              <RouteList title="Bridges" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={toSym} onDetails={(q) => setRouteOpen(q.id)} limit={6} sortable />
+              <RouteList title="Bridges" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={toSym} onDetails={(q) => setRouteOpen(q.id)} limit={6} sortable rich from={fromSym} amountIn={amountIn} />
             ) : (
               <AsideState title="No bridge for this route">Try another token, or send {fromSym} and receive it as USDC.</AsideState>
             )

@@ -5,8 +5,41 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MagnifyingGlass } from "@phosphor-icons/react";
-import { pairsOf, searchTokens, type CatalogueToken } from "@/domain/token-pairs";
-import { AssetIcon, NetworkIcon } from "./ui";
+import { pairsOf, searchTokens, type CatalogueToken, type TokenPair } from "@/domain/token-pairs";
+import { AssetIcon, NetworkIcon, VenueIcon } from "./ui";
+
+const unique = (xs: string[]) => [...new Set(xs)];
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Where an asset trades: its chains, then its venues, as small icons with a short summary.
+ * `detail` names the venues (selected assets); otherwise it counts chains and venues (search results).
+ */
+export function AssetAvailability({ pairs, detail = false }: { pairs: TokenPair[]; detail?: boolean }) {
+  if (!pairs.length) return null;
+  const networks = unique(pairs.map((p) => p.network));
+  const venues = unique(pairs.map((p) => p.venue));
+  return (
+    <span className="tav" aria-label={`Trades on ${networks.join(" and ")} via ${venues.join(", ")}`}>
+      <span className="tav-icons" aria-hidden="true">
+        {networks.map((n) => (
+          <span key={n} className="tav-icon" title={`Chain: ${n}`}>
+            <NetworkIcon network={n} size={14} />
+          </span>
+        ))}
+        <span className="tav-sep" />
+        {venues.map((v) => (
+          <span key={v} className="tav-icon" title={`Venue: ${v}`}>
+            <VenueIcon venue={v} size={14} />
+          </span>
+        ))}
+      </span>
+      <span className="tav-text" aria-hidden="true">
+        {detail ? `${plural(pairs.length, "pair")} · ${venues.join(", ")}` : `${plural(networks.length, "chain")} · ${plural(venues.length, "venue")}`}
+      </span>
+    </span>
+  );
+}
 
 type Props = {
   networks: string[];
@@ -81,6 +114,7 @@ export function TokenPairSearch({ networks, assets, pairs, max, onChange }: Prop
                       <strong>{token.symbol}</strong>
                       <small>{token.name}</small>
                     </span>
+                    <AssetAvailability pairs={token.pairs} />
                     <span className="tps-all">
                       Add all
                       <input
@@ -111,8 +145,14 @@ export function TokenPairSearch({ networks, assets, pairs, max, onChange }: Prop
                               {p.base} <span className="tps-quote">/ {p.quote}</span>
                             </span>
                             <span className="tps-venue">
-                              <NetworkIcon network={p.network} size={13} />
-                              {p.venue}
+                              <span className="tps-venue-chain" title={`Chain: ${p.network}`}>
+                                <NetworkIcon network={p.network} size={14} />
+                                {p.network}
+                              </span>
+                              <span className="tps-venue-name" title={`Venue: ${p.venue}`}>
+                                <VenueIcon venue={p.venue} size={14} />
+                                {p.venue}
+                              </span>
                             </span>
                           </label>
                         </li>

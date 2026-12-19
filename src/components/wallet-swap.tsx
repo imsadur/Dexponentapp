@@ -621,6 +621,9 @@ export function WalletSwap() {
               label={preview || !connected ? "Preview" : "Live · on-chain"}
               onDetails={(r) => setRouteOpen(r.id)}
               limit={6}
+              rich
+              from={from.symbol}
+              amountIn={unitsIn}
             />
           ) : wrap ? (
             <AsideState title="No route needed">{from.symbol} and {to.symbol} are the same asset, so this goes through the WETH contract at 1:1.</AsideState>

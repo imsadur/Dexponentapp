@@ -132,6 +132,26 @@ export function AssetIcon({ symbol, size = 24 }: { symbol: string; size?: number
     </span>
   );
 }
+/** Venues with an official token logo in the icon set; others get an initials badge (not a brand logo). */
+const VENUE_LOGO_TOKEN: Record<string, string> = { uniswap: "UNI", "uniswap v3": "UNI", jupiter: "JUP", raydium: "RAY" };
+
+/** Small mark for a trading venue (DEX / exchange), sized to sit next to a NetworkIcon. */
+export function VenueIcon({ venue, size = 16 }: { venue: string; size?: number }) {
+  const Logo = TOKEN_LOGOS[VENUE_LOGO_TOKEN[venue.trim().toLowerCase()] ?? ""];
+  if (Logo)
+    return (
+      <span className="asset-icon brand-token-icon venue-icon" style={{ width: size, height: size }} aria-hidden="true" title={venue}>
+        <Logo variant="background" size={size} />
+      </span>
+    );
+  const hue = [...venue].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  return (
+    <span className="venue-icon venue-mark" aria-hidden="true" title={venue} style={{ width: size, height: size, background: `hsl(${hue} 45% 32%)`, fontSize: Math.max(7, size * 0.5) }}>
+      {venue.replace(/[^A-Za-z0-9]/g, "").charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 export function AssetList({
   symbols,
   size = 18,

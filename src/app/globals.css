@@ -11360,3 +11360,81 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .dtf-table th:nth-child(2), .dtf-table td:nth-child(2) { width: 1%; white-space: nowrap; }
 .dtf-table th:last-child, .dtf-table td.dtf-row-actions { width: 168px; padding-left: 24px; }
 .dtf-row-actions .dtf-quick-deposit { min-width: 104px; min-height: 36px; height: 36px; padding: 0 18px; font-size: 14px; font-weight: 600; }
+
+/* Swap hub: tabs only (no page title); swap card and providers panel share the width equally. */
+.sx-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sx-aside > .rq { padding: 18px; border-radius: 18px; background: var(--surface); }
+@media (max-width: 960px) { .sx-grid { grid-template-columns: minmax(0, 1fr); } .sx-bar .sx-tabs { flex: 1; } }
+
+/* Rich route cards (side panels): route path, rate, impact, fees, gas and time on every route. */
+.rq-rich { display: grid; gap: 12px; }
+.rq-rich .rq-head h3 { font-size: 15px; }
+.rq-rich .rq-list { gap: 10px; }
+.rq-card { border-radius: 14px; }
+.rq-card .rq-pick { display: grid; gap: 12px; padding: 16px 6px 14px 16px; }
+.rq-card-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rq-card .rq-main { gap: 4px; }
+.rq-card .rq-name { font-size: 15px; }
+.rq-card .rq-main small { font-size: 12.5px; }
+.rq-card .rq-out { gap: 4px; }
+.rq-card .rq-out strong { font-size: 16px; font-weight: 600; }
+.rq-card .rq-out small { color: var(--text-muted); font-size: 12.5px; }
+.rq-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.rq-facts div { display: grid; gap: 3px; min-width: 0; }
+.rq-facts dt { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11.5px; }
+.rq-facts dd { margin: 0; overflow: hidden; color: var(--text-primary); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.rq-card .rq-info { width: 40px; border-radius: 0 14px 14px 0; }
+.rq-card .rq-tags { margin-top: -4px; }
+@media (max-width: 520px) {
+  .rq-card .rq-pick { padding: 14px 4px 12px 14px; }
+  .rq-card-top { flex-wrap: wrap; }
+  .rq-card .rq-out { justify-items: start; width: 100%; padding-left: 48px; }
+  .rq-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.swap-page.swap-page-wide { max-width: 1080px; }
+.swap-page-wide .swap-card { max-width: none; }
+.rq-facts { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.rq-facts div { flex: 0 1 auto; }
+.rq-facts .rq-fact-rate { flex: 1 1 150px; }
+@media (max-width: 520px) { .rq-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .rq-facts .rq-fact-rate { grid-column: 1 / -1; } }
+@media (min-width: 521px) {
+  .rq-facts { flex-wrap: nowrap; gap: 18px; }
+  .rq-facts div { flex: 0 0 auto; }
+  .rq-facts .rq-fact-rate { flex: 1 1 0; min-width: 0; }
+}
+
+/* Create DTF → assets: chain and venue icons show where each asset trades. */
+.venue-icon { display: inline-grid; flex: none; place-items: center; border-radius: 50%; overflow: hidden; }
+.venue-mark { color: #fff; font-weight: 700; line-height: 1; }
+.tav { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.tav-icons { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.tav-icon { display: inline-flex; }
+.tav-sep { width: 1px; height: 12px; margin: 0 3px; background: var(--border); }
+.tav-text { overflow: hidden; color: var(--text-muted); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.tps-token-row .tav { margin-left: auto; }
+.tps-token-row .tav + .tps-all { margin-left: 16px; }
+.tps-venue { gap: 12px; }
+.tps-venue-chain, .tps-venue-name { display: inline-flex; align-items: center; gap: 5px; }
+.tps-venue-name { min-width: 92px; color: var(--text-secondary); }
+.ws-pair-summary { display: flex; margin-top: 2px; }
+@media (max-width: 640px) {
+  .tps-token-row .tav-text { display: none; }
+  .tps-venue-chain { font-size: 0; gap: 0; }
+  .tps-venue-name { min-width: 0; }
+}
+
+/* Quick deposit: minimal, deposit only. */
+.qd-panel { width: min(420px, 100%); }
+.qd-head { align-items: flex-start; border-bottom: 0; padding-bottom: 4px; }
+.qd-title { display: grid; gap: 8px; min-width: 0; }
+.qd-title h2 { font-size: 20px; }
+.qd-into { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 !important; color: var(--text-muted); font-size: 13px !important; }
+.qd-into strong { color: var(--text-primary); font-weight: 600; }
+.qd-into .dtf-logo.sm { width: 26px; height: 26px; border-radius: 7px; }
+.qd-into .dtf-logo.sm .dtf-monogram { font-size: 8.5px; letter-spacing: -.02em; }
+.qd-body { gap: 16px; }
+.qd-body .dtfd-trade-card { padding: 0; background: transparent; box-shadow: none; }
+.qd-body .dtfd-trade-body { padding: 0; }
+.qd-details { display: inline-flex; align-items: center; justify-self: center; gap: 4px; color: var(--text-secondary); font-size: 13px; }
+.qd-details:hover { color: var(--accent); }

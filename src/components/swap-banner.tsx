@@ -37,8 +37,8 @@ const COPY = {
 
 export type BannerKind = keyof typeof COPY;
 
-export function SwapBanner({ kind }: { kind: BannerKind }) {
-  const c = COPY[kind];
+export function SwapBanner({ kind, copy }: { kind: BannerKind; copy?: { title: string; body: string; points: string[] } }) {
+  const c = copy ?? COPY[kind];
   return (
     <div className={`sx-banner sx-banner-${kind}`}>
       <div className="sx-art" aria-hidden="true">

@@ -35,6 +35,7 @@ import { AssetIcon, EmptyState, NetworkIcon } from "./ui";
 import { DegenTrade } from "./degen-trade";
 import { ROUTE_NOTE, RouteButton, RouteDetail, RouteList } from "./route-picker";
 import { pickRoute, type RouteQuote } from "@/domain/route-quotes";
+import { SwapBanner } from "./swap-banner";
 
 
 /**
@@ -55,9 +56,9 @@ function useManagedFarm(farmId: string, ...types: Farm["type"][]) {
   return { app, farm: farm && types.includes(farm.type) ? farm : undefined };
 }
 
-function PageFrame({ farm, title, children }: { farm: Farm; title: string; children: ReactNode }) {
+function PageFrame({ farm, title, children, wide = false }: { farm: Farm; title: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className="swap-page">
+    <div className={`swap-page ${wide ? "swap-page-wide" : ""}`}>
       <Link className="swap-back" href={farmDetailHref(farm.id)}>
         <ArrowLeft size={15} /> {farm.name || "DTF"}
       </Link>
@@ -222,7 +223,9 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
   const getLabel = side === "swap" ? "You receive (estimated)" : "Receive (estimated)";
 
   return (
-    <PageFrame farm={farm} title="Trade">
+    <PageFrame farm={farm} title="Trade" wide>
+      <div className="sx-grid">
+      <div className="sx-main">
       <section className="swap-card" aria-label="Trade">
         <div className="swap-card-top">
           {view === "history" ? (
@@ -352,10 +355,6 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
         </div>
 
         {quote && !same && (
-          <RouteList quotes={quotes} selectedId={route?.id ?? null} onSelect={setRouteId} to={to} onDetails={setRouteOpen} />
-        )}
-
-        {quote && !same && (
           <dl className="swap-details">
             <div><dt>{side === "swap" ? "Rate" : "Price"}</dt><dd>{side === "buy" ? `1 ${to} = ${fmtPrice(1 / quote.rate)} ${from}` : `1 ${from} = ${fmtPrice(quote.rate)} ${to}`}</dd></div>
             <div><dt>Price impact</dt><dd className={quote.priceImpact > 1 ? "negative" : ""}>{quote.priceImpact.toFixed(2)}%</dd></div>
@@ -414,6 +413,33 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
             </div>
           );
         })}
+      </div>
+      </div>
+      <aside className="sx-aside" aria-label="Routes">
+        {view === "trade" && amountIn > 0 && quote && !same ? (
+          <RouteList
+            quotes={quotes}
+            selectedId={route?.id ?? null}
+            onSelect={setRouteId}
+            to={to}
+            label="Estimated"
+            onDetails={setRouteOpen}
+            limit={6}
+            rich
+            from={from}
+            amountIn={amountIn}
+          />
+        ) : (
+          <SwapBanner
+            kind="swap"
+            copy={{
+              title: `Trade ${farm.name || "this DTF"}'s tokens`,
+              body: `Quotes from aggregators and DEXs on ${farm.network}. The best route is picked for you, and you can choose another before the trade is recorded.`,
+              points: farm.type === "INDEX" ? ["Best route picked for you", "Choose your own route", "Stays inside allocation caps"] : ["Best route picked for you", "Choose your own route", "Every fee shown first"],
+            }}
+          />
+        )}
+      </aside>
       </div>
     </PageFrame>
   );

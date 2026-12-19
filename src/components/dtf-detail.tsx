@@ -1145,7 +1145,10 @@ export function TradeCard({
   portfolio,
   save,
   onRecorded,
+  depositOnly = false,
 }: {
+  /** Deposit form only, no Deposit / Withdraw tabs (Explore's quick deposit panel). */
+  depositOnly?: boolean;
   dtf: PublicDtf;
   nav: number | null;
   held: number | null;
@@ -1334,13 +1337,15 @@ export function TradeCard({
 
   return (
     <section className="dtfd-card dtfd-trade-card" aria-label="Deposit or withdraw">
-      <div className="dtfd-trade-tabs" role="tablist" aria-label="Action">
-        {(["deposit", "withdraw"] as Mode[]).map((value) => (
-          <button key={value} role="tab" aria-selected={mode === value} disabled={pending} onClick={() => switchMode(value)}>
-            {value === "deposit" ? "Deposit" : "Withdraw"}
-          </button>
-        ))}
-      </div>
+      {!depositOnly && (
+        <div className="dtfd-trade-tabs" role="tablist" aria-label="Action">
+          {(["deposit", "withdraw"] as Mode[]).map((value) => (
+            <button key={value} role="tab" aria-selected={mode === value} disabled={pending} onClick={() => switchMode(value)}>
+              {value === "deposit" ? "Deposit" : "Withdraw"}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="dtfd-trade-body">
         <div className="dtfd-amount-top">

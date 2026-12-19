@@ -296,7 +296,7 @@ export function TwapCard() {
         <aside className="sx-aside" aria-label="TWAP providers">
           {amountIn > 0 && !same && quotes.length ? (
             <>
-              <RouteList title="Providers" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={to.symbol} onDetails={(q) => setRouteOpen(q.id)} />
+              <RouteList title="Providers" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={to.symbol} onDetails={(q) => setRouteOpen(q.id)} rich from={from.symbol} amountIn={amountIn} />
               {quote && (
                 <section className="sx-compare" aria-label="TWAP compared with one swap">
                   <h3>Why split it?</h3>

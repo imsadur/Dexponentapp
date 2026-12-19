@@ -3,12 +3,11 @@ import { ArrowRight, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { dtfStats, type PublicDtf } from "@/domain/dtf";
-import { formatCount, formatPct, formatUsdCompact } from "@/domain/format";
 import { isManagedFarm, lpRow } from "@/domain/positions";
 import { strategyHref } from "@/domain/routes";
-import { DegenRiskAlert, HighRiskTag } from "./degen-risk";
+import { HighRiskTag } from "./degen-risk";
 import { TradeCard } from "./dtf-detail";
-import { DtfLogo, typeLabel } from "./dtf-shared";
+import { DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
 import { NetworkIcon } from "./ui";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
@@ -47,62 +46,43 @@ export function QuickDeposit({ dtf, onClose }: { dtf: PublicDtf; onClose: () => 
 
   return (
     <div className="side-layer qd-layer">
-      <button className="side-backdrop" aria-label="Close quick deposit" tabIndex={-1} onClick={onClose} />
+      <button className="side-backdrop" aria-label="Close deposit" tabIndex={-1} onClick={onClose} />
       <aside className="side-panel qd-panel" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="side-panel-head qd-head">
-          <div className="qd-id">
-            <DtfLogo dtf={dtf} />
-            <div>
-              <h2 id={titleId}>{dtf.name}</h2>
-              <p>
-                <span className="dtf-ticker">${dtf.symbol}</span>
-                <span className={`dtf-type ${dtf.type.toLowerCase()}`}>{typeLabel[dtf.type]}</span>
-                {dtf.type === "DEGEN" && <HighRiskTag />}
-                <span className="qd-network" title={dtf.network}>
-                  <NetworkIcon network={dtf.network} size={14} />
-                  <span className="sr-only">{dtf.network}</span>
-                </span>
-              </p>
-            </div>
+          <div className="qd-title">
+            <h2 id={titleId}>Deposit</h2>
+            <p className="qd-into">
+              <DtfLogo dtf={dtf} size="sm" />
+              <span>into <strong>{dtf.name}</strong></span>
+              <span className="dtf-ticker">${dtf.symbol}</span>
+              <span className="qd-network" title={dtf.network}>
+                <NetworkIcon network={dtf.network} size={14} />
+                <span className="sr-only">on {dtf.network}</span>
+              </span>
+              {dtf.type === "DEGEN" && <HighRiskTag />}
+            </p>
           </div>
-          <button ref={closeRef} className="icon-button" aria-label="Close quick deposit" onClick={onClose}>
+          <button ref={closeRef} className="icon-button" aria-label="Close deposit" onClick={onClose}>
             <X size={18} />
           </button>
         </header>
         <div className="side-panel-body qd-body">
-          <dl className="qd-stats">
-            <div>
-              <dt>NAV</dt>
-              <dd>{formatUsdCompact(dtf.tvl)}</dd>
-            </div>
-            <div>
-              <dt>Target APR</dt>
-              <dd>{formatPct(dtf.targetApr)}</dd>
-            </div>
-            <div>
-              <dt title="People who have put money into this DTF.">Subscribers</dt>
-              <dd>{formatCount(dtf.lps)}</dd>
-            </div>
-          </dl>
-          {dtf.type === "DEGEN" && <DegenRiskAlert variant="lp" />}
           <TradeCard
             dtf={dtf}
             nav={stats.nav}
             held={lp.value}
             initialMode="deposit"
+            depositOnly
             connected={connected}
             loaded={loaded}
             portfolio={portfolio}
             save={save}
             onRecorded={() => setNow(Date.now())}
           />
-          <p className="qd-note">Target APR is the manager&apos;s goal, not a promise. Returns can be negative and you can lose money.</p>
-        </div>
-        <footer className="qd-foot">
-          <Link className="button qd-details" href={strategyHref(dtf.id)}>
-            View full details <ArrowRight size={15} aria-hidden="true" />
+          <Link className="qd-details" href={strategyHref(dtf.id)}>
+            View DTF details <ArrowRight size={14} aria-hidden="true" />
           </Link>
-        </footer>
+        </div>
       </aside>
     </div>
   );

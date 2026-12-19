@@ -42,27 +42,24 @@ export function SwapHub({ initialTab = "swap" }: { initialTab?: HubTab }) {
 
   return (
     <div className="sx-page">
-      <header className="sx-head">
-        <div>
-          <h1>{TABS.find((t) => t.id === tab)!.label}</h1>
-          <p>{TABS.find((t) => t.id === tab)!.hint}</p>
+      <div className="sx-bar">
+        <div className="sx-tabs" role="tablist" aria-label="Trade type" onKeyDown={onKey}>
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              id={`sx-tab-${t.id}`}
+              role="tab"
+              aria-selected={tab === t.id}
+              aria-controls={`sx-panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
+              title={t.hint}
+              onClick={() => select(t.id)}
+            >
+              <t.icon size={16} weight={tab === t.id ? "bold" : "regular"} aria-hidden="true" /> {t.label}
+            </button>
+          ))}
         </div>
         {(preview || !app.wallet) && <span className="swap-preview-tag">{preview ? "Preview wallet" : "Preview"}</span>}
-      </header>
-      <div className="sx-tabs" role="tablist" aria-label="Trade type" onKeyDown={onKey}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            id={`sx-tab-${t.id}`}
-            role="tab"
-            aria-selected={tab === t.id}
-            aria-controls={`sx-panel-${t.id}`}
-            tabIndex={tab === t.id ? 0 : -1}
-            onClick={() => select(t.id)}
-          >
-            <t.icon size={16} weight={tab === t.id ? "bold" : "regular"} aria-hidden="true" /> {t.label}
-          </button>
-        ))}
       </div>
       <div id={`sx-panel-${tab}`} role="tabpanel" aria-labelledby={`sx-tab-${tab}`}>
         {tab === "swap" ? <WalletSwap /> : tab === "twap" ? <TwapCard /> : <BridgeCard />}

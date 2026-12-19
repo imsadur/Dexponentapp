@@ -51,8 +51,8 @@ import {
 import { DOC_ACCEPT, DocIcon, docExt } from "./doc-icons";
 import { deleteDocFile, docKey, saveDocFile } from "./doc-store";
 import { AssetIcon, NetworkIcon, Notice, TemplateIcon } from "./ui";
-import { TokenPairSearch } from "./token-search";
-import { pairFromId, pairsOf, parsePairs } from "@/domain/token-pairs";
+import { AssetAvailability, TokenPairSearch } from "./token-search";
+import { pairFromId, pairsOf, parsePairs, searchTokens } from "@/domain/token-pairs";
 
 export const MAX_DOCS = 10;
 const MAX_DOC_MB = 10;
@@ -975,7 +975,7 @@ function IndexAssets({
                       <AssetIcon symbol={a.asset} size={22} />
                       <span className="ws-market-copy">
                         <strong>{a.asset}</strong>
-                        <PairSummary ids={pairsOf(pairs, a.asset)} />
+                        <PairSummary ids={pairsOf(pairs, a.asset)} asset={a.asset} networks={networks} />
                       </span>
                     </span>
                   </td>
@@ -1014,12 +1014,14 @@ function IndexAssets({
 const INDEX_MAX_ASSETS = 6;
 
 /** "2 pairs · Backpack, Raydium" under an asset, when pairs were picked for it. */
-function PairSummary({ ids }: { ids: string[] }) {
-  if (!ids.length) return null;
-  const venues = [...new Set(ids.map((id) => pairFromId(id)?.venue).filter(Boolean))];
+/** Where an asset in the DTF trades: the pairs picked for it, or (none picked yet) every pair it has on the DTF's chains. */
+function PairSummary({ ids, asset, networks }: { ids: string[]; asset: string; networks: string[] }) {
+  const picked = ids.map(pairFromId).filter((p): p is NonNullable<typeof p> => p !== null);
+  const available = picked.length ? [] : searchTokens(asset, networks).find((t) => t.symbol === asset)?.pairs ?? [];
+  if (!picked.length && !available.length) return null;
   return (
     <small className="ws-pair-summary">
-      {ids.length} pair{ids.length === 1 ? "" : "s"} · {venues.join(", ")}
+      <AssetAvailability pairs={picked.length ? picked : available} detail={picked.length > 0} />
     </small>
   );
 }

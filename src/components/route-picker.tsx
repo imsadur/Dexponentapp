@@ -39,6 +39,9 @@ export function RouteList({
   title = "Routes",
   limit = SHOWN,
   sortable = false,
+  rich = false,
+  from,
+  amountIn,
 }: {
   quotes: RouteQuote[];
   selectedId: string | null;
@@ -52,6 +55,11 @@ export function RouteList({
   limit?: number;
   /** Offer Best return / Fastest sorting (quotes with time estimates). */
   sortable?: boolean;
+  /** Full cards for a wide side panel: route path, rate, impact, fees, gas and time on each route. */
+  rich?: boolean;
+  /** Input token and amount, for the rate line in rich cards. */
+  from?: string;
+  amountIn?: number;
 }) {
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState<RouteSort>("return");
@@ -62,7 +70,7 @@ export function RouteList({
   // Always show the selected route, even when it's outside the first few.
   const shown = all ? ordered : ordered.slice(0, limit).concat(ordered.slice(limit).filter((q) => q.id === selected.id));
   return (
-    <section className="rq" aria-label={title}>
+    <section className={`rq ${rich ? "rq-rich" : ""}`} aria-label={title}>
       <div className="rq-head">
         <h3>{title} <span>{quotes.length} quote{quotes.length === 1 ? "" : "s"}</span></h3>
         {sortable ? (
@@ -77,6 +85,21 @@ export function RouteList({
         {shown.map((q) => {
           const behind = behindBest(quotes, q);
           const on = q.id === selected.id;
+          if (rich)
+            return (
+              <RichRow
+                key={q.id}
+                q={q}
+                on={on}
+                behind={behind}
+                fastest={sortable && fastest?.id === q.id}
+                to={to}
+                from={from}
+                amountIn={amountIn}
+                onSelect={() => onSelect(q.id)}
+                onDetails={() => onDetails(q)}
+              />
+            );
           return (
             <div key={q.id} className={`rq-row ${on ? "on" : ""}`}>
               <button type="button" role="radio" aria-checked={on} className="rq-pick" onClick={() => onSelect(q.id)}>
@@ -114,6 +137,102 @@ export function RouteList({
         </button>
       )}
     </section>
+  );
+}
+
+/** How the order travels, in one line: the venue and pool, or the split across venues. */
+function pathLine(q: RouteQuote) {
+  if (!q.legs.length) return KIND_LABEL[q.kind];
+  if (q.legs.length === 1) {
+    const l = q.legs[0];
+    // A bridge's "pool" is the chain hop, which the path already shows: name the bridge only.
+    const hop = l.pool.includes("→");
+    const where = !l.pool ? l.venue : hop ? (l.pool.startsWith("Bridge and swap") ? `${l.venue} · bridge and swap` : l.venue) : l.pool.includes(l.venue) ? l.pool : `${l.venue} · ${l.pool}`;
+    return `${l.path.join(" → ")} via ${where}`;
+  }
+  return q.legs.map((l) => `${l.venue} ${l.pct}%`).join(" · ");
+}
+
+function RichRow({
+  q,
+  on,
+  behind,
+  fastest,
+  to,
+  from,
+  amountIn,
+  onSelect,
+  onDetails,
+}: {
+  q: RouteQuote;
+  on: boolean;
+  behind: number;
+  fastest: boolean;
+  to: string;
+  from?: string;
+  amountIn?: number;
+  onSelect: () => void;
+  onDetails: () => void;
+}) {
+  const rate = from && amountIn && amountIn > 0 ? q.amountOut / amountIn : null;
+  const venues = new Set(q.legs.map((l) => l.venue)).size;
+  return (
+    <div className={`rq-row rq-card ${on ? "on" : ""}`}>
+      <button type="button" role="radio" aria-checked={on} className="rq-pick" onClick={onSelect}>
+        <span className="rq-card-top">
+          <ProviderMark name={q.name} size={36} />
+          <span className="rq-main">
+            <span className="rq-name">
+              {q.name}
+              <em>{KIND_LABEL[q.kind]}</em>
+              {q.best && <b>Best</b>}
+              {fastest && <b className="fast">Fastest</b>}
+            </span>
+            <small title={pathLine(q)}>{venues > 1 ? `Split across ${venues} venues · ` : ""}{pathLine(q)}</small>
+          </span>
+          <span className="rq-out">
+            <strong className="mono">{units(q.amountOut)} {to}</strong>
+            <small>
+              {q.usdOut !== null && <>≈ {usd(q.usdOut)}</>}
+              {behind > 0 && <span className="negative">{q.usdOut !== null ? " · " : ""}−{pct(behind)}</span>}
+            </small>
+          </span>
+        </span>
+        <dl className="rq-facts">
+          {rate !== null && (
+            <div className="rq-fact-rate">
+              <dt>Rate</dt>
+              {/* Quote the pricier token, so the rate reads "1 ETH = 3,826 USDC", not "1 USDC = 0.00026 ETH". */}
+              <dd>{rate >= 1 || rate === 0 ? `1 ${from} = ${units(rate)} ${to}` : `1 ${to} = ${units(1 / rate)} ${from}`}</dd>
+            </div>
+          )}
+          {q.priceImpact !== null && (
+            <div>
+              <dt>Price impact</dt>
+              <dd className={q.priceImpact > 1 ? "negative" : ""}>{pct(q.priceImpact)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>{q.kind === "dex" ? "Pool fee" : q.kind === "bridge" ? "Bridge fee" : "Fees"}</dt>
+            <dd>{pct(q.feePct)}{q.feeUsd !== null ? ` · ${usd(q.feeUsd)}` : ""}</dd>
+          </div>
+          <div>
+            <dt><GasPump size={12} aria-hidden="true" /> Network</dt>
+            <dd>{q.networkFeeUsd !== null ? usd(q.networkFeeUsd) : "In wallet"}</dd>
+          </div>
+          {q.etaSec !== undefined && (
+            <div>
+              <dt><Timer size={12} aria-hidden="true" /> {q.kind === "twap" ? "Runs for" : "Time"}</dt>
+              <dd>{formatEta(q.etaSec)}</dd>
+            </div>
+          )}
+        </dl>
+        {q.tags?.length ? <span className="rq-tags">{q.tags.map((t) => <i key={t}>{t}</i>)}</span> : null}
+      </button>
+      <button type="button" className="rq-info" aria-label={`Route details for ${q.name}`} title="Route details" onClick={onDetails}>
+        <CaretRight size={16} />
+      </button>
+    </div>
   );
 }
 
