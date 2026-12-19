@@ -55,7 +55,7 @@ import { RebalanceForm } from "./manager-actions";
 import { PrivateShareButton } from "./private-share";
 import { requestLogin } from "./sign-in-dialog";
 import { PerformanceCard, type PerformanceMetric } from "./performance-card";
-import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon } from "./ui";
+import { AssetIcon, Badge, EmptyState, LabelTip, Modal, money, NetworkIcon, SortableTh, sortRows, type SortState } from "./ui";
 
 /**
  * The manager's workspace for one DTF: header, headline stats and the Overview, Details, Assets,
@@ -179,7 +179,7 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
           <div className="dtfw-section-head">
             <div>
               <h2 id="dtfw-activity-title">Activity</h2>
-              <p>Your actions, alerts and LP flows</p>
+              <p>Your actions, alerts and subscriber flows</p>
             </div>
             <button type="button" className="text-link dtfw-view-all" onClick={() => onTab("Activity")}>
               View all <ArrowRight size={13} />
@@ -528,7 +528,7 @@ export function DetailsTab({ farm }: { farm: Farm }) {
       </span>,
     ],
     ["Minimum deposit", Number(farm.values.minDeposit) > 0 ? `$${Number(farm.values.minDeposit).toLocaleString("en-US")}` : MISSING],
-    ["LP verification", farm.values.kyc === "On" ? "KYC required" : "Not required"],
+    ["Subscriber verification", farm.values.kyc === "On" ? "KYC required" : "Not required"],
     [
       "Performance fee",
       <span key="p">
@@ -644,6 +644,8 @@ const LEDGER_FILTERS: { id: "all" | LedgerKind; label: string }[] = [
 ];
 const kindLabel: Record<LedgerKind, string> = { deposit: "Deposit", withdrawal: "Withdrawal", trade: "Trade", funding: "Funding", fee: "Fee" };
 
+type LedgerSortKey = "type" | "wallet" | "amount" | "network" | "time";
+
 export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; initialFilter?: "all" | LedgerKind }) {
   const app = useApp();
   const copy = useCopy();
@@ -653,8 +655,13 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
   const [filter, setFilter] = useState<"all" | LedgerKind>(initialFilter);
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(10);
+  const [sort, setSort] = useState<SortState<LedgerSortKey>>(null);
   const q = query.trim().toLowerCase();
-  const rows = ledger.filter((r) => (filter === "all" || r.kind === filter) && (!q || r.hash.toLowerCase().includes(q) || (r.address ?? "").toLowerCase().includes(q) || r.detail.toLowerCase().includes(q)));
+  const rows = sortRows(
+    ledger.filter((r) => (filter === "all" || r.kind === filter) && (!q || r.hash.toLowerCase().includes(q) || (r.address ?? "").toLowerCase().includes(q) || r.detail.toLowerCase().includes(q))),
+    sort,
+    (r, key) => (key === "type" ? kindLabel[r.kind] : key === "wallet" ? r.address ?? r.detail : key === "amount" ? r.amount : key === "network" ? r.network : Date.parse(r.at)),
+  );
   const visible = rows.slice(0, shown);
 
   function exportCsv() {
@@ -673,7 +680,7 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
     app.toast(`${rows.length} transactions exported.`);
   }
 
-  if (!ledger.length) return <EmptyState title="No LP transactions yet" description="LP deposits and withdrawals appear here once the DTF is live." />;
+  if (!ledger.length) return <EmptyState title="No subscriber transactions yet" description="Subscriber deposits and withdrawals appear here once the DTF is live." />;
   return (
     <div className="dtfw-tx">
       <div className="dtfw-toolbar">
@@ -709,12 +716,12 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
         <table className="dtfw-table dtfw-ledger">
           <thead>
             <tr>
-              <th>Type</th>
-              <th>LP wallet</th>
-              <th>Amount</th>
-              <th>Network</th>
-              <th>Tx hash</th>
-              <th>Time</th>
+              <SortableTh col="type" label="type" sort={sort} onSort={setSort} firstDir="asc">Type</SortableTh>
+              <SortableTh col="wallet" label="subscriber wallet" sort={sort} onSort={setSort} firstDir="asc">Subscriber wallet</SortableTh>
+              <SortableTh col="amount" label="amount" sort={sort} onSort={setSort}>Amount</SortableTh>
+              <SortableTh col="network" label="network" sort={sort} onSort={setSort} firstDir="asc">Network</SortableTh>
+              <th scope="col">Tx hash</th>
+              <SortableTh col="time" label="time" sort={sort} onSort={setSort}>Time</SortableTh>
             </tr>
           </thead>
           <tbody>
@@ -729,7 +736,7 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
                     {r.address ? (
                       <span className="dtfw-addr mono">
                         {short(r.address)}
-                        <button type="button" aria-label="Copy LP address" onClick={() => copy(r.address!, "LP address")}>
+                        <button type="button" aria-label="Copy subscriber address" onClick={() => copy(r.address!, "Subscriber address")}>
                           <Copy size={12} />
                         </button>
                       </span>
@@ -796,7 +803,7 @@ export function TransactionsTab({ farm, initialFilter = "all" }: { farm: Farm; i
 export function WithdrawalsTab({ farm }: { farm: Farm }) {
   const app = useApp();
   const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
-  if (farm.source === "local") return <EmptyState title="No withdrawal requests yet" description="LP withdrawal requests appear here once the DTF is live." />;
+  if (farm.source === "local") return <EmptyState title="No withdrawal requests yet" description="Subscriber withdrawal requests appear here once the DTF is live." />;
   return <DtfWithdrawals dtf={dtf} />;
 }
 
@@ -807,7 +814,7 @@ const FEED_FILTERS: { id: "all" | FeedCategory; label: string }[] = [
   { id: "trade", label: "Trades" },
   { id: "settings", label: "Settings" },
   { id: "alert", label: "Alerts" },
-  { id: "lp", label: "LP flows" },
+  { id: "lp", label: "Subscriber flows" },
 ];
 
 function FeedIcon({ item }: { item: FeedItem }) {

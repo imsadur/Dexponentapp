@@ -81,7 +81,23 @@ Values here are from the code (`src/app/globals.css`, `src/app/layout.tsx`, comp
 9. **Some older panels still have borders** (e.g. `.farm-detail-hero`, legacy v1 pages). The no-border rule applies; fix when touched.
 10. **Legacy routes still ship:** v1 nav (`legacyNav`), `/dbv3`, `/landingv3`, `/preview/*`. They aren't part of the dashboard design system.
 11. **DTF type colours are inconsistent:** type tags use `--accent` for Index (`.dtf-type.index`), but DTF logos use `--purple` (`.dtf-logo.index`). Pick one.
-12. **`--text-muted` contrast is 3.66:1** on dark `--surface` (below the 4.5:1 AA minimum for small text), yet it's used for 11–12px hints and captions. Either lighten it or keep it to large text and icons.
+12. ~~**`--text-muted` contrast is 3.66:1** on dark `--surface`.~~ **Fixed in v1.0.0:** lightened to `#a8a8b2` (7.51:1), see "Brighter dark-theme text" below.
 13. **Text below the 11px minimum** (measured 3 Dec): `.dtf-type` 9px, `Badge` 10px, `.tabs` count chip 9px, mobile bottom-bar labels 8px, perp trade stats 8–9px, dashboard "TYPES" 7px.
 14. **Modal has a 1px border** (`.modal`), against the no-border rule. **Positions page title** goes to 52px (max is 32px). **Wallet button** is 12px/500, 40px instead of the secondary button spec.
 15. **Preview-only data:** security secrets, teams, profiles and private-DTF invites live in localStorage. They need a backend before production.
+
+## Brighter dark-theme text (v1.0.0, 16 Dec 2026)
+
+**Feedback:** inactive text and empty inputs were hard to read in the dark theme. Make them brighter, about 70–80% white, not pure white.
+
+Dark theme only. White headings and values (`--text-primary`, `#ffffff`) and the whole light theme are unchanged.
+
+| Token | Previous | New | Contrast on `--surface` `#18181c` | Used for |
+|---|---|---|---|---|
+| `--text-secondary` | `#a1a1aa` | `#c9c9d1` (~80% white) | 6.91 → 10.76:1 | Body copy, descriptions |
+| `--text-muted` | `#71717a` | `#a8a8b2` (~70% white) | 3.66 → 7.51:1 (now passes AA) | Labels, hints, captions, placeholders |
+| `--border` | `#27272a` | `#34343b` | 1.19 → 1.43:1 | Dividers, input and select outlines |
+| `--border-soft` | `#202024` | `#2c2c32` | 1.09 → 1.28:1 | Faint table dividers |
+
+Components use the variables, so no component changes are needed. Canvas charts read them at runtime (fallbacks in `dtf-chart.tsx` updated to match).
+

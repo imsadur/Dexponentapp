@@ -44,7 +44,7 @@ const RESEND_SECONDS = 30;
 const CODE_TTL_SECONDS = 300;
 /** The two audiences, shown as cards that take turns being highlighted. */
 const audienceCards = [
-  { icon: Briefcase, title: "For LPs", body: "Deposit USDC into index, spot or perp DTFs. Withdraw anytime, in USDC." },
+  { icon: Briefcase, title: "For subscribers", body: "Deposit USDC into index, spot or perp DTFs. Withdraw anytime, in USDC." },
   { icon: RocketLaunch, title: "For DTF managers", body: "Launch a fund on Base or Solana in minutes. Earn fees on performance." },
 ];
 const CARD_INTERVAL_MS = 4000;
@@ -272,7 +272,7 @@ function MarketingPanel() {
         <br />
         <span>run in USDC</span>
       </h2>
-      <p>DTF managers launch strategies. LPs deposit and earn. Everything settles onchain.</p>
+      <p>DTF managers launch strategies. Subscribers deposit and earn. Everything settles onchain.</p>
       {/* Stacked deck: the active card sits in front, the other peeks out behind it; they swap in turn. */}
       <div
         className="auth-audiences"
@@ -301,7 +301,7 @@ function MarketingPanel() {
         <em aria-hidden="true">·</em>
         <span>{stats.dtfs} <i>live DTFs</i></span>
         <em aria-hidden="true">·</em>
-        <span>{stats.lps} <i>LPs</i></span>
+        <span>{stats.lps} <i>Subscribers</i></span>
       </p>
     </div>
   );

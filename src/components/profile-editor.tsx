@@ -56,14 +56,21 @@ function ProfileEditor({ farm, onClose }: { farm: Farm; onClose: () => void }) {
       thesis !== thesisOf(farm.values) && "thesis",
       JSON.stringify(draft.documents ?? []) !== JSON.stringify(farm.documents ?? []) && "documents",
     ].filter(Boolean);
-    const next: Farm = { ...farm, icon: draft.icon, documents: draft.documents, values: { ...farm.values, description: thesisSummary(thesis), thesis } };
+    const thesisChanged = thesis !== thesisOf(farm.values);
+    const next: Farm = {
+      ...farm,
+      icon: draft.icon,
+      documents: draft.documents,
+      // Subscribers see when the thesis last changed, on the DTF page.
+      values: { ...farm.values, description: thesisSummary(thesis), thesis, ...(thesisChanged ? { thesisUpdatedAt: new Date().toISOString() } : {}) },
+    };
     app.saveFarm(logActivity(next, { kind: "profile", title: "Profile updated", detail: changed.join(", ") }));
     onClose();
   };
 
   return (
     <Modal title="Edit profile" onClose={cancel} className="profile-editor">
-      <p className="profile-editor-sub">LPs see these on the DTF page. Strategy and assets can&apos;t change after launch; fees are managed in the Fees tab.</p>
+      <p className="profile-editor-sub">Subscribers see these on the DTF page. Strategy and assets can&apos;t change after launch; fees are managed in the Fees tab.</p>
       <div className="profile-editor-body">
         <LogoField farm={draft} t={{ id: farm.templateId }} error={errors.artwork} setErrors={setErrors} change={change} />
         <ThesisField farm={draft} value={thesis} error={errors.thesis} onChange={(html) => setDraft((d) => ({ ...d, values: { ...d.values, thesis: html } }))} change={change} />

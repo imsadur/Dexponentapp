@@ -2,7 +2,7 @@
 import { CaretRight, ListBullets, MagnifyingGlass, SquaresFour, Stack, Wallet } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   DTF_PAGE_SIZE,
   dtfDirectory,
@@ -27,7 +27,7 @@ import { DtfLogo, DtfAge, ReturnFigure, typeLabel } from "./dtf-shared";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { HighRiskTag } from "./degen-risk";
-import { EmptyState, LabelTip, Metric, NetworkIcon, PageHeading } from "./ui";
+import { SortableTh, sortRows, type SortState, EmptyState, LabelTip, Metric, NetworkIcon, PageHeading } from "./ui";
 import { DtfGridSkeleton, DtfListSkeleton } from "./loaders";
 
 const typeFilters: (StrategyType | "ALL")[] = ["ALL", "INDEX", "SPOT", "PERPETUAL"];
@@ -63,6 +63,8 @@ export function DtfStrategies({ network }: { network: string }) {
   const app = useApp();
   const { portfolio, connected } = useDtfPortfolio();
   const [sort, setSort] = useState<DtfSort>("trending");
+  // A list-header sort (NAV, Return, Target APR) overrides Trending / Top 24H until one of those is picked again.
+  const [colSort, setColSort] = useState<ColSort>(null);
   const [type, setType] = useState<StrategyType | "ALL">("ALL");
   const [query, setQuery] = useState("");
   // Narrow the list to what's mine: DTFs I hold a position in, or DTFs I created.
@@ -104,7 +106,8 @@ export function DtfStrategies({ network }: { network: string }) {
   const [now] = useState(() => Date.now());
   const perf = useMemo(() => new Map<string, Perf>(all.map((d) => [d.id, { ret: dtfReturn(d, now), change24h: dtfReturn24h(d, now) }])), [all, now]);
   const onNetwork = filterDtfs(all, { network });
-  const results = sortDtfs(filterDtfs(onNetwork, { query, type }), sort, now).filter((d) => (scope === "positions" ? holdings.has(d.id) : scope === "created" ? Boolean(d.farmId && viewer.ownedFarmIds.has(d.farmId)) : true));
+  const filtered = sortDtfs(filterDtfs(onNetwork, { query, type }), sort, now).filter((d) => (scope === "positions" ? holdings.has(d.id) : scope === "created" ? Boolean(d.farmId && viewer.ownedFarmIds.has(d.farmId)) : true));
+  const results = sortRows(filtered, colSort, (d, key) => colValue(d, key, perf));
   const totals = dtfTotals(onNetwork, now);
   // Total capital flow (deposits + withdrawals) across every live DTF on this network. Simulated history.
   const flow = capitalFlow30d(onNetwork, now);
@@ -117,7 +120,7 @@ export function DtfStrategies({ network }: { network: string }) {
     return total > 0 ? held.reduce((sum, r) => sum + r.value * (perf.get(r.dtf.id)?.change24h ?? 0), 0) / total : 0;
   }, [summary.rows, perf]);
 
-  useEffect(() => setVisible(DTF_PAGE_SIZE), [query, type, sort, network, scope]);
+  useEffect(() => setVisible(DTF_PAGE_SIZE), [query, type, sort, network, scope, colSort]);
 
   return (
     <>
@@ -165,7 +168,14 @@ export function DtfStrategies({ network }: { network: string }) {
         <div className="dtf-filters">
           <div className="dtf-segment" role="group" aria-label="Sort strategies">
             {(["trending", "top"] as DtfSort[]).map((value) => (
-              <button key={value} aria-pressed={sort === value} onClick={() => setSort(value)}>
+              <button
+                key={value}
+                aria-pressed={!colSort && sort === value}
+                onClick={() => {
+                  setSort(value);
+                  setColSort(null);
+                }}
+              >
                 {value === "trending" ? "Trending" : "Top 24H return"}
               </button>
             ))}
@@ -219,7 +229,7 @@ export function DtfStrategies({ network }: { network: string }) {
             {shown.map((dtf) => <DtfCard key={dtf.id} dtf={dtf} perf={perf.get(dtf.id)!} now={now} holding={holdings.get(dtf.id)} />)}
           </div>
         ) : (
-          <DtfTable dtfs={shown} perf={perf} />
+          <DtfTable dtfs={shown} perf={perf} colSort={colSort} onSort={setColSort} />
         )
       ) : scope === "positions" ? (
         <EmptyState title="No positions yet" description="Deposit into a DTF to track it here." />
@@ -313,7 +323,7 @@ export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Per
       </div>
       <dl className="dtf-card-rows">
         <div><dt>NAV</dt><dd>{formatUsdCompact(dtf.tvl)}</dd></div>
-        <div><dt>LPs</dt><dd>{formatCount(dtf.lps)}</dd></div>
+        <div><dt><LabelTip label="Subscribers">People who have put money into this DTF.</LabelTip></dt><dd>{formatCount(dtf.lps)}</dd></div>
         <div><dt>Age</dt><dd><DtfAge launchedAt={dtf.launchedAt} now={now} /></dd></div>
         {holding && <div className="dtf-card-position"><dt>My position</dt><dd><PositionValue holding={holding} /></dd></div>}
       </dl>
@@ -321,7 +331,12 @@ export function DtfCard({ dtf, perf, now, holding }: { dtf: PublicDtf; perf: Per
   );
 }
 
-function DtfTable({ dtfs, perf }: { dtfs: PublicDtf[]; perf: Map<string, Perf> }) {
+type ColKey = "nav" | "ret" | "apr";
+type ColSort = SortState<ColKey>;
+const colValue = (d: PublicDtf, key: ColKey, perf: Map<string, Perf>) =>
+  key === "nav" ? d.tvl : key === "apr" ? d.targetApr : perf.get(d.id)?.ret.value ?? null;
+
+function DtfTable({ dtfs, perf, colSort, onSort }: { dtfs: PublicDtf[]; perf: Map<string, Perf>; colSort: ColSort; onSort: (s: ColSort) => void }) {
   const router = useRouter();
   return (
     <div className="dtf-table-wrap">
@@ -330,11 +345,11 @@ function DtfTable({ dtfs, perf }: { dtfs: PublicDtf[]; perf: Map<string, Perf> }
           <tr>
             <th scope="col">DTF</th>
             <th scope="col">Type</th>
-            <th scope="col" className="numeric">NAV</th>
-            <th scope="col" className="numeric">
-              <LabelTip label="Return">After fees. APY for DTFs 90+ days old, return since launch for younger ones. The small figure is the last 24h.</LabelTip>
-            </th>
-            <th scope="col" className="numeric">Target APR</th>
+            <SortableTh col="nav" label="NAV" sort={colSort} onSort={onSort} className="numeric" />
+            <SortableTh col="ret" label="return" sort={colSort} onSort={onSort} className="numeric">
+              <LabelTip label="Return">After fees. APY for DTFs 90+ days old, return since launch for younger ones.</LabelTip>
+            </SortableTh>
+            <SortableTh col="apr" label="target APR" sort={colSort} onSort={onSort} className="numeric" />
             <th scope="col"><span className="sr-only">Open</span></th>
           </tr>
         </thead>
@@ -367,7 +382,7 @@ function DtfTable({ dtfs, perf }: { dtfs: PublicDtf[]; perf: Map<string, Perf> }
                 <td className="numeric">
                   {/* Main return on top, last-24h change underneath. */}
                   <span className="dtf-row-return">
-                    <ReturnFigure ret={p.ret} change24h={p.change24h} />
+                    <ReturnFigure ret={p.ret} change24h={null} />
                   </span>
                 </td>
                 <td className="numeric">{formatPct(dtf.targetApr)}</td>

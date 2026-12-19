@@ -175,7 +175,7 @@ function Success({ run, farm, template, name }: { run: DeployRun; farm: Farm; te
       if (navigator.share) await navigator.share({ title: name, text: `${name} is live on Dexponent.`, url });
       else {
         await navigator.clipboard.writeText(url);
-        setShared("Link copied. Paste it wherever you share with LPs.");
+        setShared("Link copied. Paste it wherever you share with subscribers.");
       }
     } catch {
       /* share sheet dismissed */
@@ -190,7 +190,7 @@ function Success({ run, farm, template, name }: { run: DeployRun; farm: Farm; te
       <span className="deploy-eyebrow success">Deployed on {farm.network}</span>
       <h1 id="deploy-title">{name} is live</h1>
       <p className="deploy-lede">
-        {isPublic ? "LPs can now find it in Explore and start depositing." : "It's private, so only LPs you share the link with can find it and deposit."}
+        {isPublic ? "Subscribers can now find it in Explore and start depositing." : "It's private, so only subscribers you share the link with can find it and deposit."}
       </p>
 
       <div className="deploy-card">
@@ -240,7 +240,7 @@ function Success({ run, farm, template, name }: { run: DeployRun; farm: Farm; te
       </div>
 
       <div className="deploy-card deploy-share">
-        <span className="deploy-section-label">Share with LPs</span>
+        <span className="deploy-section-label">Share with subscribers</span>
         <div className="deploy-share-row">
           <input readOnly value={display} aria-label="DTF link" onFocus={(e) => e.currentTarget.select()} />
           <CopyButton value={url} label="Copy link" />
@@ -252,7 +252,7 @@ function Success({ run, farm, template, name }: { run: DeployRun; farm: Farm; te
           Manage DTF <ArrowRight size={15} />
         </Link>
         <button type="button" className="button" onClick={share}>
-          <ShareNetwork size={15} /> Share with LPs
+          <ShareNetwork size={15} /> Share with subscribers
         </button>
       </div>
       {shared && (

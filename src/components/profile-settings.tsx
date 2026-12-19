@@ -113,7 +113,7 @@ export function ProfileSettings() {
   if (!app.session)
     return (
       <>
-        <SignInGate title="Sign in to set up your profile" body="LPs see your name, role, bio and company on every DTF you manage." />
+        <SignInGate title="Sign in to set up your profile" body="Subscribers see your name, role, bio and company on every DTF you manage." />
       </>
     );
   const p = app.userProfile;
@@ -133,7 +133,7 @@ export function ProfileSettings() {
           <UserCircle size={18} aria-hidden="true" />
           <span>
             <strong>Add your display name</strong>
-            <small>It&apos;s shown instead of “{app.session.name}” across Dexponent and to LPs on your DTFs.</small>
+            <small>It&apos;s shown instead of “{app.session.name}” across Dexponent and to subscribers on your DTFs.</small>
           </span>
           <button type="button" className="button small primary" onClick={() => setEditing("name")}>
             Set up profile
@@ -194,7 +194,7 @@ export function ProfileSettings() {
               <p className="pset-bio">{p.company.about}</p>
             ) : (
               <p className="pset-empty-copy">
-                {p.company.name ? "Add a line about what your firm does." : "Add your firm or desk so LPs know who runs the DTFs they invest in."}{" "}
+                {p.company.name ? "Add a line about what your firm does." : "Add your firm or desk so subscribers know who runs the DTFs they invest in."}{" "}
                 <button type="button" className="text-link" onClick={() => setEditing("company")}>
                   {p.company.name ? "Add details" : "Add company"}
                 </button>
@@ -347,7 +347,7 @@ function EditProfileModal({ focus, onClose }: { focus: EditFocus; onClose: () =>
     setTouched(true);
     if (Object.keys(errors).length) return;
     if (app.saveUserProfile(cleanProfile(d))) {
-      app.notify({ kind: "success", title: "Profile updated", body: "LPs see these details on your DTFs." });
+      app.notify({ kind: "success", title: "Profile updated", body: "Subscribers see these details on your DTFs." });
       onClose();
     }
   }
@@ -361,7 +361,7 @@ function EditProfileModal({ focus, onClose }: { focus: EditFocus; onClose: () =>
           save();
         }}
       >
-        <p className="pset-form-note">LPs see your name, role, bio and company on every DTF you manage.</p>
+        <p className="pset-form-note">Subscribers see your name, role, bio and company on every DTF you manage.</p>
         <fieldset>
           <legend>Profile</legend>
           <div className="pset-photo">

@@ -56,7 +56,7 @@ export function lpTransactions(farm: Farm, now = Date.now()): LpTransaction[] {
     amount: amounts[index % amounts.length] + Math.floor(index / amounts.length) * 650,
     status: index === 0 || index === 3 ? ("Pending" as const) : index === 4 || index === 29 ? ("Reverted" as const) : ("Confirmed" as const),
     timestamp: new Date(base - index * 7_980_000).toISOString(),
-    ...(index === 4 || index === 29 ? { failureReason: index === 4 ? "LP allowance changed before execution" : "Transaction exceeded its gas limit" } : {}),
+    ...(index === 4 || index === 29 ? { failureReason: index === 4 ? "Subscriber allowance changed before execution" : "Transaction exceeded its gas limit" } : {}),
   }));
 }
 
@@ -88,7 +88,7 @@ export function dtfLedger(farm: Farm, now = Date.now()): LedgerRow[] {
   const rows: LedgerRow[] = lpTransactions(farm, now).map((t, i) => ({
     id: t.hash,
     kind: t.type === "Deposit" ? "deposit" : "withdrawal",
-    detail: t.type === "Deposit" ? "LP deposit" : "LP withdrawal",
+    detail: t.type === "Deposit" ? "Subscriber deposit" : "Subscriber withdrawal",
     address: t.wallet,
     amount: t.type === "Deposit" ? t.amount : -t.amount,
     network: net(i),
@@ -380,7 +380,7 @@ export type FeedItem = {
   id: string;
   at: string;
   category: FeedCategory;
-  actor: "You" | "System" | "LPs";
+  actor: "You" | "System" | "Subscribers";
   icon: "trade" | "rebalance" | "liquidate" | "bridge" | "deploy" | "alert" | "deposit" | "withdrawal" | "settings";
   tone?: "danger" | "warning";
   title: string;
@@ -434,10 +434,10 @@ export function activityFeed(farm: Farm, now = Date.now()): FeedItem[] {
         id: `lp-${kind}-${key}`,
         at: list[0].timestamp,
         category: "lp",
-        actor: "LPs",
+        actor: "Subscribers",
         icon: kind,
         title: `${list.length} ${kind === "deposit" ? "new deposit" : "withdrawal"}${list.length === 1 ? "" : "s"}`,
-        detail: `${usd(total)} total from ${wallets} LP${wallets === 1 ? "" : "s"}`,
+        detail: `${usd(total)} total from ${wallets} subscriber${wallets === 1 ? "" : "s"}`,
       });
     });
   });

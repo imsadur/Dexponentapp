@@ -58,7 +58,7 @@ export function Landing({ release = "v2" }: { release?: string }) {
             Launch and run onchain DTFs with <img src={BRAND.mark} alt="" /> <span>clarity.</span>
           </h1>
           <p>
-            A professional workspace for DTF Managers and Liquidity Providers to create, evaluate, fund, and monitor transparent DeFi strategies.
+            A professional workspace for DTF Managers and Subscribers to create, evaluate, fund, and monitor transparent DeFi strategies.
           </p>
           <div className="hero-actions">
             <Link className="button primary large" href="/signup">
@@ -101,7 +101,7 @@ export function Landing({ release = "v2" }: { release?: string }) {
       </section>
       <div className="landing-divider marquee" aria-label="Dexponent capabilities">
         <div className="marquee-track">
-          {[0, 1].map((copy) => <span key={copy}>DTF creation <i>·</i> Index <i>·</i> Spot yield <i>·</i> Perpetuals <i>·</i> LP discovery <i>·</i> Risk visibility <i>·</i></span>)}
+          {[0, 1].map((copy) => <span key={copy}>DTF creation <i>·</i> Index <i>·</i> Spot yield <i>·</i> Perpetuals <i>·</i> Subscriber discovery <i>·</i> Risk visibility <i>·</i></span>)}
         </div>
       </div>
       <section className="landing-section" id="strategies">
@@ -164,7 +164,7 @@ export function Landing({ release = "v2" }: { release?: string }) {
       </section>
       <footer className="landing-footer">
         <Brand />
-        <span>Transparent DTFs for managers and liquidity providers</span>
+        <span>Transparent DTFs for managers and subscribers</span>
         <Link href="/app/dashboard">
           Open app <ArrowRight size={14} />
         </Link>

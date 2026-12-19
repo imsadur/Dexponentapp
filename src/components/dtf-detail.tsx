@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowSquareOut,
   ArrowUp,
+  CaretDown,
   CaretRight,
   Copy,
   DownloadSimple,
@@ -60,6 +61,7 @@ import {
 import { accruedFees, dueAtFor, instantLiquidity, withdrawalGasUsd, withdrawalQuote, type WithdrawalKind, type WithdrawalRequest } from "@/domain/withdrawals";
 import { WithdrawConfirmDialog } from "./withdraw-confirm";
 import { RichTextView } from "./rich-text";
+import { DtfCommunity } from "./dtf-community";
 import { ApplicableFeeRows, FeesAndCharges, InvestmentReviewDialog, PositionFeeDetails, useLpFees } from "./fee-ui";
 import { agreementAfterDeposit, rateForDeposit } from "@/domain/fee-schedule";
 import {
@@ -317,7 +319,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
           <dl className="dtfd-stats three">
             <div>
               <dt>
-                <LabelTip label="NAV">Net asset value: total value deposited by LPs, at the latest PPS. Not the manager&apos;s own funds.</LabelTip>
+                <LabelTip label="NAV">Net asset value: total value deposited by subscribers, at the latest PPS. Not the manager&apos;s own funds.</LabelTip>
               </dt>
               <dd><Tip tip={formatUsdPrecise(dtf.tvl)}>{formatUsdCompact(dtf.tvl)}</Tip></dd>
             </div>
@@ -345,11 +347,21 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
           </dl>
 
           <div className="dtfd-main">
+            <DetailsSection dtf={dtf} />
             <PerformanceSection dtf={dtf} history={history} />
+            <KeyDetailsSection dtf={dtf} contract={contract} now={now} />
             <AllocationSection dtf={dtf} />
-            <DetailsSection dtf={dtf} contract={contract} now={now} />
             <FeesAndCharges dtf={dtf} />
-            <ActivitySection dtf={dtf} now={now} />
+            <ActivitySection
+              dtf={dtf}
+              now={now}
+              canPost={isLP}
+              blocked={
+                !connected
+                  ? { title: "Connect a wallet to post", body: `Subscribers of ${dtf.name} can share comments, feedback, suggestions and their thesis here.` }
+                  : { title: "Deposit to join the conversation", body: `Only subscribers of ${dtf.name} can post. Reading is open to everyone.` }
+              }
+            />
           </div>
         </div>
 
@@ -391,6 +403,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
               />
             )}
           </div>
+          <DocumentsCard dtf={dtf} />
           <div className="dtfd-about">
             {/* Manage link only for the DTF's own manager; gated on workspace ownership, not the URL. */}
             <ManagerCard dtfs={dtfs} manager={dtf.manager} manageHref={farm ? farmDetailHref(farm.id) : undefined} />
@@ -443,11 +456,21 @@ function AllocationSection({ dtf }: { dtf: PublicDtf }) {
   const caps = useMemo(() => indicativeAllocation(dtf), [dtf]);
   const capped = caps.length > 0;
   const hasRates = rows.some((row) => row.apy !== null);
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const count = capped ? caps.length : rows.length;
   return (
     <section className="dtfd-section" aria-labelledby="dtf-allocation">
       <div className="dtfd-section-head">
-        <h2 id="dtf-allocation">Allocation</h2>
+        <h2 id="dtf-allocation">
+          <button type="button" className="dtfd-collapse" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
+            Allocation
+            <span className="dtfd-collapse-meta">{count} {count === 1 ? "asset" : "assets"}</span>
+            <CaretDown size={16} weight="bold" aria-hidden="true" />
+          </button>
+        </h2>
       </div>
+      <div id={bodyId} className="dtfd-collapse-body" hidden={!open}>
       <div className="dtfd-table-wrap">
         {capped ? (
           // Index DTFs: only the indicative allocation set at creation (each asset's maximum).
@@ -509,6 +532,7 @@ function AllocationSection({ dtf }: { dtf: PublicDtf }) {
         </p>
       )}
       <p className="dtfd-note"><Info size={13} /> {hasRates ? "Market rates are shown before DTF fees." : "Spot holdings earn price movement rather than yield."}</p>
+      </div>
     </section>
   );
 }
@@ -591,20 +615,26 @@ function DocumentRow({ doc, farmId }: { doc: DtfDocument; farmId?: string }) {
   );
 }
 
-function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: string; now: number }) {
+/** About the DTF: the generated summary, then the manager's thesis with its Published / Updated timeline. */
+function DetailsSection({ dtf }: { dtf: PublicDtf }) {
   const app = useApp();
-  const copy = useCopy();
   const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
   const uploads = own?.documents;
-  const docs = dtfDocuments(dtf, uploads);
-  const fees = vaultFees(dtf);
   return (
     <section className="dtfd-section" id="dtf-terms" aria-labelledby="dtf-details-title">
       <div className="dtfd-section-head"><h2 id="dtf-details-title">DTF details</h2></div>
       <Description text={dtfLongDescription(dtf)} />
       {dtf.thesis && (
-        <div className="dtfd-thesis">
-          <h3>DTF thesis</h3>
+        <div className="dtfd-thesis" aria-labelledby="dtf-thesis-title">
+          <div className="dtfd-thesis-head">
+            <h3 id="dtf-thesis-title">DTF thesis</h3>
+            <ol className="dtfd-timeline" aria-label="Thesis history">
+              {dtf.thesisUpdatedAt && (
+                <li className="latest"><span>Updated</span> <time dateTime={dtf.thesisUpdatedAt}>{formatDate(dtf.thesisUpdatedAt)}</time></li>
+              )}
+              <li className={dtf.thesisUpdatedAt ? "" : "latest"}><span>Published</span> <time dateTime={dtf.launchedAt}>{dateLabel(dtf.launchedAt)}</time></li>
+            </ol>
+          </div>
           <RichTextView
             html={dtf.thesis}
             onOpenDoc={(docId) => {
@@ -615,6 +645,17 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
           />
         </div>
       )}
+    </section>
+  );
+}
+
+/** Token, terms, liquidity and trust facts, shown below the performance chart. */
+function KeyDetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: string; now: number }) {
+  const copy = useCopy();
+  const fees = vaultFees(dtf);
+  return (
+    <section className="dtfd-section" aria-labelledby="dtf-key-details">
+      <div className="dtfd-section-head"><h2 id="dtf-key-details">Key details</h2></div>
       <div className="dtfd-groups">
         <DetailGroup title="Token">
           <div><dt>Token name</dt><dd>{dtf.name}</dd></div>
@@ -630,8 +671,8 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
         </DetailGroup>
         <DetailGroup title="Terms">
           <div><dt>Minimum deposit</dt><dd>{formatCount(minDepositUnits(dtf.baseAsset, dtf.minDeposit))} {dtf.baseAsset}</dd></div>
-          {dtf.kycRequired && <div><dt>LP verification</dt><dd>KYC required</dd></div>}
-          <div><dt><LabelTip label="Visibility">Set by the manager. Public DTFs are open to any LP; private DTFs are shared by the manager.</LabelTip></dt><dd>{dtf.visibility ?? "Public"}</dd></div>
+          {dtf.kycRequired && <div><dt>Subscriber verification</dt><dd>KYC required</dd></div>}
+          <div><dt><LabelTip label="Visibility">Set by the manager. Public DTFs are open to any subscriber; private DTFs are shared by the manager.</LabelTip></dt><dd>{dtf.visibility ?? "Public"}</dd></div>
         </DetailGroup>
         <DetailGroup title="Liquidity">
           <CooldownRow fees={fees} />
@@ -640,22 +681,31 @@ function DetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: stri
           <div><dt>Deposits</dt><dd>Open · no cap</dd></div>
         </DetailGroup>
         <DetailGroup title="Trust">
-          <div><dt>Total LPs</dt><dd>{formatCount(dtf.lps)}</dd></div>
+          <div><dt><LabelTip label="Total subscribers">People who have put money into this DTF. They can withdraw under its withdrawal terms.</LabelTip></dt><dd>{formatCount(dtf.lps)}</dd></div>
           <div><dt>Age</dt><dd><Tip tip={`Launched ${dateLabel(dtf.launchedAt)}`}><DtfAge launchedAt={dtf.launchedAt} now={now} /></Tip></dd></div>
         </DetailGroup>
       </div>
-      <div className="dtfd-docs-block" id="dtf-risks">
-        <h3 id="dtf-docs">Documents</h3>
-        {docs.length ? (
-          <ul className="dtfd-docs">
-            {docs.map((doc) => (
-              <DocumentRow key={doc.id ?? doc.name} doc={doc} farmId={dtf.farmId} />
-            ))}
-          </ul>
-        ) : (
-          <p className="dtfd-empty-line">The manager hasn&apos;t published any documents yet.</p>
-        )}
-      </div>
+    </section>
+  );
+}
+
+/** Supporting documents, in the right column below the deposit and position cards. */
+function DocumentsCard({ dtf }: { dtf: PublicDtf }) {
+  const app = useApp();
+  const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
+  const docs = dtfDocuments(dtf, own?.documents);
+  return (
+    <section className="dtfd-side-docs" id="dtf-risks" aria-labelledby="dtf-docs">
+      <h2 id="dtf-docs" className="dtfd-side-title">Documents {docs.length > 0 && <span className="muted">({docs.length})</span>}</h2>
+      {docs.length ? (
+        <ul className="dtfd-docs">
+          {docs.map((doc) => (
+            <DocumentRow key={doc.id ?? doc.name} doc={doc} farmId={dtf.farmId} />
+          ))}
+        </ul>
+      ) : (
+        <p className="dtfd-empty-line">The manager hasn&apos;t published any documents yet.</p>
+      )}
     </section>
   );
 }
@@ -771,16 +821,51 @@ function TxLink({ network, hash }: { network: string; hash: string }) {
   );
 }
 
-function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
+type ActivityTab = "activity" | "transactions";
+const ACTIVITY_TABS: { id: ActivityTab; label: string }[] = [
+  { id: "activity", label: "Activity" },
+  { id: "transactions", label: "Transactions" },
+];
+
+/** Subscriber activity: posts from subscribers (Activity) and deposits / withdrawals (Transactions). */
+function ActivitySection({ dtf, now, canPost, blocked }: { dtf: PublicDtf; now: number; canPost: boolean; blocked: { title: string; body: string } }) {
+  const [tab, setTab] = useState<ActivityTab>("activity");
+  const tabsId = useId();
+  return (
+    <section className="dtfd-section" aria-labelledby="dtf-activity">
+      <div className="dtfd-section-head">
+        <h2 id="dtf-activity">Subscriber activity</h2>
+      </div>
+      <div className="dtfw-filter cm-tabs" role="tablist" aria-label="Subscriber activity">
+        {ACTIVITY_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`${tabsId}-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-pressed={tab === t.id}
+            aria-controls={`${tabsId}-panel`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
+        {tab === "activity" ? <DtfCommunity dtf={dtf} canPost={canPost} blocked={blocked} /> : <TransactionsPanel dtf={dtf} now={now} />}
+      </div>
+    </section>
+  );
+}
+
+function TransactionsPanel({ dtf, now }: { dtf: PublicDtf; now: number }) {
   const items = useMemo(() => dtfActivity(dtf, now), [dtf, now]);
   const [page, setPage] = useState(0);
   const pages = Math.max(1, Math.ceil(items.length / ACTIVITY_PAGE));
   const shown = items.slice(page * ACTIVITY_PAGE, page * ACTIVITY_PAGE + ACTIVITY_PAGE);
   return (
-    <section className="dtfd-section" aria-labelledby="dtf-activity">
-      <div className="dtfd-section-head">
-        <h2 id="dtf-activity">LP activity</h2>
-      </div>
+    <>
       {items.length ? (
         <>
           <div className="dtfd-table-wrap">
@@ -789,7 +874,7 @@ function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
                 <tr>
                   <th scope="col">Date</th>
                   <th scope="col">Type</th>
-                  <th scope="col">LP</th>
+                  <th scope="col">Subscriber</th>
                   <th scope="col" className="numeric">Amount</th>
                   <th scope="col" className="numeric">Transaction</th>
                 </tr>
@@ -804,7 +889,7 @@ function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
                         {item.type}
                       </span>
                     </td>
-                    <td><code aria-label="LP wallet, masked">{maskAddress(item.wallet)}</code></td>
+                    <td><code aria-label="Subscriber wallet, masked">{maskAddress(item.wallet)}</code></td>
                     <td className="numeric">
                       <span className={item.type === "Deposit" ? "positive" : "negative"}>
                         {item.type === "Deposit" ? "+" : "−"}{usdAsToken(item.amount, dtf.baseAsset)}
@@ -823,9 +908,9 @@ function ActivitySection({ dtf, now }: { dtf: PublicDtf; now: number }) {
           </div>
         </>
       ) : (
-        <div className="dtfd-chart-empty"><strong>No LP activity yet</strong></div>
+        <div className="dtfd-chart-empty"><strong>No transactions yet</strong></div>
       )}
-    </section>
+    </>
   );
 }
 
@@ -920,7 +1005,7 @@ function KycDialog({ dtfName, onClose }: { dtfName: string; onClose: () => void 
         <IdentificationCard size={26} />
       </div>
       <p>
-        {dtfName} only accepts deposits from verified LPs. Complete a quick identity check (KYC) with our partner Sumsub. It usually takes a few minutes.
+        {dtfName} only accepts deposits from verified subscribers. Complete a quick identity check (KYC) with our partner Sumsub. It usually takes a few minutes.
       </p>
       <ul className="kyc-dialog-points">
         <li>Opens in a new tab: keep this page open.</li>

@@ -12,10 +12,10 @@ import { useWithdrawals } from "./use-withdrawals";
 export const MANAGER_POSITIONS_HREF = "/app/positions/?view=manager";
 
 export const EARNING_ROWS: { key: keyof Omit<FeeEarnings, "total" | "penalties">; label: string; tip: string }[] = [
-  { key: "performance", label: "Performance", tip: "Your share of the performance fee on positive LP yield, after Dexponent's protocol split." },
+  { key: "performance", label: "Performance", tip: "Your share of the performance fee on positive subscriber yield, after Dexponent's protocol split." },
   { key: "management", label: "Management", tip: "Annual fee on NAV, accrued every hour." },
-  { key: "entry", label: "Entry", tip: "Charged on LP deposits." },
-  { key: "exit", label: "Exit", tip: "Charged on LP withdrawals." },
+  { key: "entry", label: "Entry", tip: "Charged on subscriber deposits." },
+  { key: "exit", label: "Exit", tip: "Charged on subscriber withdrawals." },
 ];
 
 /** Fee earnings for the given DTFs, less what went to Dexponent from settled withdrawal requests. */

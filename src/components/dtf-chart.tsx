@@ -60,11 +60,11 @@ export function DtfChart({
     if (!el || !points.length) return;
     const css = getComputedStyle(document.documentElement);
     const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-    const muted = token("--text-muted", "#71717a");
+    const muted = token("--text-muted", "#a8a8b2");
     const placeholder = tone === "muted";
     const line = placeholder ? muted : tone === "up" ? token("--success", "#3dc486") : token("--danger", "#ff5f4f");
-    const secondary = token("--text-secondary", "#a1a1aa");
-    const border = token("--border", "#27272a");
+    const secondary = token("--text-secondary", "#c9c9d1");
+    const border = token("--border", "#34343b");
     const chart = createChart(el, {
       autoSize: true,
       layout: {

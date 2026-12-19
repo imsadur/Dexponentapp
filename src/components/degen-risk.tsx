@@ -4,7 +4,7 @@ import { Tip } from "./ui";
 
 const COPY = {
   manager: {
-    title: "Very high risk: LPs can lose their entire deposit",
+    title: "Very high risk: subscribers can lose their entire deposit",
     body: "Degen DTFs hold memecoins and new Solana tokens. Prices can fall 90% or more within hours, liquidity can disappear, and a token can go to zero. The DTF can buy and sell any Solana token through Jupiter; there's no leverage, lending or hedging.",
   },
   lp: {

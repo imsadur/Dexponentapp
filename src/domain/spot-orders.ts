@@ -100,11 +100,11 @@ export function limitFill(side: OrderSide, price: number, amount: number) {
 }
 
 /** Market order: fills now at the best available price. Throws with a user-facing message. */
-export function placeMarket(farm: Farm, side: OrderSide, asset: string, quote: string, amount: number, now = new Date()): Farm {
+export function placeMarket(farm: Farm, side: OrderSide, asset: string, quote: string, amount: number, now = new Date(), routeId?: string | null): Farm {
   const from = side === "buy" ? quote : asset;
   const to = side === "buy" ? asset : quote;
   if (amount > availableUnits(farm, from) + 1e-9) throw new Error(`Not enough ${from} free in this DTF. Open orders hold part of it.`);
-  return applySwap(farm, from, to, amount, now, side);
+  return applySwap(farm, from, to, amount, now, side, routeId);
 }
 
 /**

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
+  CaretDoubleLeft,
+  CaretDoubleRight,
   ChartLineUp as Activity,
   ArrowLeft,
   ArrowsClockwise,
@@ -110,6 +112,7 @@ import { NotificationsPanel, useNotifications } from "./notifications-panel";
 import { ConnectWalletButton, EmptyPanel, ManagerNudge, WalletGate, signInHref } from "./sign-in-gate";
 import { articleById, articlesIn, helpCategories, popularIssues, supportMailto } from "@/domain/help";
 import { DtfStrategies, VIEW_KEY as EXPLORE_VIEW_KEY } from "./dtf-strategies";
+import { RecentDepositsTicker } from "./recent-deposits";
 import { typeLabel } from "./dtf-shared";
 import { TemplateDetail } from "./template-detail";
 import { Positions } from "./positions";
@@ -137,7 +140,7 @@ import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { FarmHoldings, LiquidateForm, RebalanceForm } from "./manager-actions";
 import { PerpBridge, SpotSwap } from "./swap-pages";
 import { KeyStatsRow } from "./key-stats";
-import { WalletSwap } from "./wallet-swap";
+import { SwapHub, isHubTab } from "./swap-hub";
 import { WalletSettings } from "./wallet-settings";
 import { TeamSettings } from "./team-settings";
 import { Avatar, IdentityText, ProfileSettings, useIdentity } from "./profile-settings";
@@ -175,13 +178,16 @@ const manageNav: NavItem[] = [
 const tradeNav: NavItem[] = [
   { label: "Swap", section: "swap", href: "/app/swap", icon: ArrowsDownUp },
   { label: "Market", section: "market", href: "/app/market", icon: Pulse },
-  { label: "Bridge", section: "bridge", href: "/app/bridge", icon: Bridge, tag: "Soon" },
+  { label: "Bridge", section: "bridge", href: "/app/bridge", icon: Bridge },
 ];
 const accessNav: NavItem = { label: "DTF Access", section: "access", href: "/app/access", icon: ShieldCheck };
 const nav: NavItem[] = [...investNav, ...manageNav, ...tradeNav, accessNav];
 /** The four destinations on the mobile bottom bar. */
 const mobileNav: NavItem[] = [manageNav[0], investNav[0], investNav[1], manageNav[1]];
 const pageTitles: Record<string, string> = { settings: "Settings", resources: "Help", trade: "Trade", withdrawals: "Withdrawal requests" };
+
+/** Desktop sidebar pinned open ("1") or a collapsed rail (default). */
+const SIDEBAR_KEY = "fm:sidebar-pinned";
 
 export function Workspace({ previewVersion, routeSegments }: { previewVersion?: string; routeSegments?: string[] } = {}) {
   const path = usePathname();
@@ -190,6 +196,8 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const app = useApp();
   const [menu, setMenu] = useState(false);
   const identity = useIdentity();
+  // Signed in with the connected wallet: the top bar shows its account (avatar and name), like most onchain apps.
+  const walletAccount = Boolean(app.wallet && app.session?.method === "wallet" && app.session.identifier === app.wallet.toLowerCase());
   // Explore's saved layout, so its loading shimmer matches (read after mount to keep hydration stable).
   const [exploreLayout, setExploreLayout] = useState<"grid" | "list">("list");
   useEffect(() => {
@@ -206,6 +214,25 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
   const [supportTarget, setSupportTarget] = useState<SupportTarget | null>(null);
   const [network, setNetwork] = useState("All Chains");
   const [profileMenu, setProfileMenu] = useState(false);
+  // Desktop sidebar: a collapsed icon rail by default that opens over the page on hover;
+  // the ≫ button pins it open (and pushes the page). Read after mount to keep hydration stable.
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(SIDEBAR_KEY) === "1") setSidebarPinned(true);
+    } catch {
+      /* storage blocked: collapsed */
+    }
+  }, []);
+  const toggleSidebar = () => {
+    const next = !sidebarPinned;
+    setSidebarPinned(next);
+    try {
+      localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
+    } catch {
+      /* lasts for this visit */
+    }
+  };
   const [utilityMenu, setUtilityMenu] = useState(false);
   const [chainMenu, setChainMenu] = useState(false);
   const [workspaceMenu, setWorkspaceMenu] = useState(false);
@@ -288,10 +315,13 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
     );
   else if (section === "trade")
     content = <TradingDashboard farmId={queryFarmId} initialPair={queryMarket} />;
-  // /app/swap/?farm=<id> trades from a Spot DTF; /app/swap/ alone swaps from the user's own wallet.
-  else if (section === "swap") content = queryFarmId ? <SpotSwap farmId={queryFarmId} openSide={searchParams.get("side")} openAsset={searchParams.get("asset")} /> : <WalletSwap />;
-  // /app/bridge/?farm=<id> moves a Perpetual DTF's collateral; /app/bridge/ alone is not live yet.
-  else if (section === "bridge") content = queryFarmId ? <PerpBridge farmId={queryFarmId} /> : <BridgeComingSoon />;
+  // /app/swap/?farm=<id> trades from a Spot DTF; /app/swap/ alone is the user's own Swap / TWAP / Bridge page.
+  else if (section === "swap") {
+    const tab = searchParams.get("tab");
+    content = queryFarmId ? <SpotSwap farmId={queryFarmId} openSide={searchParams.get("side")} openAsset={searchParams.get("asset")} /> : <SwapHub initialTab={isHubTab(tab) ? tab : "swap"} />;
+  }
+  // /app/bridge/?farm=<id> moves a Perpetual DTF's collateral; /app/bridge/ alone opens the Bridge tab.
+  else if (section === "bridge") content = queryFarmId ? <PerpBridge farmId={queryFarmId} /> : <SwapHub initialTab="bridge" />;
   else if (section === "strategies" && isV2 && segments[2] === "view")
     content = <DtfDetail id={searchParams.get("dtf") || ""} />;
   else if (section === "strategies" && isV2) content = <DtfStrategies network={network} />;
@@ -360,7 +390,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
       content = (
         <WalletGate
           title="Connect your wallet to see withdrawal requests"
-          body="LP withdrawal requests on the DTFs you manage show up here."
+          body="Subscriber withdrawal requests on the DTFs you manage show up here."
           secondary={{ label: "Overview", href: "/app/dashboard/" }}
         />
       );
@@ -403,7 +433,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
       </>
     );
   return (
-    <div className={`app-shell ${isTrade || isWizard ? "trade-shell" : ""} ${isWizard ? "wizard-shell" : ""}`}>
+    <div className={`app-shell ${isTrade || isWizard ? "trade-shell" : ""} ${isWizard ? "wizard-shell" : ""} ${sidebarPinned ? "sb-pinned" : "sb-collapsed"}`}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -414,8 +444,18 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
           onClick={() => setMenu(false)}
         />
       )}
-      <aside className={`sidebar ${isTrade || isWizard ? "trade-sidebar" : ""} ${menu ? "open" : ""}`}>
+      <aside className={`sidebar ${menu ? "open" : ""} ${profileMenu ? "sb-hold" : ""}`}>
         <Brand />
+        <button
+          type="button"
+          className="sb-toggle"
+          aria-label={sidebarPinned ? "Collapse sidebar" : "Expand sidebar"}
+          aria-pressed={sidebarPinned}
+          title={sidebarPinned ? "Collapse sidebar" : "Keep sidebar open"}
+          onClick={toggleSidebar}
+        >
+          {sidebarPinned ? <CaretDoubleLeft size={14} weight="bold" aria-hidden="true" /> : <CaretDoubleRight size={14} weight="bold" aria-hidden="true" />}
+        </button>
         {!isV2 && <span className="nav-caption">WORKSPACE</span>}
         {isV2 ? (
           <nav aria-label="Main">
@@ -432,7 +472,6 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                     key={item.href}
                     href={item.href}
                     aria-current={navSection === item.section ? "page" : undefined}
-                    title={isTrade || isWizard ? item.label : undefined}
                     onClick={() => setMenu(false)}
                   >
                     <item.icon size={18} />
@@ -509,7 +548,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
                   </span>
                   <span className="profile-copy">
                     <strong>Sign in</strong>
-                    <small>LPs or asset managers</small>
+                    <small>Subscribers or asset managers</small>
                   </span>
                   <ArrowRight className="workspace-chevron" size={15} aria-hidden="true" />
                 </Link>
@@ -647,6 +686,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
               <strong>{isWizard ? "Create DTF" : activeNav.find((item) => item.section === section)?.label || pageTitles[section] || section.charAt(0).toUpperCase() + section.slice(1)}</strong>
             )}
           </div>
+          {isV2 && !isTrade && !isWizard && <RecentDepositsTicker />}
           <div className="topbar-actions">
             {isV2 && (
               <span className="preview-badge">
@@ -701,12 +741,20 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
             <button
               className={`button wallet-button ${app.wallet ? "connected" : ""}`}
               onClick={() => setModal("wallet")}
-              aria-label={app.wallet ? `Wallet ${shortAddress(app.wallet)} on ${walletNetwork(app.walletChain)}` : "Connect wallet"}
+              aria-label={app.wallet ? `${walletAccount ? `${identity.name}, wallet` : "Wallet"} ${shortAddress(app.wallet)} on ${walletNetwork(app.walletChain)}` : "Connect wallet"}
+              title={app.wallet ? `${shortAddress(app.wallet)} · ${walletNetwork(app.walletChain)}` : undefined}
               aria-haspopup="dialog"
             >
               {app.wallet ? (
                 <>
-                  <span className="mono">{shortAddress(app.wallet)}</span>
+                  {walletAccount ? (
+                    <>
+                      <Avatar name={identity.name} src={identity.avatar} size={22} />
+                      <span className="wallet-name">{identity.name}</span>
+                    </>
+                  ) : (
+                    <span className="mono">{shortAddress(app.wallet)}</span>
+                  )}
                   <ChevronDown size={14} aria-hidden="true" />
                 </>
               ) : "Connect"}
@@ -1035,7 +1083,7 @@ function AllWithdrawals({ network }: { network: string }) {
       ) : (
         <EmptyState
           title="No withdrawal requests yet"
-          description="Once you have a live DTF, LP withdrawal requests show up here."
+          description="Once you have a live DTF, subscriber withdrawal requests show up here."
           href="/app/farms/new/"
         />
       )}
@@ -1076,7 +1124,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       {!connected ? (
         <OverviewBanner
           title="Connect your wallet to see your fund overview"
-          body="Track managed capital, performance and LPs across every DTF you run."
+          body="Track managed capital, performance and subscribers across every DTF you run."
         >
           <ConnectWalletButton />
           <Link className="button" href="/app/strategies/">
@@ -1098,7 +1146,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       ) : !live.length && drafts.length ? (
         <OverviewBanner
           title="Finish your first DTF"
-          body={`You have ${formatCount(drafts.length)} draft${drafts.length === 1 ? "" : "s"} in progress. Once a DTF is live, its capital, yield and LPs show here.`}
+          body={`You have ${formatCount(drafts.length)} draft${drafts.length === 1 ? "" : "s"} in progress. Once a DTF is live, its capital, yield and subscribers show here.`}
           note="You can build now and request access before deploying."
         >
           <Link className="button primary" href={drafts.length === 1 ? `/app/farms/new/?draft=${drafts[0].id}` : "/app/farms/drafts/"}>
@@ -1108,7 +1156,7 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       ) : !live.length ? (
         <OverviewBanner
           title="Launch your first DTF"
-          body="Once your DTF is live, you'll see managed capital, yield, LPs and performance here."
+          body="Once your DTF is live, you'll see managed capital, yield, subscribers and performance here."
           note="You can build now and request access before deploying."
         >
           <Link className="button primary" href="/app/farms/new/">
@@ -1287,7 +1335,7 @@ function ReturnCell({ row }: { row: ManagerRow | undefined }) {
 }
 
 /** Columns of the My DTFs table, reused by its empty state so both line up. */
-const MANAGED_COLUMNS = ["DTF", "Status", "NAV", "Return", "24h", "Net flows · 30D", "LPs"];
+const MANAGED_COLUMNS = ["DTF", "Status", "NAV", "Return", "24h", "Net flows · 30D", "Subscribers"];
 
 function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow[]; connected: boolean }) {
   const byFarm = new Map(rows.map((row) => [row.farm.id, row]));
@@ -1307,7 +1355,7 @@ function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow
               <th scope="col" className="numeric">Return</th>
               <th scope="col" className="numeric">24h</th>
               <th scope="col" className="numeric">Net flows · 30D</th>
-              <th scope="col" className="numeric">LPs</th>
+              <th scope="col" className="numeric">Subscribers</th>
               <th scope="col"><span className="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -1698,23 +1746,6 @@ function shortAddress(value: string, start = 6, end = 4) {
 }
 
 /** Wallet bridge isn't live yet: say so plainly and point to what works today. */
-function BridgeComingSoon() {
-  return (
-    <div className="swap-page bridge-soon">
-      <header className="swap-head">
-        <h1>Bridge</h1>
-        <span className="swap-preview-tag">Coming soon</span>
-      </header>
-      <EmptyPanel
-        icon={<Bridge size={20} />}
-        title="Bridging is on the way"
-        body="Move tokens between Ethereum, Arbitrum and Base from your wallet, without leaving Dexponent. Until then, you can swap tokens on the network you're on."
-      >
-        <Link className="button primary" href="/app/swap">Go to Swap</Link>
-      </EmptyPanel>
-    </div>
-  );
-}
 
 type DetailAction = "" | "Liquidate" | "Rebalance";
 
@@ -2573,7 +2604,7 @@ function Analytics({ network }: { network: string }) {
   );
   function exportCsv() {
     downloadCsv("dexponent-analytics.csv", [
-      ["DTF", "Strategy", "Network", "Status", "NAV (USD)", "Return (%)", "Return basis", "Net flows 30D (USD)", "Fees earned est. (USD)", "Largest LP (% of NAV)"],
+      ["DTF", "Strategy", "Network", "Status", "NAV (USD)", "Return (%)", "Return basis", "Net flows 30D (USD)", "Fees earned est. (USD)", "Largest subscriber (% of NAV)"],
       ...rows.map((row) => [
         row.farm.name,
         row.farm.type,
@@ -2611,7 +2642,7 @@ function Analytics({ network }: { network: string }) {
           tone={toneOf(summary.weightedReturn)}
         />
         <Metric
-          label={<LabelTip label="Net flows · 30D">LP deposits minus withdrawals over the last 30 days.</LabelTip>}
+          label={<LabelTip label="Net flows · 30D">Subscriber deposits minus withdrawals over the last 30 days.</LabelTip>}
           value={formatSignedUsd(live.length ? summary.netFlows30d : 0, true)}
           tone={toneOf(live.length ? summary.netFlows30d : 0)}
         />
@@ -2638,7 +2669,7 @@ function Analytics({ network }: { network: string }) {
             <i style={{ width: barWidth(performanceFees) }} />
           </div>
           <div>
-            <span>Net yield to LPs</span>
+            <span>Net yield to subscribers</span>
             <AnimatedValue className="positive" value={formatUsdCompact(netYield)} />
             <i className="positive-bar" style={{ width: barWidth(netYield) }} />
           </div>
@@ -2703,7 +2734,7 @@ function Analytics({ network }: { network: string }) {
                   <LabelTip label="Fees earned">Estimated fees of every type since launch.</LabelTip>
                 </th>
                 <th scope="col" className="numeric">
-                  <LabelTip label="LP concentration">Largest LP&apos;s share of NAV.</LabelTip>
+                  <LabelTip label="Subscriber concentration">Largest subscriber&apos;s share of NAV.</LabelTip>
                 </th>
               </tr>
             </thead>

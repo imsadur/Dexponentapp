@@ -2,7 +2,7 @@
 import { ArrowLeft, ArrowSquareOut, ArrowsDownUp, ArrowsLeftRight, CaretDown, ClockCounterClockwise, Info, SlidersHorizontal, Wallet } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
+import { isStable, tokenChange } from "@/domain/trading";
 import {
   FEE_TIERS,
   SLIPPAGE_BPS,
@@ -12,7 +12,6 @@ import {
   decodeWord,
   encodeAllowance,
   encodeApprove,
-  encodeBalanceOf,
   encodeQuote,
   formatUnits,
   isWrapPair,
@@ -25,12 +24,15 @@ import {
   type SwapChain,
   type SwapToken,
 } from "@/domain/uniswap";
-import { EMPTY_PREVIEW_WALLET } from "@/domain/preview-scenarios";
 import { readHistory, upsertRecord, writeHistory, type SwapRecord } from "@/domain/swap-history";
 import { SWAP_HISTORY_EVENT, isPreviewWallet, useApp } from "./provider";
 import { ConnectWalletButton, signInHref } from "./sign-in-gate";
 import { TokenSelect } from "./swap-pages";
 import { AssetIcon, NetworkIcon } from "./ui";
+import { refPrice, rpc, savePreviewBalances, useWalletBalances } from "./use-wallet-balances";
+import { RouteButton, RouteDetail, RouteList } from "./route-picker";
+import { AsideState, SwapBanner } from "./swap-banner";
+import { markBest, type RouteQuote } from "@/domain/route-quotes";
 
 /**
  * Swap from the user's own wallet through Uniswap v3 (QuoterV2 for quotes, SwapRouter02 to execute).
@@ -49,15 +51,8 @@ type Run =
   | { phase: "error"; text: string };
 
 const DEADLINE_SECONDS = 20 * 60;
-/** Preview wallet balances (simulated) on its preview network. */
-const PREVIEW_BALANCES: Record<string, string> = { ETH: "2.45", WETH: "0", USDC: "8420.5", cbBTC: "0.12", USDT: "1250", WBTC: "0.05", LINK: "140", ARB: "900" };
 const PREVIEW_FEE_TIER = 500;
 
-/** Reference price for display, mapping wrapped tokens to their underlying. */
-function refPrice(symbol: string) {
-  const s = symbol.toUpperCase();
-  return tokenPrice(s === "WETH" ? "ETH" : s === "CBBTC" || s === "WBTC" ? "BTC" : s);
-}
 const cleanAmount = (raw: string) => raw.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
 const shortHash = (h: string) => `${h.slice(0, 6)}…${h.slice(-4)}`;
 const walletMessage = (e: unknown) => {
@@ -69,10 +64,6 @@ const walletMessage = (e: unknown) => {
   return msg ? `Wallet error: ${msg.slice(0, 140)}` : "Something went wrong in your wallet. Try again.";
 };
 
-function rpc<T = string>(method: string, params: unknown[] = []): Promise<T> {
-  if (!window.ethereum) return Promise.reject(new Error("No browser wallet found."));
-  return window.ethereum.request({ method, params }) as Promise<T>;
-}
 async function waitForReceipt(hash: string, timeoutMs = 300_000): Promise<"confirmed" | "failed" | "timeout"> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -83,33 +74,38 @@ async function waitForReceipt(hash: string, timeoutMs = 300_000): Promise<"confi
   return "timeout";
 }
 
-/** Best Uniswap v3 quote across fee tiers. Null when no pool has liquidity for the pair. */
-async function liveQuote(chain: SwapChain, from: SwapToken, to: SwapToken, amountIn: bigint): Promise<Quote | null> {
-  if (isWrapPair(from, to)) return { amountOut: amountIn, fee: 0, gas: null };
+/** Uniswap v3 quotes from every fee tier's pool that has liquidity, best first. Empty when none does. */
+async function liveQuotes(chain: SwapChain, from: SwapToken, to: SwapToken, amountIn: bigint): Promise<Quote[]> {
+  if (isWrapPair(from, to)) return [{ amountOut: amountIn, fee: 0, gas: null }];
   const tokenIn = routedAddress(chain, from);
   const tokenOut = routedAddress(chain, to);
   const results = await Promise.all(
     FEE_TIERS.map((fee) =>
       rpc("eth_call", [{ to: chain.quoter, data: encodeQuote(tokenIn, tokenOut, amountIn, fee) }, "latest"])
-        .then((res) => ({ amountOut: decodeWord(res, 0), fee, gas: decodeWord(res, 3) }))
+        .then((res): Quote => ({ amountOut: decodeWord(res, 0), fee, gas: decodeWord(res, 3) }))
         .catch(() => null),
     ),
   );
-  return results.reduce<Quote | null>((best, q) => (q && q.amountOut > 0n && (!best || q.amountOut > best.amountOut) ? q : best), null);
+  return results.filter((q): q is Quote => Boolean(q && q.amountOut > 0n)).sort((a, b) => (b.amountOut > a.amountOut ? 1 : b.amountOut < a.amountOut ? -1 : 0));
 }
 
-/** Reference-price quote for the preview wallet. */
-function previewQuote(from: SwapToken, to: SwapToken, amountIn: bigint): Quote | null {
-  if (isWrapPair(from, to)) return { amountOut: amountIn, fee: 0, gas: null };
+/** How deep each fee tier's pool is in the preview: lower means less price impact. */
+const PREVIEW_DEPTH: Record<number, number> = { 100: 4, 500: 1, 3000: 0.8, 10000: 2.5 };
+
+/** Reference-price quotes for the preview wallet, one per fee tier, best first. */
+function previewQuotes(from: SwapToken, to: SwapToken, amountIn: bigint): Quote[] {
+  if (isWrapPair(from, to)) return [{ amountOut: amountIn, fee: 0, gas: null }];
   const pIn = refPrice(from.symbol);
   const pOut = refPrice(to.symbol);
-  if (!pIn || !pOut) return null;
+  if (!pIn || !pOut) return [];
   const units = Number(formatUnits(amountIn, from.decimals, from.decimals).replace(/,/g, ""));
-  const usd = units * pIn * (1 - PREVIEW_FEE_TIER / 1_000_000);
-  const impact = Math.min(0.03, usd / 50_000_000);
-  const out = (usd * (1 - impact)) / pOut;
-  const amountOut = parseUnits(out.toFixed(to.decimals), to.decimals);
-  return amountOut ? { amountOut, fee: PREVIEW_FEE_TIER, gas: 140_000n } : null;
+  const quotes = FEE_TIERS.map((fee): Quote | null => {
+    const usd = units * pIn * (1 - fee / 1_000_000);
+    const impact = Math.min(0.03, (usd / 50_000_000) * (PREVIEW_DEPTH[fee] ?? 1));
+    const amountOut = parseUnits(((usd * (1 - impact)) / pOut).toFixed(to.decimals), to.decimals);
+    return amountOut ? { amountOut, fee, gas: fee === PREVIEW_FEE_TIER ? 140_000n : 150_000n } : null;
+  });
+  return quotes.filter((q): q is Quote => Boolean(q)).sort((a, b) => (b.amountOut > a.amountOut ? 1 : b.amountOut < a.amountOut ? -1 : 0));
 }
 
 export function WalletSwap() {
@@ -132,14 +128,18 @@ export function WalletSwap() {
   const [showSettings, setShowSettings] = useState(false);
   const [view, setView] = useState<"swap" | "history">("swap");
   const [run, setRun] = useState<Run>({ phase: "idle" });
-  const [balances, setBalances] = useState<Record<string, bigint>>({});
-  const [balancesLoading, setBalancesLoading] = useState(false);
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const { balances, loading: balancesLoading, reload: loadBalances } = useWalletBalances(unsupported ? undefined : chain);
+  // Every pool's quote; the best one is used unless the user picks a pool.
+  const [poolQuotes, setPoolQuotes] = useState<Quote[]>([]);
+  const [poolFee, setPoolFee] = useState<number | null>(null);
+  const [routeOpen, setRouteOpen] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
   const [gasPrice, setGasPrice] = useState<bigint | null>(null);
   const [history, setHistory] = useState<SwapRecord[]>([]);
   const quoteSeq = useRef(0);
+  // A picked pool belongs to one pair: a new pair or network starts from the best pool again.
+  useEffect(() => setPoolFee(null), [fromSym, toSym, chain.id]);
   useEffect(() => {
     const open = () => setView("history");
     window.addEventListener(SWAP_HISTORY_EVENT, open);
@@ -167,29 +167,11 @@ export function WalletSwap() {
     [app.wallet],
   );
 
-  const loadBalances = useCallback(async () => {
-    if (!connected || unsupported) return setBalances({});
-    if (preview) {
-      const stored = previewBalances(app.wallet, chain);
-      return setBalances(stored);
-    }
-    setBalancesLoading(true);
-    const entries = await Promise.all(
-      chain.tokens.map(async (t) => {
-        const raw = t.native
-          ? await rpc("eth_getBalance", [app.wallet, "latest"]).catch(() => null)
-          : await rpc("eth_call", [{ to: t.address, data: encodeBalanceOf(app.wallet) }, "latest"]).catch(() => null);
-        return [t.symbol, raw ? BigInt(raw === "0x" ? 0 : raw) : 0n] as const;
-      }),
-    );
-    setBalances(Object.fromEntries(entries));
-    setBalancesLoading(false);
-    rpc("eth_gasPrice").then((g) => setGasPrice(BigInt(g))).catch(() => setGasPrice(null));
-  }, [connected, unsupported, preview, chain, app.wallet]);
-
+  // Live gas price for network fee estimates (browser wallets only).
   useEffect(() => {
-    void loadBalances();
-  }, [loadBalances]);
+    if (!connected || preview || unsupported) return setGasPrice(null);
+    rpc("eth_gasPrice").then((g) => setGasPrice(BigInt(g))).catch(() => setGasPrice(null));
+  }, [connected, preview, unsupported, chain.id]);
 
   const amountIn = parseUnits(amount, from.decimals);
   const invalidAmount = amount !== "" && amount !== "." && amountIn === null && Number(amount) > 0;
@@ -199,22 +181,23 @@ export function WalletSwap() {
     const seq = ++quoteSeq.current;
     setQuoteError("");
     if (!amountIn || from.symbol === to.symbol || unsupported) {
-      setQuote(null);
+      setPoolQuotes([]);
       setQuoting(false);
       return;
     }
     setQuoting(true);
     const t = setTimeout(async () => {
-      const q = preview || !connected ? previewQuote(from, to, amountIn) : await liveQuote(chain, from, to, amountIn);
+      const list = preview || !connected ? previewQuotes(from, to, amountIn) : await liveQuotes(chain, from, to, amountIn);
       if (seq !== quoteSeq.current) return;
-      setQuote(q);
+      setPoolQuotes(list);
       setQuoting(false);
-      if (!q) setQuoteError(`No Uniswap pool has liquidity for ${from.symbol} → ${to.symbol} on ${chain.name}.`);
+      if (!list.length) setQuoteError(`No Uniswap pool has liquidity for ${from.symbol} → ${to.symbol} on ${chain.name}.`);
     }, 350);
     return () => clearTimeout(t);
     // amountIn is derived from amount; from/to are derived from the symbols and chain.
   }, [amount, from.symbol, to.symbol, chain.id, preview, connected, unsupported]);
 
+  const quote = poolQuotes.find((q) => q.fee === poolFee) ?? poolQuotes[0] ?? null;
   const balanceIn = balances[from.symbol] ?? 0n;
   const balanceOut = balances[to.symbol] ?? 0n;
   const insufficient = Boolean(amountIn && connected && amountIn > balanceIn);
@@ -237,7 +220,33 @@ export function WalletSwap() {
   const usdIn = usdOf(from.symbol, unitsIn) ?? (quote && isStable(to.symbol) ? unitsOut : null);
   const usdOut = usdOf(to.symbol, unitsOut) ?? (quote && isStable(from.symbol) ? unitsIn : null);
   const ethUsd = preview || !connected ? refPrice("ETH") : unitsIn && quote && from.symbol.endsWith("ETH") && isStable(to.symbol) ? unitsOut / unitsIn : null;
-  const networkFee = quote?.gas && gasPrice ? quote.gas * gasPrice : preview && quote?.gas ? quote.gas * 30_000_000n : null;
+  const networkFeeOf = (q: Quote | null) => (q?.gas && gasPrice ? q.gas * gasPrice : preview && q?.gas ? q.gas * 30_000_000n : null);
+  const networkFee = networkFeeOf(quote);
+  // Each Uniswap pool as a route the user can pick. Live quotes come from QuoterV2; USD values only where a price is known.
+  const routes: RouteQuote[] = wrap
+    ? []
+    : markBest(
+        poolQuotes.map((q) => {
+          const out = Number(formatUnits(q.amountOut, to.decimals, to.decimals).replace(/,/g, ""));
+          const gasWei = networkFeeOf(q);
+          const tier = q.fee / 10_000;
+          return {
+            id: String(q.fee),
+            name: `Uniswap v3 ${tier}%`,
+            kind: "dex",
+            amountOut: out,
+            usdOut: usdOf(to.symbol, out),
+            feeUsd: usdIn !== null ? (usdIn * q.fee) / 1_000_000 : null,
+            feePct: tier,
+            networkFeeUsd: gasWei !== null && ethUsd ? Number(formatUnits(gasWei, 18, 18).replace(/,/g, "")) * ethUsd : null,
+            priceImpact: null,
+            legs: [{ venue: "Uniswap v3", pool: `${tier}% fee pool`, pct: 100, path: [from.symbol, to.symbol] }],
+            best: false,
+          };
+        }),
+      );
+  const route = quote ? routes.find((r) => r.id === String(quote.fee)) ?? null : null;
+  const openRoute = routes.find((r) => r.id === routeOpen) ?? null;
 
   const cta = unsupported
     ? `Switch to ${SWAP_CHAINS[2].name}`
@@ -331,7 +340,6 @@ export function WalletSwap() {
       await new Promise((r) => setTimeout(r, 1100));
       const next = { ...balances, [from.symbol]: balanceIn - amountIn, [to.symbol]: balanceOut + quote.amountOut };
       savePreviewBalances(app.wallet, chain, next);
-      setBalances(next);
       record({ ...base, status: "simulated" });
       app.orderToast.update(toastId, filled);
       setRun({ phase: "idle" });
@@ -391,13 +399,9 @@ export function WalletSwap() {
   const pendingHash = run.phase === "approving" || run.phase === "pending" ? run.hash : run.phase === "done" ? run.hash : undefined;
 
   return (
-    <div className="swap-page">
-      <header className="swap-head">
-        <h1>Swap</h1>
-        <span className="swap-venue-tag">Uniswap v3</span>
-        {(preview || !connected) && <span className="swap-preview-tag">{preview ? "Preview wallet" : "Preview"}</span>}
-      </header>
-
+    <>
+    <div className="sx-grid">
+    <div className="sx-main">
       <section className="swap-card" aria-label="Swap">
         <div className="swap-card-top">
           {view === "history" ? (
@@ -530,10 +534,28 @@ export function WalletSwap() {
                     </dd>
                   </div>
                 )}
-                <div><dt>Route</dt><dd>{wrap ? `WETH contract · ${chain.name}` : `Uniswap v3 · ${chain.name}`}</dd></div>
+                <div><dt>Route</dt><dd>{wrap || !route ? `WETH contract · ${chain.name}` : <RouteButton quote={route} onOpen={() => setRouteOpen(route.id)} />}</dd></div>
               </dl>
             )}
-            {quoteError && amountIn && !quoting && <p className="swap-result error" role="alert">{quoteError}</p>}
+            {openRoute && amountIn && (
+              <RouteDetail
+                quote={openRoute}
+                quotes={routes}
+                from={from.symbol}
+                to={to.symbol}
+                amountIn={unitsIn}
+                slippage={slippageBps / 100}
+                selected={route?.id === openRoute.id}
+                onSelect={(id) => setPoolFee(Number(id))}
+                onClose={() => setRouteOpen(null)}
+                footnote={
+                  preview || !connected
+                    ? "Preview wallet: quotes use reference prices and nothing is sent on-chain."
+                    : `Quoted on-chain by Uniswap's QuoterV2 on ${chain.name}, one quote per fee tier. Your wallet shows the final network fee before you sign. Other aggregators aren't connected yet.`
+                }
+              />
+            )}
+            {quoteError && amountIn && !quoting && <p className="swap-result error sx-mobile-only" role="alert">{quoteError}</p>}
 
             {connected ? (
               <button className="swap-cta" disabled={!canSubmit} onClick={submit}>{cta}</button>
@@ -584,6 +606,32 @@ export function WalletSwap() {
           })}
         </div>
       )}
+    </div>
+
+      <aside className="sx-aside" aria-label="Routes">
+        {view === "swap" && amountIn && !same && !unsupported ? (
+          quoting ? (
+            <AsideState loading title="Finding the best route…">Checking every Uniswap pool on {chain.name}.</AsideState>
+          ) : routes.length > 0 ? (
+            <RouteList
+              quotes={routes}
+              selectedId={route?.id ?? null}
+              onSelect={(id) => { setPoolFee(Number(id)); setRun({ phase: "idle" }); }}
+              to={to.symbol}
+              label={preview || !connected ? "Preview" : "Live · on-chain"}
+              onDetails={(r) => setRouteOpen(r.id)}
+              limit={6}
+            />
+          ) : wrap ? (
+            <AsideState title="No route needed">{from.symbol} and {to.symbol} are the same asset, so this goes through the WETH contract at 1:1.</AsideState>
+          ) : (
+            <AsideState title="No route for this pair">{quoteError || "Try another token or a smaller amount."}</AsideState>
+          )
+        ) : (
+          <SwapBanner kind="swap" />
+        )}
+      </aside>
+    </div>
 
       <p className="swap-note">
         <Info size={14} aria-hidden="true" />
@@ -593,11 +641,11 @@ export function WalletSwap() {
             ? "Quotes come from Uniswap v3 on-chain. Every swap is signed in your wallet; token prices shown are reference data."
             : "Connect a wallet to get live Uniswap quotes. Until then, quotes use reference prices."}
       </p>
-    </div>
+    </>
   );
 }
 
-function NetworkPicker({ chain, unsupported, disabled, onPick }: { chain: SwapChain; unsupported: boolean; disabled: boolean; onPick: (c: SwapChain) => void }) {
+export function NetworkPicker({ chain, unsupported, disabled, onPick }: { chain: SwapChain; unsupported: boolean; disabled: boolean; onPick: (c: SwapChain) => void }) {
   return (
     <span className={`swap-network-pick ${unsupported ? "invalid" : ""}`}>
       <NetworkIcon network={chain.name} size={18} />
@@ -663,25 +711,3 @@ function SwapHistory({ history }: { history: SwapRecord[] }) {
   );
 }
 
-/* Preview wallet balances, stored per wallet and network so simulated swaps carry over. */
-const previewKey = (wallet: string, chain: SwapChain) => `fm:swap-preview:${wallet.toLowerCase()}:${chain.id}`;
-function previewBalances(wallet: string, chain: SwapChain): Record<string, bigint> {
-  const empty = wallet === EMPTY_PREVIEW_WALLET;
-  try {
-    const raw = localStorage.getItem(previewKey(wallet, chain));
-    if (raw) {
-      const parsed = JSON.parse(raw) as Record<string, string>;
-      return Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, BigInt(v)]));
-    }
-  } catch {
-    /* fall back to the starting balances */
-  }
-  return Object.fromEntries(chain.tokens.map((t) => [t.symbol, empty ? 0n : parseUnits(PREVIEW_BALANCES[t.symbol] ?? "0", t.decimals) ?? 0n]));
-}
-function savePreviewBalances(wallet: string, chain: SwapChain, balances: Record<string, bigint>) {
-  try {
-    localStorage.setItem(previewKey(wallet, chain), JSON.stringify(Object.fromEntries(Object.entries(balances).map(([k, v]) => [k, v.toString()]))));
-  } catch {
-    /* lasts for this visit */
-  }
-}

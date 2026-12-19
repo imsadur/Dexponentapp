@@ -182,7 +182,7 @@ export function DtfMarket({ network }: { network: string }) {
                     <span className="mkt-rank">{i + 1}</span>
                     <TokenLogo token={t} size="sm" />
                     <span className="mkt-name"><strong>${t.symbol}</strong><small>{t.name}</small></span>
-                    <span className="mkt-num"><strong className="positive">{signedMoney(t.netFlow24h)}</strong><small>{formatCount(t.holders)} LPs</small></span>
+                    <span className="mkt-num"><strong className="positive">{signedMoney(t.netFlow24h)}</strong><small>{formatCount(t.holders)} subscribers</small></span>
                   </MaybeLink>
                 </li>
               ))}
@@ -271,7 +271,7 @@ export function DtfMarket({ network }: { network: string }) {
                   <th scope="col" className="numeric">Market cap</th>
                   <th scope="col" className="numeric">24H vol / Net</th>
                   <th scope="col" className="numeric">Liquidity</th>
-                  <th scope="col" className="numeric">{category === "DTF" ? "LPs" : "Holders"}</th>
+                  <th scope="col" className="numeric">{category === "DTF" ? "Subscribers" : "Holders"}</th>
                   <th scope="col" className="numeric">Last 7D</th>
                   <th scope="col"><span className="sr-only">Open</span></th>
                 </tr>

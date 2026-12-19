@@ -32,6 +32,9 @@ import { LpWithdrawalsPanel, useClaimWithdrawals } from "./withdrawal-ui";
 import { isClaimable, type WithdrawalRequest } from "@/domain/withdrawals";
 import { EarningsDialog, useEarnings } from "./earnings-card";
 import { keyStats } from "@/domain/key-stats";
+import type { DtfPortfolio } from "@/domain/dtf-portfolio";
+import { TransactionHistory } from "./tx-history";
+import { MyPosts } from "./dtf-community";
 
 type TypeFilter = StrategyType | "ALL";
 
@@ -69,7 +72,12 @@ export function usePortfolioRoles(network: string) {
     () => (connected ? managerRows(app.myFarms, app.profile.name, portfolio, now, network) : []),
     [connected, app.myFarms, app.profile.name, portfolio, now, network],
   );
+  // Every DTF (any network) so transaction history can name DTFs outside the current filter.
+  const allDtfs = useMemo(() => dtfDirectory(app.farms, app.profile.name), [app.farms, app.profile.name]);
   return {
+    portfolio,
+    allDtfs,
+    network,
     ready: app.ready && loaded,
     signedIn,
     connected,
@@ -95,7 +103,7 @@ export function usePortfolioRoles(network: string) {
 
 type Role = "lp" | "manager";
 const ROLE_KEY = "fm:positions-view";
-const roleLabel: Record<Role, string> = { lp: "Liquidity provider", manager: "Manager" };
+const roleLabel: Record<Role, string> = { lp: "Subscriber", manager: "Manager" };
 
 /**
  * Positions, split by role: what you hold as an LP, and the DTFs you run as a manager
@@ -179,7 +187,7 @@ export function Positions({ network }: { network: string }) {
       </div>
       <div role="tabpanel" id="positions-panel" aria-labelledby={`positions-tab-${role}`}>
         {role === "lp" ? (
-          <LpView rows={data.lp} directory={data.directory} now={data.now} connected={data.connected} wallet={data.wallet} failed={data.lpFailed} onRetry={data.retry} />
+          <LpView rows={data.lp} directory={data.directory} now={data.now} connected={data.connected} wallet={data.wallet} failed={data.lpFailed} onRetry={data.retry} portfolio={data.portfolio} allDtfs={data.allDtfs} network={data.network} />
         ) : (
           <ManagerView rows={data.managed} now={data.now} connected={data.connected} failed={data.managerFailed} onRetry={data.retry} />
         )}
@@ -300,6 +308,9 @@ function LpView({
   wallet,
   failed = false,
   onRetry,
+  portfolio,
+  allDtfs,
+  network,
 }: {
   rows: LpRow[];
   directory: PublicDtf[];
@@ -308,6 +319,9 @@ function LpView({
   wallet: string;
   failed?: boolean;
   onRetry: () => void;
+  portfolio: DtfPortfolio;
+  allDtfs: PublicDtf[];
+  network: string;
 }) {
   const router = useRouter();
   const withdrawals = useWithdrawals();
@@ -511,6 +525,7 @@ function LpView({
           </table>
         </div>
       )}
+      {connected && !failed && <MyActivity portfolio={portfolio} requests={withdrawals.requests} dtfs={allDtfs} wallet={wallet} network={network} />}
     </section>
   );
 }
@@ -722,7 +737,7 @@ function ManagerView({ rows, now, connected, failed = false, onRetry }: { rows: 
           caption={has ? pct30(stats.navPct) : emptyCaption}
         />
         <Metric
-          label={<LabelTip label="Total yield generated">Yield your live DTFs earned for LPs since launch, before fees. Can be negative. Simulated history.</LabelTip>}
+          label={<LabelTip label="Total yield generated">Yield your live DTFs earned for subscribers since launch, before fees. Can be negative. Simulated history.</LabelTip>}
           value={has ? formatSignedUsd(stats.yieldTotal, true) : MISSING}
           tone={has ? toneOf(stats.yieldTotal) : undefined}
           caption={has ? "Since launch" : emptyCaption}
@@ -816,6 +831,29 @@ function ManagerView({ rows, now, connected, failed = false, onRetry }: { rows: 
       {rows.length > 0 && (
         <p className="table-footnote">Fees are estimated from each DTF&apos;s fee rates and simulated history, before anything paid to Dexponent. Nothing has been claimed.</p>
       )}
+    </section>
+  );
+}
+
+/** Positions → My activity: the subscriber's own transactions, and the posts they wrote on DTFs. */
+function MyActivity(props: { portfolio: DtfPortfolio; requests: WithdrawalRequest[]; dtfs: PublicDtf[]; wallet: string; network: string }) {
+  const [tab, setTab] = useState<"transactions" | "posts">("transactions");
+  const id = useId();
+  return (
+    <section className="my-activity" aria-labelledby={`${id}-title`}>
+      <div className="positions-table-head">
+        <h2 id={`${id}-title`}>My activity</h2>
+      </div>
+      <div className="dtfw-filter cm-tabs" role="tablist" aria-label="My activity">
+        {(["transactions", "posts"] as const).map((t) => (
+          <button key={t} type="button" role="tab" id={`${id}-${t}`} aria-selected={tab === t} aria-pressed={tab === t} aria-controls={`${id}-panel`} onClick={() => setTab(t)}>
+            {t === "transactions" ? "Transactions" : "Posts"}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
+        {tab === "transactions" ? <TransactionHistory {...props} embedded /> : <MyPosts dtfs={props.dtfs} />}
+      </div>
     </section>
   );
 }

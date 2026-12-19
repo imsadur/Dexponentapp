@@ -70,7 +70,7 @@ export function FeesTab({ farm }: { farm: Farm }) {
     const label = key === "entryFee" ? "Entry fee" : "Exit fee";
     const values: Values = { ...farm.values, [`${key}Status`]: status, ...(status === "approved" ? { [`${key}Approved`]: Number(farm.values[key]) } : {}) };
     app.saveFarm(recordFarmEvent({ ...farm, values }, `${label} ${status === "approved" ? "approved" : "not approved"} by Dexponent (preview)`));
-    app.toast(status === "approved" ? `${label} approved. LPs now pay ${pct2(Number(farm.values[key]))}.` : `${label} not approved. LPs keep paying ${pct2(effectiveApprovedFee(values, key))}.`);
+    app.toast(status === "approved" ? `${label} approved. Subscribers now pay ${pct2(Number(farm.values[key]))}.` : `${label} not approved. Subscribers keep paying ${pct2(effectiveApprovedFee(values, key))}.`);
   }
 
   return (
@@ -79,7 +79,7 @@ export function FeesTab({ farm }: { farm: Farm }) {
         <div className="mf-head">
           <div>
             <h2 id="mf-schedule">Fee schedule</h2>
-            <p>What new LPs pay. Existing LPs keep the fees they agreed to.</p>
+            <p>What new subscribers pay. Existing subscribers keep the fees they agreed to.</p>
           </div>
           <button type="button" className="button" onClick={() => setEditing(true)}>
             <PencilSimple size={15} /> Edit fees
@@ -118,7 +118,7 @@ export function FeesTab({ farm }: { farm: Farm }) {
                     {pct2(proposed)}
                     {proposed > 0 && (
                       <small className={`mf-approval ${status}`}>
-                        {status === "approved" ? "Approved by Dexponent" : status === "rejected" ? `Not approved · LPs pay ${pct2(effectiveApprovedFee(farm.values, key))}` : `Awaiting Dexponent approval · LPs pay ${pct2(effectiveApprovedFee(farm.values, key))}`}
+                        {status === "approved" ? "Approved by Dexponent" : status === "rejected" ? `Not approved · Subscribers pay ${pct2(effectiveApprovedFee(farm.values, key))}` : `Awaiting Dexponent approval · Subscribers pay ${pct2(effectiveApprovedFee(farm.values, key))}`}
                       </small>
                     )}
                     {proposed > 0 && status === "pending" && (
@@ -158,7 +158,7 @@ export function FeesTab({ farm }: { farm: Farm }) {
                     <strong>{c.changes.map((x) => `${x.label}: ${fmtChange(x.from)} → ${fmtChange(x.to)}`).join(" · ")}</strong>
                     <small>
                       Changed {dateShort(c.at)} · effective {dateShort(c.effectiveAt)} ·{" "}
-                      {c.existing === "reduced" ? "lower fee applied to existing LPs too" : "new LPs only; existing LPs keep their fees"}
+                      {c.existing === "reduced" ? "lower fee applied to existing subscribers too" : "new subscribers only; existing subscribers keep their fees"}
                     </small>
                   </div>
                 </li>
@@ -228,11 +228,11 @@ function EditFeesDialog({ farm, onClose }: { farm: Farm; onClose: () => void }) 
       // Keep the last approved rate so it stays in force while the change is reviewed.
       ...Object.fromEntries(approvalNeeded.filter((k) => approvalOf(farm.values, k) === "approved").map((k) => [`${k}Approved`, effectiveApprovedFee(farm.values, k)])),
     };
-    app.saveFarm(recordFarmEvent({ ...farm, values: next }, `Fees updated · ${change.existing === "reduced" ? "existing LPs get the lower fee" : "new LPs only"}`));
+    app.saveFarm(recordFarmEvent({ ...farm, values: next }, `Fees updated · ${change.existing === "reduced" ? "existing subscribers get the lower fee" : "new subscribers only"}`));
     app.notify({
       kind: "success",
       title: "Fees updated",
-      body: change.existing === "reduced" ? `Existing LPs are notified of the lower fee from ${dateShort(effectiveAt)}.` : `New LPs pay the new schedule from ${dateShort(effectiveAt)}. Existing LPs keep their fees.`,
+      body: change.existing === "reduced" ? `Existing subscribers are notified of the lower fee from ${dateShort(effectiveAt)}.` : `New subscribers pay the new schedule from ${dateShort(effectiveAt)}. Existing subscribers keep their fees.`,
     });
     onClose();
   }
@@ -246,16 +246,16 @@ function EditFeesDialog({ farm, onClose }: { farm: Farm; onClose: () => void }) 
           <p className="mf-muted">No changes yet.</p>
         ) : (
           <>
-            <p><CheckCircle size={14} aria-hidden="true" /> New LPs get the new schedule from the effective date.</p>
+            <p><CheckCircle size={14} aria-hidden="true" /> New subscribers get the new schedule from the effective date.</p>
             {raised && (
               <p className="mf-warn">
-                <WarningCircle size={14} aria-hidden="true" /> Increases never apply to existing LPs. To change an existing LP&apos;s fee, send them an offer they can accept.
+                <WarningCircle size={14} aria-hidden="true" /> Increases never apply to existing subscribers. To change an existing subscriber&apos;s fee, send them an offer they can accept.
               </p>
             )}
             {cut && (
               <label className="mf-check">
                 <input type="checkbox" checked={applyExisting} onChange={(e) => setApplyExisting(e.target.checked)} />
-                <span>Apply the lower management fee to existing LPs too. LPs already paying less keep their rate.</span>
+                <span>Apply the lower management fee to existing subscribers too. Subscribers already paying less keep their rate.</span>
               </label>
             )}
             {approvalNeeded.length > 0 && (
@@ -265,7 +265,7 @@ function EditFeesDialog({ farm, onClose }: { farm: Farm; onClose: () => void }) 
               <span>Effective date</span>
               <input type="date" value={effective} min={isoDay(Date.now())} onChange={(e) => setEffective(e.target.value)} />
             </label>
-            <p className="mf-muted">Fees already charged are never recalculated. Affected LPs are notified.</p>
+            <p className="mf-muted">Fees already charged are never recalculated. Affected subscribers are notified.</p>
           </>
         )}
       </section>
@@ -327,14 +327,14 @@ function InvestorFees({ farm, schedule, onOffer }: { farm: Farm; schedule: FeeSc
       <div className="mf-head">
         <div>
           <h2 id="mf-investors">Investor-specific fees</h2>
-          <p>Offer an LP a custom management fee. It applies only after they accept, from the effective date.</p>
+          <p>Offer a subscriber a custom management fee. It applies only after they accept, from the effective date.</p>
         </div>
       </div>
       <div className="mf-card mf-table-wrap">
         <table className="mf-table">
           <thead>
             <tr>
-              <th scope="col">LP</th>
+              <th scope="col">Subscriber</th>
               <th scope="col">Deposited</th>
               <th scope="col">Standard fee</th>
               <th scope="col">Custom fee</th>
@@ -380,7 +380,7 @@ function InvestorFees({ farm, schedule, onOffer }: { farm: Farm; schedule: FeeSc
           </tbody>
         </table>
       </div>
-      <p className="mf-muted mf-foot">LP list and deposits are preview data. Custom fees never change fees already charged.</p>
+      <p className="mf-muted mf-foot">Subscriber list and deposits are preview data. Custom fees never change fees already charged.</p>
     </section>
   );
 }

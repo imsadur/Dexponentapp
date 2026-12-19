@@ -110,7 +110,7 @@ export const UI_SPECS: SpecGroup[] = [
     rows: [
       { role: "Header cell", spec: "11px / 500 Geist Mono uppercase · padding 12px 16px · --text-muted on --accent-dim", use: "Column names; tooltips via LabelTip." },
       { role: "Body cell", spec: "15px / 400 · padding 18px 16px · numbers right-aligned, tabular-nums", use: "Row action (Trade, Buy/Sell) is the last column, .button.small." },
-      { role: "Metric tile", spec: "Label 11px uppercase · value 26px / 500 · change 12px ± with --success/--danger", use: "KPI rows (AUM, NAV, LPs)." },
+      { role: "Metric tile", spec: "Label 11px uppercase · value 26px / 500 · change 12px ± with --success/--danger", use: "KPI rows (AUM, NAV, subscribers)." },
     ],
   },
 ];

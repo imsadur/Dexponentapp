@@ -5,6 +5,7 @@ import gsap from "gsap";
 import {
   ArrowDown,
   ArrowRight,
+  ArrowUp,
   Check,
   Info,
   Stack as Layers3,
@@ -59,6 +60,9 @@ import {
   TokenHNT,
   TokenRNDR,
   ExchangeHyperliquid,
+  NetworkBinanceSmartChain,
+  NetworkOptimism,
+  NetworkPolygon,
 } from "@web3icons/react";
 import {
   isBasketType,
@@ -164,6 +168,12 @@ export function NetworkIcon({ network, size = 24 }: { network: string; size?: nu
         <img src={logos[network]} alt="" />
       ) : network === "Hyperliquid" ? (
         <ExchangeHyperliquid variant="background" size={size} />
+      ) : network === "Optimism" ? (
+        <NetworkOptimism variant="background" size={size} />
+      ) : network === "Polygon" ? (
+        <NetworkPolygon variant="background" size={size} />
+      ) : network === "BNB Chain" ? (
+        <NetworkBinanceSmartChain variant="background" size={size} />
       ) : (
         <Layers3 size={Math.max(12, size - 8)} />
       )}
@@ -676,5 +686,68 @@ export function StrategyFlow({
         <Shield size={13} /> Your parameters. Your strategy.
       </div>
     </div>
+  );
+}
+
+/* ─────────────────────────── Sortable table headers ─────────────────────────── */
+
+export type SortDir = "asc" | "desc";
+export type SortState<K extends string> = { key: K; dir: SortDir } | null;
+type SortValue = number | string | null | undefined;
+
+/** Sorts rows by one column. Empty values always go last; strings compare case-insensitively. */
+export function sortRows<T, K extends string>(rows: T[], sort: SortState<K>, value: (row: T, key: K) => SortValue): T[] {
+  if (!sort) return rows;
+  const sign = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = value(a, sort.key);
+    const y = value(b, sort.key);
+    const xEmpty = x === null || x === undefined || x === "";
+    const yEmpty = y === null || y === undefined || y === "";
+    if (xEmpty || yEmpty) return xEmpty === yEmpty ? 0 : xEmpty ? 1 : -1;
+    if (typeof x === "number" && typeof y === "number") return (x - y) * sign;
+    return String(x).localeCompare(String(y), undefined, { sensitivity: "base", numeric: true }) * sign;
+  });
+}
+
+/**
+ * A table header with an ↑/↓ sort button. The first click sorts by `firstDir` (high to low for numbers and
+ * dates by default), the next flips it. aria-sort tells screen readers the current order.
+ */
+export function SortableTh<K extends string>({
+  col,
+  label,
+  sort,
+  onSort,
+  className = "",
+  firstDir = "desc",
+  children,
+}: {
+  col: K;
+  /** Plain-text column name, for the button's accessible label. */
+  label: string;
+  sort: SortState<K>;
+  onSort: (next: SortState<K>) => void;
+  className?: string;
+  firstDir?: SortDir;
+  children?: ReactNode;
+}) {
+  const active = sort?.key === col ? sort.dir : null;
+  const next: SortDir = active ? (active === "asc" ? "desc" : "asc") : firstDir;
+  const Icon = active === "asc" ? ArrowUp : active === "desc" ? ArrowDown : ArrowsDownUp;
+  return (
+    <th scope="col" className={className} aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}>
+      <span className="sort-th">
+        {children ?? label}
+        <button
+          type="button"
+          className={`sort-btn ${active ? "active" : ""}`}
+          aria-label={`Sort by ${label}, ${next === "asc" ? "ascending" : "descending"}`}
+          onClick={() => onSort({ key: col, dir: next })}
+        >
+          <Icon size={12} weight={active ? "bold" : "regular"} aria-hidden="true" />
+        </button>
+      </span>
+    </th>
   );
 }

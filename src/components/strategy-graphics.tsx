@@ -67,11 +67,11 @@ function IndexGraphic() {
   );
 }
 
-/** Spot: lending, LP pools and staking flow into one DTF, which compounds the yield. */
+/** Spot: lending, liquidity pools and staking flow into one DTF, which compounds the yield. */
 function SpotGraphic() {
   const nodes = [
     { y: 30, label: "Lending", tone: "accent" as const },
-    { y: 66, label: "LP pool", tone: "warning" as const },
+    { y: 66, label: "Liquidity pool", tone: "warning" as const },
     { y: 102, label: "Staking", tone: "accent" as const },
   ];
   const hub = { x: 226, y: 60 };

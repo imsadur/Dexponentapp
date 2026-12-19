@@ -438,7 +438,7 @@ function ManagerStatus({ request: r, now }: { request: WithdrawalRequest; now: n
       </span>
     );
   }
-  if (r.status === "cancelled") return <span className="wd-pill">Cancelled by LP</span>;
+  if (r.status === "cancelled") return <span className="wd-pill">Cancelled by subscriber</span>;
   const split = feeSplit(r);
   const label = r.kind === "instant" ? "Instant · by Protocol" : r.settledBy === "protocol" ? "Liquidated by Protocol" : "Processed by you";
   const tone = r.kind === "instant" ? "" : r.settledBy === "protocol" ? "red" : "green";
@@ -450,7 +450,7 @@ function ManagerStatus({ request: r, now }: { request: WithdrawalRequest; now: n
           {split.rule === "penalty"
             ? `Penalty applied (estimated). Performance fee ${formatUsd(split.performanceUsd)} went to Dexponent. Management fee ${formatUsd(split.managementUsd)} was split 50/50: ${formatUsd(split.managerUsd)} to you, ${formatUsd(split.managementUsd - split.managerUsd)} to Dexponent.`
             : split.rule === "instant"
-              ? `The LP chose Instant and paid a ${r.feePct}% total fee, so Dexponent settled it. Fees on this withdrawal (estimated: performance ${formatUsd(split.performanceUsd)}, management ${formatUsd(split.managementUsd)}) are split 50/50: ${formatUsd(split.managerUsd)} to you, ${formatUsd(split.protocolUsd)} to Dexponent.`
+              ? `The subscriber chose Instant and paid a ${r.feePct}% total fee, so Dexponent settled it. Fees on this withdrawal (estimated: performance ${formatUsd(split.performanceUsd)}, management ${formatUsd(split.managementUsd)}) are split 50/50: ${formatUsd(split.managerUsd)} to you, ${formatUsd(split.protocolUsd)} to Dexponent.`
               : `You processed it on time, so your usual fees apply (estimated ${formatUsd(split.managerUsd)} on this withdrawal).`}
         </LabelTip>
       </small>
@@ -467,12 +467,12 @@ function ProcessDialog({ request: r, dtf, now, onClose, onProcess, onExpire }: {
   return (
     <Modal title="Process withdrawal" onClose={busy ? () => {} : onClose} className="wd-dialog">
       <p className="wd-dialog-lead">
-        Send <strong>{usdAsToken(r.netUsd, r.asset)}</strong> to LP <span className="mono">{shortAddress(r.lp)}</span> from {r.dtfName}.
+        Send <strong>{usdAsToken(r.netUsd, r.asset)}</strong> to subscriber <span className="mono">{shortAddress(r.lp)}</span> from {r.dtfName}.
       </p>
       <dl className="wd-dialog-rows">
         <div><dt>Shares redeemed</dt><dd>{formatUsd(r.grossUsd)}</dd></div>
         <div><dt>Exit and protocol fees ({r.feePct}%)</dt><dd>−{formatUsd(r.feeUsd)}</dd></div>
-        <div className="total"><dt>LP receives</dt><dd>{usdAsToken(r.netUsd, r.asset)}</dd></div>
+        <div className="total"><dt>Subscriber receives</dt><dd>{usdAsToken(r.netUsd, r.asset)}</dd></div>
         <div>
           <dt>Liquidity</dt>
           <dd>
@@ -607,7 +607,7 @@ function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }:
         <table className="dtfw-table wd-table">
           <thead>
             <tr>
-              <th>LP wallet</th>
+              <th>Subscriber wallet</th>
               {showDtf && <th>DTF</th>}
               <th>Amount</th>
               <th>Type</th>
@@ -627,7 +627,7 @@ function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }:
                 <td>
                   <span className="wd-cell wd-amount">
                     <strong>{formatUsd(r.grossUsd)}</strong>
-                    <small>LP receives {formatUsd(r.netUsd)}</small>
+                    <small>Subscriber receives {formatUsd(r.netUsd)}</small>
                   </span>
                 </td>
                 <td>
@@ -648,7 +648,7 @@ function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }:
         </table>
         {!visible.length && (
           <div className="dtfw-empty">
-            {rows.length ? "No requests match this filter." : "No open withdrawal requests. New LP requests show up here; settled ones move to Transactions."}
+            {rows.length ? "No requests match this filter." : "No open withdrawal requests. New subscriber requests show up here; settled ones move to Transactions."}
           </div>
         )}
       </div>
@@ -703,7 +703,7 @@ function WithdrawalStats({ dtfs, q }: { dtfs: PublicDtf[]; q: ReturnType<typeof 
   return (
     <dl className="wd-summary four">
       <div>
-        <dt><LabelTip label="Total to pay out">What LPs receive for all pending requests on {where}, after fees.</LabelTip></dt>
+        <dt><LabelTip label="Total to pay out">What subscribers receive for all pending requests on {where}, after fees.</LabelTip></dt>
         <dd>{formatUsd(pendingUsd)}</dd>
         <small>{q.pending.length} pending request{q.pending.length === 1 ? "" : "s"}</small>
       </div>

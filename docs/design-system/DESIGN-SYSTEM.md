@@ -30,11 +30,11 @@ Dark is the default (`:root`); light overrides live in `:root[data-theme="light"
 | `--sidebar` | `#111114` | `#fff` | Left navigation |
 | `--surface` | `#18181c` | `#fff` | Cards, panels, dialogs |
 | `--surface-elevated` | `#202024` | `#edf1eb` | Card in a card, inputs, chips, hovers |
-| `--border` | `#27272a` | `#d7dfd6` | Dividers + control outlines only |
-| `--border-soft` | `#202024` | `#e4e9e2` | Faint table dividers |
+| `--border` | `#34343b` | `#d7dfd6` | Dividers + control outlines only (inputs stand out when empty) |
+| `--border-soft` | `#2c2c32` | `#e4e9e2` | Faint table dividers |
 | `--text-primary` | `#ffffff` | `#15272d` | Headings, values |
-| `--text-secondary` | `#a1a1aa` | `#4b6269` | Body copy |
-| `--text-muted` | `#71717a` | `#687e84` | Labels, hints, placeholders |
+| `--text-secondary` | `#c9c9d1` (~80% white) | `#4b6269` | Body copy |
+| `--text-muted` | `#a8a8b2` (~70% white) | `#687e84` | Labels, hints, placeholders |
 | `--accent` | `#3dc486` | `#1a7f55` | **Brand.** Primary action, active, links, Long/Buy |
 | `--accent-hover` | `#5fd49d` | `#1f9463` | Hover on accent |
 | `--accent-dim` | `#3dc48614` | `#1a7f5508` | Accent tint backgrounds |

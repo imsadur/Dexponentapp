@@ -1478,3 +1478,15 @@ Use Phosphor Icons as the default icon system throughout this project.
 * Provide accessible labels for icon-only interactive controls.
 * Do not introduce new Lucide icons. Migrate remaining Lucide usage to Phosphor when editing the affected component.
 * Do not replace product or network brand assets with generic interface icons.
+
+# 56. TERMINOLOGY: SUBSCRIBERS, NOT LPs
+
+User-facing copy calls the people who put money into a DTF **Subscribers**, never "LPs" or "Liquidity Providers". Target users include everyday earners (drivers, shopkeepers, gig workers) with no DeFi background.
+
+* Say "subscribers" in labels, tables, tooltips, errors, notifications and docs shown to users.
+* Keep the actions plain: **Deposit** and **Withdraw** (avoid "Subscribe" as a button, so it never reads like a recurring payment).
+* Where the word first appears on a screen, explain it: "People who have put money into this DTF."
+* "LP" remains only where it means a DeFi liquidity pool position (e.g. a Spot strategy providing liquidity to an AMM).
+* Code identifiers and stored data keys (`lps`, `lp`, `DtfPosition`) are unchanged.
+
+Sections above that say "LP" refer to Subscribers.

@@ -301,7 +301,7 @@ export function ThesisField({ farm, value, error, onChange, change }: { farm: Fa
         error={error}
         placeholder="What this DTF does, where returns come from, what can go wrong, and how you manage risk."
       />
-      {error ? <ErrorText>{error}</ErrorText> : <Help>LPs read this first. The opening lines show on Explore cards. Be clear about risks and never promise returns.</Help>}
+      {error ? <ErrorText>{error}</ErrorText> : <Help>Subscribers read this first. The opening lines show on Explore cards. Be clear about risks and never promise returns.</Help>}
     </div>
   );
 }
@@ -408,7 +408,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
   };
 
   return (
-    <Section eyebrow="Identity" title="Name and brand your DTF" sub="What LPs see in Explore and in their wallets.">
+    <Section eyebrow="Identity" title="Name and brand your DTF" sub="What subscribers see in Explore and in their wallets.">
       <LogoField farm={farm} t={t} error={errors.artwork} setErrors={setErrors} change={change} />
 
       <div className="ws-field">
@@ -443,7 +443,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
               onChange={(e) => set({ tokenSymbol: cleanTicker(e.target.value).slice(0, 6) })}
             />
           </div>
-          {errors.tokenSymbol ? <ErrorText>{errors.tokenSymbol}</ErrorText> : <Help>3–6 letters. Shows in LP wallets.</Help>}
+          {errors.tokenSymbol ? <ErrorText>{errors.tokenSymbol}</ErrorText> : <Help>3–6 letters. Shows in subscriber wallets.</Help>}
         </div>
         <div className="ws-field">
           <Label
@@ -667,7 +667,7 @@ export function DetailsStep({
 
       </Section>
 
-      <Section eyebrow="Deposits" title="How LPs deposit">
+      <Section eyebrow="Deposits" title="How subscribers deposit">
         <div className="ws-deposit-rows">
           <div className="ws-field">
             <Label>Deposit token</Label>
@@ -698,8 +698,8 @@ export function DetailsStep({
                 </div>
                 <Help>
                   {String(values.asset) === "SOL"
-                    ? "LPs deposit and withdraw SOL. Your DTF also trades from SOL. Its value in dollars moves with the SOL price."
-                    : "LPs deposit and withdraw USDC, a dollar stablecoin. Your DTF trades from USDC."}
+                    ? "Subscribers deposit and withdraw SOL. Your DTF also trades from SOL. Its value in dollars moves with the SOL price."
+                    : "Subscribers deposit and withdraw USDC, a dollar stablecoin. Your DTF trades from USDC."}
                 </Help>
               </>
             ) : (
@@ -746,8 +746,8 @@ export function DetailsStep({
         <Label>Visibility</Label>
         <div className="ws-cards" role="radiogroup" aria-label="Visibility">
           {[
-            { v: "Public", body: "Listed in Explore DTFs for every LP." },
-            { v: "Private", body: "Hidden from Explore. Share the link to invite LPs." },
+            { v: "Public", body: "Listed in Explore DTFs for every subscriber." },
+            { v: "Private", body: "Hidden from Explore. Share the link to invite subscribers." },
           ].map(({ v, body }) => {
             const on = (values.visibility === "Private" ? "Private" : "Public") === v;
             return (
@@ -764,7 +764,7 @@ export function DetailsStep({
           })}
         </div>
         <div className="ws-field ws-kyc">
-          <Label>LP verification</Label>
+          <Label>Subscriber verification</Label>
           <button
             type="button"
             role="switch"
@@ -777,7 +777,7 @@ export function DetailsStep({
             </span>
             <span className="ws-card-copy">
               <strong>Require KYC to deposit</strong>
-              <small>LPs verify their identity with Sumsub before they can deposit.</small>
+              <small>Subscribers verify their identity with Sumsub before they can deposit.</small>
             </span>
             <span className="ws-switch" aria-hidden="true">
               <i />
@@ -911,7 +911,7 @@ function PerpMarkets({ values, set, errors }: { values: Values; set: (p: Values)
       )}
       {picks.length > 0 && (
         <div className="ws-row-between">
-          <Help>Max leverage per pair, up to {DTF_MAX_LEVERAGE}×. Your DTF trades only these pairs. Lower leverage is safer for LPs.</Help>
+          <Help>Max leverage per pair, up to {DTF_MAX_LEVERAGE}×. Your DTF trades only these pairs. Lower leverage is safer for subscribers.</Help>
           {picks.length > 1 && (
             <button type="button" className="text-link ws-reset" onClick={() => save(picks.map((p) => ({ ...p, max: Math.min(3, capFor(p.symbol)) })))}>
               Set all to 3×
@@ -954,7 +954,7 @@ function IndexAssets({
     <>
       <div className="ws-field">
         <Label aside={<span className={balanced ? "positive" : "warning-text"}>{total.toFixed(1)}% / 100%</span>}>Indicative allocation</Label>
-        <p className="ws-help">The most of the DTF each asset can hold. After launch you can hold less of an asset, but you can&apos;t buy above its cap. LPs see these caps.</p>
+        <p className="ws-help">The most of the DTF each asset can hold. After launch you can hold less of an asset, but you can&apos;t buy above its cap. Subscribers see these caps.</p>
         <TokenPairSearch networks={networks} assets={allocations.map((a) => a.asset)} pairs={pairs} max={INDEX_MAX_ASSETS} onChange={(next) => update(next.assets, next.pairs)} />
         <div className="ws-table-wrap">
           <table className="ws-table">
@@ -1043,7 +1043,7 @@ function DegenAnyToken() {
           </p>
         </div>
       </div>
-      <Help>LPs see which venues this DTF trades on. Prices of these tokens can swing a lot in minutes.</Help>
+      <Help>Subscribers see which venues this DTF trades on. Prices of these tokens can swing a lot in minutes.</Help>
     </div>
   );
 }
@@ -1054,14 +1054,14 @@ const BASKET = {
     tokens: REBALANCED_TOKENS,
     max: REBALANCED_MAX_ASSETS,
     pickerHelp: "Supported Base tokens for the target mix. After launch you can also swap into any of them.",
-    weightHelp: "The target weight for each token. Prices move holdings away from it; Rebalance brings the DTF back. LPs see these targets.",
+    weightHelp: "The target weight for each token. Prices move holdings away from it; Rebalance brings the DTF back. Subscribers see these targets.",
     weightLabel: "Target weight",
   },
   SUPER: {
     tokens: REBALANCED_TOKENS,
     max: REBALANCED_MAX_ASSETS,
     pickerHelp: "Supported Base tokens for the target mix. With swaps on, you can trade into any of them after launch.",
-    weightHelp: "The target weight for each token. With Rebalance on, you can trade the DTF back to these weights. LPs see these targets.",
+    weightHelp: "The target weight for each token. With Rebalance on, you can trade the DTF back to these weights. Subscribers see these targets.",
     weightLabel: "Target weight",
   },
 } as const;
@@ -1084,7 +1084,7 @@ function SuperFeatures({ farm, set, errors }: { farm: Farm; set: (p: Values) => 
   return (
     <div className="ws-field">
       <Label aside={`${on.length} of ${MANAGER_FEATURES.length} on`}>Manager features</Label>
-      <p className="ws-help">Super DTFs give you full access. Turn on what you&apos;ll use; LPs see which features are on.</p>
+      <p className="ws-help">Super DTFs give you full access. Turn on what you&apos;ll use; subscribers see which features are on.</p>
       <div className="ws-cards super-features" role="group" aria-label="Manager features">
         {MANAGER_FEATURES.map((f) => {
           const enabled = on.includes(f);
@@ -1110,7 +1110,7 @@ function SuperFeatures({ farm, set, errors }: { farm: Farm; set: (p: Values) => 
               </button>
             ))}
           </div>
-          <Help>Perps trade on Hyperliquid. Leverage magnifies gains and losses; LPs see this cap.</Help>
+          <Help>Perps trade on Hyperliquid. Leverage magnifies gains and losses; subscribers see this cap.</Help>
         </div>
       )}
       <ErrorText>{errors.features}</ErrorText>

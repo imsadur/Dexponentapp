@@ -125,9 +125,9 @@ export const helpArticles: HelpArticle[] = [
   {
     id: "withdraw-paused", category: "withdraw",
     question: "Can I withdraw from a paused DTF?",
-    summary: "Yes. Pausing stops new deposits and strategy activity, but LPs can still withdraw.",
+    summary: "Yes. Pausing stops new deposits and strategy activity, but subscribers can still withdraw.",
     steps: ["Open the paused DTF from Positions.", "Select Withdraw.", "Confirm in your wallet."],
-    example: "A manager pauses an Index DTF during a protocol incident; LPs can still exit their positions.",
+    example: "A manager pauses an Index DTF during a protocol incident; subscribers can still exit their positions.",
     keywords: ["paused", "pause", "frozen"],
   },
   // Trading
@@ -242,8 +242,8 @@ export const helpArticles: HelpArticle[] = [
   {
     id: "pause-farm", category: "farms",
     question: "How do I pause or archive a DTF?",
-    summary: "Active DTFs can be paused or archived from the DTF workspace. Active DTFs can't be deleted, to protect LP capital.",
-    steps: ["Open the DTF from DTFs.", "Select Pause to stop new deposits and strategy activity.", "Select Archive to retire the DTF once LPs have exited."],
+    summary: "Active DTFs can be paused or archived from the DTF workspace. Active DTFs can't be deleted, to protect subscriber capital.",
+    steps: ["Open the DTF from DTFs.", "Select Pause to stop new deposits and strategy activity.", "Select Archive to retire the DTF once subscribers have exited."],
     example: "A manager pauses an Index DTF during an oracle incident, then resumes it after the fix.",
     keywords: ["pause DTF", "archive", "retire", "delete DTF", "stop DTF"],
   },

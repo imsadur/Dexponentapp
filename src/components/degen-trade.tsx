@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DEGEN_TOKEN_VENUES, degenVenues, type Farm } from "@/domain/strategy";
 import { formatUsdCompact } from "@/domain/format";
 import { farmDetailHref } from "@/domain/routes";
-import { SLIPPAGE_OPTIONS, fmtUnits, quoteSwap, spotBalanceUnits, swapTokens } from "@/domain/swap";
+import { SLIPPAGE_OPTIONS, farmRouteQuotes, fmtUnits, quoteSwap, routeAsQuote, spotBalanceUnits, swapTokens } from "@/domain/swap";
+import { pickRoute, type RouteQuote } from "@/domain/route-quotes";
+import { ROUTE_NOTE, RouteButton, RouteDetail, RouteList } from "./route-picker";
 import {
   availableUnits,
   bookDecimals,
@@ -70,7 +72,13 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
   const free = availableUnits(farm, from);
   const amountIn = parseAmount(amount);
   const limitPrice = parseAmount(limit);
-  const marketQuote = quoteSwap(from, to, amountIn);
+  const [routeId, setRouteId] = useState<string | null>(null);
+  const [routeOpen, setRouteOpen] = useState<RouteQuote | null>(null);
+  // Market orders route through Jupiter or straight to one of the DTF's venues; the best is picked unless the manager chooses.
+  const quotes = farmRouteQuotes(farm, from, to, amountIn);
+  const route = pickRoute(quotes, routeId);
+  const baseQuote = quoteSwap(from, to, amountIn);
+  const marketQuote = baseQuote && route ? routeAsQuote(baseQuote, route) : baseQuote;
   const limitQuote = limitFill(side, limitPrice, amountIn);
   const receive = type === "market" ? marketQuote?.amountOut ?? 0 : limitQuote?.receive ?? 0;
   const orders = openOrders(farm);
@@ -83,7 +91,7 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
   const listedOn = (t: string): readonly string[] | undefined => DEGEN_TOKEN_VENUES[t];
   // Tokens the DTF holds but no venue lists (older DTFs) stay visible under every filter.
   const shown = tokens.filter((t) => (!q || t.includes(q)) && (venue === "all" || (listedOn(t)?.includes(venue) ?? true)));
-  const route = `Jupiter · ${venues.map((v) => v.name).join(", ")}`;
+  const venueList = `Jupiter · ${venues.map((v) => v.name).join(", ")}`;
   const crosses = type === "limit" && limitPrice > 0 && isMarketable(side, asset, limitPrice, base);
 
   const problem = !amountIn
@@ -127,6 +135,7 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
     const amt = amountIn;
     const lp = limitPrice;
     const out = receive;
+    const routeUsed = route?.id ?? null;
     const toastId =
       order === "market"
         ? app.orderToast.start(
@@ -139,7 +148,7 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
     timer.current = setTimeout(() => {
       try {
         if (order === "market") {
-          app.saveFarm(placeMarket(farm, s, a, base, amt));
+          app.saveFarm(placeMarket(farm, s, a, base, amt, new Date(), routeUsed));
           app.orderToast.update(toastId!, { status: "filled", amountQuote: s === "buy" ? amt : out });
         } else {
           const result = placeLimit(farm, { side: s, asset: a, quote: base, price: lp, amount: amt });
@@ -307,9 +316,34 @@ export function DegenTrade({ farm, openSide, openAsset }: { farm: Farm; openSide
                 </div>
               </>
             ) : null}
-            <div><dt>Route fee (est.)</dt><dd className="mono">0.10%</dd></div>
-            <div><dt>Route</dt><dd className="dgx-route">{venueNames(asset).length ? `Jupiter · ${venueNames(asset).join(", ")}` : route}</dd></div>
+            {type === "market" && route ? (
+              <>
+                <div><dt>Route fee (est.)</dt><dd className="mono">{route.feePct.toFixed(2)}%</dd></div>
+                {route.networkFeeUsd !== null && <div><dt>Network fee (est.)</dt><dd className="mono">${route.networkFeeUsd.toFixed(3)}</dd></div>}
+                <div><dt>Route</dt><dd className="dgx-route"><RouteButton quote={route} onOpen={() => setRouteOpen(route)} /></dd></div>
+              </>
+            ) : (
+              <>
+                <div><dt>Route fee (est.)</dt><dd className="mono">0.10%</dd></div>
+                <div><dt>Route</dt><dd className="dgx-route">{venueNames(asset).length ? `Jupiter · ${venueNames(asset).join(", ")}` : venueList}</dd></div>
+              </>
+            )}
           </dl>
+          {type === "market" && amountIn > 0 && <RouteList quotes={quotes} selectedId={route?.id ?? null} onSelect={setRouteId} to={to} onDetails={setRouteOpen} />}
+          {routeOpen && (
+            <RouteDetail
+              quote={quotes.find((x) => x.id === routeOpen.id) ?? routeOpen}
+              quotes={quotes}
+              from={from}
+              to={to}
+              amountIn={amountIn}
+              slippage={slippage}
+              selected={route?.id === routeOpen.id}
+              onSelect={setRouteId}
+              onClose={() => setRouteOpen(null)}
+              footnote={ROUTE_NOTE}
+            />
+          )}
           {crosses && (
             <p className="dgx-note" id="dgx-limit-note"><Info size={14} aria-hidden="true" /> This price is already available, so the order fills right away.</p>
           )}

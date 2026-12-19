@@ -17,7 +17,9 @@ import {
   indexCapCheck,
   fmtPrice,
   fmtUnits,
+  farmRouteQuotes,
   quoteSwap,
+  routeAsQuote,
   spotBalanceUnits,
   swapTokens,
   tradeStart,
@@ -31,6 +33,9 @@ import { venueByName } from "@/domain/venues";
 import { SWAP_HISTORY_EVENT, useApp } from "./provider";
 import { AssetIcon, EmptyState, NetworkIcon } from "./ui";
 import { DegenTrade } from "./degen-trade";
+import { ROUTE_NOTE, RouteButton, RouteDetail, RouteList } from "./route-picker";
+import { pickRoute, type RouteQuote } from "@/domain/route-quotes";
+
 
 /**
  * Full-page manager tools for a live DTF: Spot trading (market buy, sell and swap) and Perp collateral bridge.
@@ -121,6 +126,9 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
   const [showSettings, setShowSettings] = useState(false);
   const [run, setRun] = useState<RunState>({ phase: "idle" });
   const [view, setView] = useState<"trade" | "history">("trade");
+  // Null follows the best route as quotes change; a picked provider sticks while it can quote the trade.
+  const [routeId, setRouteId] = useState<string | null>(null);
+  const [routeOpen, setRouteOpen] = useState<RouteQuote | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   // A toast's "View history" opens the recent trades in this card.
@@ -153,9 +161,12 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
   const amountIn = parseAmount(amount);
   const balance = spotBalanceUnits(farm, from);
   const priceFrom = tokenPrice(from) ?? 0;
-  const quote = quoteSwap(from, to, amountIn);
+  const quotes = farmRouteQuotes(farm, from, to, amountIn);
+  const route = pickRoute(quotes, routeId);
+  const baseQuote = quoteSwap(from, to, amountIn);
+  const quote = baseQuote && route ? routeAsQuote(baseQuote, route) : baseQuote;
   const insufficient = amountIn > balance + 1e-9;
-  const cap = indexCapCheck(farm, from, to, amountIn);
+  const cap = indexCapCheck(farm, from, to, amountIn, quote);
   const overCap = Boolean(cap && amountIn > 0 && !cap.ok);
   const same = from === to;
   const busy = run.phase === "pending";
@@ -196,7 +207,7 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
     const toastId = app.orderToast.start(order, "sending");
     timer.current = setTimeout(() => {
       try {
-        app.saveFarm(applySwap(farm, from, to, amountIn, new Date(), side));
+        app.saveFarm(applySwap(farm, from, to, amountIn, new Date(), side, route?.id));
         app.orderToast.update(toastId, { status: "filled", amountQuote: side === "buy" ? amountIn : out });
         setRun({ phase: "idle" });
         setAmount("");
@@ -341,14 +352,33 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
         </div>
 
         {quote && !same && (
+          <RouteList quotes={quotes} selectedId={route?.id ?? null} onSelect={setRouteId} to={to} onDetails={setRouteOpen} />
+        )}
+
+        {quote && !same && (
           <dl className="swap-details">
             <div><dt>{side === "swap" ? "Rate" : "Price"}</dt><dd>{side === "buy" ? `1 ${to} = ${fmtPrice(1 / quote.rate)} ${from}` : `1 ${from} = ${fmtPrice(quote.rate)} ${to}`}</dd></div>
             <div><dt>Price impact</dt><dd className={quote.priceImpact > 1 ? "negative" : ""}>{quote.priceImpact.toFixed(2)}%</dd></div>
             <div><dt>Route fee (est.)</dt><dd>${fmtPrice(quote.fee)}</dd></div>
+            {route?.networkFeeUsd != null && <div><dt>Network fee (est.)</dt><dd>${fmtPrice(route.networkFeeUsd)}</dd></div>}
             <div><dt>Max slippage</dt><dd>{slippage}%</dd></div>
             <div><dt>Minimum received</dt><dd>{fmtUnits(quote.amountOut * (1 - slippage / 100))} {to}</dd></div>
-            <div><dt>Route</dt><dd>{String(farm.values.protocol || "Best route")}</dd></div>
+            <div><dt>Route</dt><dd>{route ? <RouteButton quote={route} onOpen={() => setRouteOpen(route)} /> : String(farm.values.protocol || "Best route")}</dd></div>
           </dl>
+        )}
+        {routeOpen && (
+          <RouteDetail
+            quote={quotes.find((q) => q.id === routeOpen.id) ?? routeOpen}
+            quotes={quotes}
+            from={from}
+            to={to}
+            amountIn={amountIn}
+            slippage={slippage}
+            selected={route?.id === routeOpen.id}
+            onSelect={setRouteId}
+            onClose={() => setRouteOpen(null)}
+            footnote={ROUTE_NOTE}
+          />
         )}
 
         {cap && (

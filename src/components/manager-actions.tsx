@@ -35,7 +35,7 @@ export function LiquidateForm({ farm, onCancel, onConfirm }: FormProps) {
   return (
     <div className="mgr-form">
       <p>
-        Sells every asset in {name} to {base}. The DTF stays live and LPs keep their share, now held in {base} until you
+        Sells every asset in {name} to {base}. The DTF stays live and subscribers keep their share, now held in {base} until you
         allocate again.
       </p>
       <div className="mgr-route">
@@ -50,7 +50,7 @@ export function LiquidateForm({ farm, onCancel, onConfirm }: FormProps) {
         <div><dt>Est. price impact</dt><dd>0.12%</dd></div>
         <div><dt>Est. network fee</dt><dd>$2.40</dd></div>
       </dl>
-      <p className="mgr-warn"><Warning size={16} weight="fill" aria-hidden="true" /> Selling at once can cost more in a thin market. LPs see this in the DTF&apos;s activity.</p>
+      <p className="mgr-warn"><Warning size={16} weight="fill" aria-hidden="true" /> Selling at once can cost more in a thin market. Subscribers see this in the DTF&apos;s activity.</p>
       <label className="mgr-field">
         <span>Type <strong>liquidate</strong> to confirm</span>
         <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
@@ -74,7 +74,7 @@ export function FarmHoldings({ farm }: { farm: Farm }) {
       <section className="panel mgr-panel">
         <div className="mgr-empty">
           <strong>No holdings yet</strong>
-          <span>Holdings appear once the DTF is deployed and LPs deposit.</span>
+          <span>Holdings appear once the DTF is deployed and subscribers deposit.</span>
         </div>
       </section>
     );

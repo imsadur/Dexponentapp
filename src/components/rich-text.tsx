@@ -140,8 +140,8 @@ const BLOCKS = [
 const MAX_IMAGES = 4;
 const MAX_IMAGE_PX = 1200;
 
-/** Downscales an image file to at most 1200 px wide and returns a JPEG/PNG data URL. */
-async function imageDataUrl(file: File): Promise<string> {
+/** Downscales an image file to at most `maxPx` wide and returns a JPEG/PNG data URL. Also used for post images. */
+export async function imageDataUrl(file: File, maxPx = MAX_IMAGE_PX): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -150,7 +150,7 @@ async function imageDataUrl(file: File): Promise<string> {
       i.onerror = () => reject(new Error("unreadable"));
       i.src = url;
     });
-    const scale = Math.min(1, MAX_IMAGE_PX / img.naturalWidth);
+    const scale = Math.min(1, maxPx / img.naturalWidth);
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(img.naturalWidth * scale);
     canvas.height = Math.round(img.naturalHeight * scale);

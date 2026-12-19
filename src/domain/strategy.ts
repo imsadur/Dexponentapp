@@ -251,7 +251,7 @@ const common: Field[] = [
   },
   select("asset", "Base token", ["USDC", "ETH", "WBTC", "SOL"]),
   number("capacity", "NAV capacity", 100, 100000000, "USD"),
-  { ...select("visibility", "Visibility", ["Public", "Private"]), help: "Shown to LPs on the DTF page." },
+  { ...select("visibility", "Visibility", ["Public", "Private"]), help: "Shown to subscribers on the DTF page." },
   select("risk", "Risk profile", ["Balanced", "Conservative", "Aggressive"]),
   number("assumedApr", "Assumed annual gross return", -80, 100, "%", true),
   // Dexponent policy caps these below the contract limit: 4% p.a. and 20% of profits.

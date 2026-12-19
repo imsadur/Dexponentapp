@@ -1,7 +1,8 @@
-import { REBALANCED_TOKENS, degenTokensFor, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
+import { REBALANCED_TOKENS, degenTokensFor, degenVenues, hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
 import { indexHoldingWeights, indexWeights, perpBalances, spotComposition } from "./metrics";
 import { logActivity } from "./manager-activity";
 import { tokenPrice } from "./trading";
+import { pickRoute, routeQuotes, type RouteOptions, type RouteQuote } from "./route-quotes";
 
 /**
  * Spot market trades (buy, sell, swap) and perp collateral bridging for a manager's DTF. Preview only: quotes use reference
@@ -53,7 +54,7 @@ export type IndexCap = { asset: string; cap: number; current: number; after: num
  * Checks a trade into `to` against the Index DTF's indicative allocation. The manager can reduce an asset freely but
  * can't buy it above its cap (% of NAV after the trade). Null when no cap applies (not an Index, or buying the base).
  */
-export function indexCapCheck(farm: Farm, from: string, to: string, amountIn: number): IndexCap | null {
+export function indexCapCheck(farm: Farm, from: string, to: string, amountIn: number, withQuote?: SwapQuote | null): IndexCap | null {
   // Rebalanced: the allocation is a target to rebalance back to, not a cap, so swaps aren't blocked.
   // Degen: no caps, any Solana token.
   if (!isBasketType(farm.type) || isTargetBasket(farm.type) || farm.type === "DEGEN" || to === String(farm.values.asset || "USDC")) return null;
@@ -62,7 +63,7 @@ export function indexCapCheck(farm: Farm, from: string, to: string, amountIn: nu
   const current = w?.current ?? 0;
   const balances = spotBalancesUsd(farm);
   const roomUsd = Math.max(0, (cap / 100) * farm.tvl - (balances[to] ?? 0));
-  const quote = quoteSwap(from, to, amountIn);
+  const quote = withQuote ?? quoteSwap(from, to, amountIn);
   if (!quote) return { asset: to, cap, current, after: current, roomUsd, ok: true };
   const tvlAfter = farm.tvl - quote.usdIn + quote.usdOut;
   const after = tvlAfter > 0 ? (((balances[to] ?? 0) + quote.usdOut) / tvlAfter) * 100 : 0;
@@ -89,6 +90,17 @@ export function quoteSwap(from: string, to: string, amountIn: number): SwapQuote
   return { usdIn, amountOut: usdOut / pOut, usdOut, rate: pIn / pOut, priceImpact, fee };
 }
 
+/** Where a DTF's trades can route: Solana DTFs through Jupiter and their venues, the rest through Base aggregators and DEXs. */
+export function routeOptionsFor(farm: Farm): RouteOptions {
+  return farm.type === "DEGEN" || farm.network === "Solana" ? { network: "Solana", venues: degenVenues(farm.values).map((v) => v.id) } : { network: "Base" };
+}
+export const farmRouteQuotes = (farm: Farm, from: string, to: string, amountIn: number) => routeQuotes(from, to, amountIn, routeOptionsFor(farm));
+
+/** A route quote in the shape the rest of the trade flow uses. */
+export function routeAsQuote(base: SwapQuote, route: RouteQuote): SwapQuote {
+  return { ...base, amountOut: route.amountOut, usdOut: route.usdOut ?? base.usdOut, fee: route.feeUsd ?? base.fee, priceImpact: route.priceImpact ?? base.priceImpact };
+}
+
 export type TradeSide = "buy" | "sell" | "swap";
 
 /**
@@ -103,13 +115,17 @@ export function tradeStart(base: string, markets: string[], side: string | null,
 }
 
 /** Executes a market trade on the DTF's balances. Throws with a user-facing message if it can't. */
-export function applySwap(farm: Farm, from: string, to: string, amountIn: number, now = new Date(), side: TradeSide = "swap"): Farm {
-  const quote = quoteSwap(from, to, amountIn);
-  if (!quote) throw new Error("Enter an amount and choose two different tokens.");
+export function applySwap(farm: Farm, from: string, to: string, amountIn: number, now = new Date(), side: TradeSide = "swap", routeId?: string | null): Farm {
+  const baseQuote = quoteSwap(from, to, amountIn);
+  if (!baseQuote) throw new Error("Enter an amount and choose two different tokens.");
+  // A picked route must still be able to quote this trade; never fall back to another provider silently.
+  const route = routeId ? pickRoute(farmRouteQuotes(farm, from, to, amountIn), routeId) : null;
+  if (routeId && route?.id !== routeId) throw new Error("That route can't quote this trade now. Pick another route and try again.");
+  const quote = route ? routeAsQuote(baseQuote, route) : baseQuote;
   if (farm.type === "SUPER" && !hasFeature(farm, "swap")) throw new Error("Swaps are turned off for this DTF.");
   const balances = spotBalancesUsd(farm);
   if ((balances[from] ?? 0) + 1e-6 < quote.usdIn) throw new Error(`Insufficient ${from} in this DTF.`);
-  const cap = indexCapCheck(farm, from, to, amountIn);
+  const cap = indexCapCheck(farm, from, to, amountIn, quote);
   if (cap && !cap.ok) throw new Error(capMessage(cap));
   balances[from] = (balances[from] ?? 0) - quote.usdIn;
   balances[to] = (balances[to] ?? 0) + quote.usdOut;
@@ -123,7 +139,7 @@ export function applySwap(farm: Farm, from: string, to: string, amountIn: number
     {
       kind: "trade",
       title: side === "buy" ? `Bought ${to}` : side === "sell" ? `Sold ${from}` : `Swapped ${from} → ${to}`,
-      detail: `${fmtUnits(amountIn)} ${from} for ${fmtUnits(quote.amountOut)} ${to}`,
+      detail: `${fmtUnits(amountIn)} ${from} for ${fmtUnits(quote.amountOut)} ${to}${route ? ` via ${route.name}` : ""}`,
     },
     now,
   );

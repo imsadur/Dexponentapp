@@ -47,6 +47,8 @@ export type PublicDtf = {
   feeSchedule?: FeeSchedule;
   /** The manager's DTF thesis as rich text (HTML). Always sanitised before display. */
   thesis?: string;
+  /** When the manager last edited the thesis after launch (ISO). Absent: unchanged since launch. */
+  thesisUpdatedAt?: string;
   /** A management fee cut the manager applied to existing LPs too. */
   feeReduction?: { rate: number; effectiveAt: string };
   /** Smallest deposit the manager accepts, in the base token. Unset = platform minimum. */
@@ -110,7 +112,7 @@ export const dtfManagers: Record<string, { bio: string; since: number }> = {
   "Orbit Research": { bio: "Orbit researches DeFi sectors and turns its theses into thematic index DTFs, reviewed quarterly.", since: 2025 },
   "Harbor Yield": { bio: "Harbor allocates stablecoins across established lending markets, prioritising liquidity and protocol track record over headline yield.", since: 2023 },
   "Vela Quant": { bio: "Vela runs systematic perpetual strategies driven by trend and volatility signals. Strategies can be directional.", since: 2025 },
-  "Meridian Partners": { bio: "Meridian manages liquidity-provision and alternative-asset baskets for LPs seeking broader exposure.", since: 2024 },
+  "Meridian Partners": { bio: "Meridian manages liquidity-provision and alternative-asset baskets for subscribers seeking broader exposure.", since: 2024 },
 };
 
 export function dtfLongDescription(dtf: PublicDtf) {
@@ -207,6 +209,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     exitFee: farm.values.exitFee === undefined ? undefined : effectiveApprovedFee(farm.values, "exitFee"),
     feeSchedule: scheduleOf(farm.values),
     thesis: thesisOf(farm.values) || undefined,
+    thesisUpdatedAt: typeof farm.values.thesisUpdatedAt === "string" && !Number.isNaN(Date.parse(farm.values.thesisUpdatedAt)) ? farm.values.thesisUpdatedAt : undefined,
     feeReduction: existingReduction(farm.values) ?? undefined,
     earlyExitFee: optionalNumber(farm.values.earlyExitFee),
     cooldownDays: optionalNumber(farm.values.cooldownDays),

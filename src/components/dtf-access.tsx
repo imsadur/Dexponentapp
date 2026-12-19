@@ -103,7 +103,7 @@ function SignedOutAccess() {
         <li><span>3</span><div><strong>Deployment access</strong><small>Redeem an invitation or request access</small></div></li>
       </ol>
       <p className="access-lp-note">
-        LPs only need a connected wallet. <Link href="/app/strategies">Explore DTFs</Link>
+        Subscribers only need a connected wallet. <Link href="/app/strategies">Explore DTFs</Link>
       </p>
     </>
   );
@@ -169,7 +169,7 @@ function SignedInAccess() {
       <header className="access-card-head">
         <div>
           <h2 id="access-profile-title">Manager profile</h2>
-          <p>Shown to LPs on your DTFs. Required to launch, including with an invitation.</p>
+          <p>Shown to subscribers on your DTFs. Required to launch, including with an invitation.</p>
         </div>
         {!showProfileForm && (
           <button className="button" onClick={() => setEditingProfile(true)}><PencilSimple size={15} /> Edit</button>
@@ -272,7 +272,7 @@ function SignedInAccess() {
   const accessHead: Record<AccessStatus, { title: string; body: string }> = {
     none: {
       title: "Get access to launch DTFs",
-      body: "Dexponent verifies every manager before their first DTF goes live. It protects LPs, and it's what lets them trust your DTF.",
+      body: "Dexponent verifies every manager before their first DTF goes live. It protects subscribers, and it's what lets them trust your DTF.",
     },
     requested: { title: "Deployment access", body: "We're reviewing your request. Your drafts stay saved while you wait." },
     granted: { title: "Deployment access", body: "You're verified. Every DTF still gets a final review screen before it deploys." },
@@ -456,7 +456,7 @@ function ApprovedState({ record, primary }: { record: AccessRecord; primary: Rea
       <ul className="access-unlocks" aria-label="What's unlocked">
         <li><CheckCircle size={18} weight="fill" /> Deploy Index, Spot and Perpetual DTFs</li>
         <li><CheckCircle size={18} weight="fill" /> List DTFs publicly in Explore</li>
-        <li><CheckCircle size={18} weight="fill" /> Accept LP deposits</li>
+        <li><CheckCircle size={18} weight="fill" /> Accept subscriber deposits</li>
       </ul>
       <div className="access-actions">
         {primary}
@@ -610,7 +610,7 @@ function ProfileForm({
         label="Contact email"
         htmlFor={`${id}-contactEmail`}
         error={errors.contactEmail}
-        hint={emailLocked ? "Verified when you signed in. Used for access decisions and LP inquiries." : "We'll verify this address before approving access."}
+        hint={emailLocked ? "Verified when you signed in. Used for access decisions and subscriber inquiries." : "We'll verify this address before approving access."}
       >
         <div className="access-input-badge">
           <input
@@ -793,7 +793,7 @@ function RequestForm({ record, onSubmit, resubmit }: { record: AccessRecord; onS
           rows={4}
           value={plan}
           maxLength={PLAN_MAX + 50}
-          placeholder="e.g. A BTC/ETH/SOL index with capped allocations, targeting LPs who want diversified large-cap exposure."
+          placeholder="e.g. A BTC/ETH/SOL index with capped allocations, targeting subscribers who want diversified large-cap exposure."
           aria-invalid={Boolean(errors.plan)}
           aria-describedby={describedBy("plan")}
           onChange={(e) => setPlan(e.target.value)}

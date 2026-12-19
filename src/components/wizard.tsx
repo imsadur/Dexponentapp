@@ -401,7 +401,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
   ];
   const descriptions = [
     "Pick a strategy type. You can change the details next.",
-    "Name and brand it. This is what LPs see first.",
+    "Name and brand it. This is what subscribers see first.",
     "Pick its markets and set your fees. Everything else starts from sensible defaults.",
     editingExisting
       ? "Check everything once, then save your changes."
@@ -623,7 +623,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
           <aside className="strategy-summary wizard-preview" aria-labelledby="wizard-preview-title">
             <div className="wizard-preview-head">
               <span id="wizard-preview-title">Preview</span>
-              <small>How LPs will see it</small>
+              <small>How subscribers will see it</small>
             </div>
             <article className="dtf-card wizard-preview-card">
               <header className="dtf-card-head">
@@ -885,7 +885,7 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
         ["Entry fee", "entryFee"],
         ["Exit fee", "exitFee"],
       ]),
-      ...(Number(v.entryFee) > 0 || Number(v.exitFee) > 0 ? [R("Approval", "Entry and exit fees need Dexponent approval after launch. LPs pay 0% until approved.")] : []),
+      ...(Number(v.entryFee) > 0 || Number(v.exitFee) > 0 ? [R("Approval", "Entry and exit fees need Dexponent approval after launch. Subscribers pay 0% until approved.")] : []),
       ...(Number(v.earlyWithdrawalFee) > 0 ? [R("Early withdrawal fee", `${Number(v.earlyWithdrawalFee)}% within ${Number(v.minHoldDays)} days`)] : []),
       ...pick([
         ["Instant withdrawal fee", "earlyExitFee"],
@@ -893,7 +893,7 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
       ]),
     ],
   });
-  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore"), R("LP verification", v.kyc === "On" ? "KYC required to deposit" : "Not required")] });
+  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore"), R("Subscriber verification", v.kyc === "On" ? "KYC required to deposit" : "Not required")] });
   return sections;
 }
 

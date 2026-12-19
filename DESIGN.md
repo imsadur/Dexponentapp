@@ -28,10 +28,10 @@ Always use CSS variables. Never hard-code hex values in components (charts that 
 | `--sidebar` | `#111114` | `#FFFFFF` | Left navigation |
 | `--surface` | `#18181C` | `#FFFFFF` | Cards, panels, dialogs |
 | `--surface-elevated` | `#202024` | `#EDF1EB` | Card inside a card, inputs, chips, hover fills |
-| `--border` | `#27272A` | `#D7DFD6` | Divider lines and form-control outlines only |
+| `--border` | `#34343B` | `#D7DFD6` | Divider lines and form-control outlines only |
 | `--text-primary` | `#FFFFFF` | `#15272D` | Headings, values, button text |
-| `--text-secondary` | `#A1A1AA` | `#4B6269` | Body copy |
-| `--text-muted` | `#71717A` | `#687E84` | Labels, hints, captions, placeholders |
+| `--text-secondary` | `#C9C9D1` (~80% white) | `#4B6269` | Body copy |
+| `--text-muted` | `#A8A8B2` (~70% white) | `#687E84` | Labels, hints, captions, placeholders |
 | `--accent` | `#3DC486` | `#1A7F55` | Primary actions, active states, links, positive values, Long/Buy |
 | `--accent-hover` | `#5FD49D` | `#1F9463` | Hover on accent elements |
 | `--accent-dim` | accent 8% | accent 3% | Tinted backgrounds: selected chips, success notes, active badges |

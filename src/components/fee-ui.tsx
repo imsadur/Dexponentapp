@@ -26,7 +26,7 @@ import {
   type FeeSchedule,
 } from "@/domain/fee-schedule";
 import { PROTOCOL_CONFIG } from "@/domain/fees";
-import { Modal } from "./ui";
+import { Modal, Tip } from "./ui";
 import { useApp } from "./provider";
 import { useFeeOffers } from "./use-fee-offers";
 
@@ -81,8 +81,6 @@ export function FeesAndCharges({ dtf }: { dtf: PublicDtf }) {
     ...(s.instantFee > 0 ? [{ name: "Instant withdrawal fee", rate: pct2(s.instantFee), how: "Only if you choose an Instant withdrawal.", quarter: "Conditional" }] : []),
     ...(protocol > 0 ? [{ name: "Protocol fee", rate: pct2(protocol), how: "Dexponent's fee on each deposit and withdrawal.", quarter: "One-time" }] : []),
   ];
-  const example = 25_000;
-  const exampleRate = standardRateFor(s, example).rate;
   return (
     <section className="dtfd-section" id="dtf-fees" aria-labelledby="dtf-fees-title">
       <div className="dtfd-section-head"><h2 id="dtf-fees-title">Fees &amp; charges</h2></div>
@@ -92,7 +90,6 @@ export function FeesAndCharges({ dtf }: { dtf: PublicDtf }) {
             <tr>
               <th scope="col">Fee</th>
               <th scope="col">Rate</th>
-              <th scope="col" className="fx-how">How it&apos;s charged</th>
               <th scope="col">Per quarter</th>
             </tr>
           </thead>
@@ -101,8 +98,12 @@ export function FeesAndCharges({ dtf }: { dtf: PublicDtf }) {
               <tr key={r.name}>
                 <th scope="row">{r.name}</th>
                 <td>{r.rate}</td>
-                <td className="fx-how">{r.how}</td>
-                <td>{r.quarter}</td>
+                <td>
+                  {/* How it's charged lives in the tooltip on the per-quarter value. */}
+                  <Tip className="fx-tip" tip={r.how}>
+                    <span className="fx-quarter">{r.quarter}</span>
+                  </Tip>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -122,27 +123,6 @@ export function FeesAndCharges({ dtf }: { dtf: PublicDtf }) {
           </div>
         )}
         {!(s.entryFee > 0 || s.exitFee > 0) && <p className="fx-foot">No entry or exit fee.</p>}
-        <details className="fx-how-calc">
-          <summary>
-            How are these fees calculated? <CaretDown size={13} aria-hidden="true" />
-          </summary>
-          <div>
-            <p>
-              <strong>Management fee.</strong> Set as a yearly rate and collected every quarter (31 Mar, 30 Jun, 30 Sep, 31 Dec). Each quarter&apos;s fee is your position&apos;s
-              value × yearly rate ÷ 4. For example, {money(example).replace(".00", "")} at {pct2(exampleRate)} a year is about {money(quarterlyFee(example, exampleRate))} a quarter.
-              If you join or leave mid-quarter, you pay only for the days you were invested.
-            </p>
-            <p>
-              <strong>Performance fee.</strong> A share of profits, charged only when your position is above its previous peak, so you never pay twice on the same gains
-              {s.hurdleRate !== null ? `, and only on returns above ${pct2(s.hurdleRate)} a year` : ""}.
-            </p>
-            <p>
-              <strong>Your rate is kept.</strong> The fee you agree to when you deposit stays yours. If the manager raises fees later, it applies only to new investors unless you accept it.
-              Fees already charged are never recalculated.
-            </p>
-            <p className="fx-muted">Amounts shown are estimates. The real fee depends on your position&apos;s value when it&apos;s collected.</p>
-          </div>
-        </details>
       </div>
     </section>
   );

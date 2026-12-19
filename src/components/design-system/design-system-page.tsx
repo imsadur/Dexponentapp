@@ -285,7 +285,7 @@ export function DesignSystemPage() {
               </div>
               <div className="ds-card">
                 <h3>Tech debt to know</h3>
-                <p>One 10k-line globals.css · spacing/radius/type/z-index are raw px · 5 danger-button variants · `.notice` class collision · allocation palette hard-coded · Index tag vs logo colours differ · --text-muted below AA for small text.</p>
+                <p>One 10k-line globals.css · spacing/radius/type/z-index are raw px · 5 danger-button variants · `.notice` class collision · allocation palette hard-coded · Index tag vs logo colours differ.</p>
               </div>
             </div>
           </Section>
@@ -699,7 +699,7 @@ export function DesignSystemPage() {
               <div className="ds-metrics">
                 <Metric label="NAV" value={formatUsdCompact(2840000)} change={formatSignedPct(-0.38)} tone="negative" caption="24h" />
                 <Metric label="30D return" value={formatSignedPct(0.67)} tone="positive" caption="After fees · simulated" />
-                <Metric label="LPs" value={formatCount(184)} caption="+11 this week" />
+                <Metric label="Subscribers" value={formatCount(184)} caption="+11 this week" />
               </div>
             </Example>
 
@@ -788,7 +788,7 @@ export function DesignSystemPage() {
 
             <Example
               title="Deposit / withdraw pad + Your Position"
-              note="The LP pad from the DTF page. Sandboxed: deposits here use a demo balance on this page only and update the position card below. Nothing is saved."
+              note="The subscriber pad from the DTF page. Sandboxed: deposits here use a demo balance on this page only and update the position card below. Nothing is saved."
               code={`import { PositionCard, TradeCard } from "@/components/dtf-detail";
 <TradeCard dtf={dtf} nav={stats.nav} held={row.value} initialMode="deposit"
   connected loaded portfolio={portfolio} save={save} onRecorded={refresh} />
@@ -864,7 +864,7 @@ app.orderToast.start(order, "sending"); // then .update(id, { status: "filled" }
 app.toast("Copied.");`}
             >
               <div className="ds-row">
-                <button className="button" onClick={() => app.notify({ kind: "success", title: "Profile updated", body: "LPs see these details on your DTFs." })}>Notice (success)</button>
+                <button className="button" onClick={() => app.notify({ kind: "success", title: "Profile updated", body: "Subscribers see these details on your DTFs." })}>Notice (success)</button>
                 <button className="button" onClick={() => app.notify({ kind: "error", title: "Couldn't save", body: "Try again." })}>Notice (error)</button>
                 <button
                   className="button"

@@ -34,7 +34,7 @@ export function feeLevelMessage(key: PolicyKey, pct: number): string | null {
   const what = key === "managementFee" ? "% a year" : "%";
   const level = feeLevel(key, pct);
   if (level === "error") return pct < 0 || !Number.isFinite(pct) ? "Enter a fee of 0 or more." : `The protocol maximum is ${p.hardMax}${what}. Lower the fee to launch.`;
-  if (level === "warning") return `Above the recommended ${p.recommendedMax}${what}. LPs compare fees, so a higher fee can slow deposits.`;
+  if (level === "warning") return `Above the recommended ${p.recommendedMax}${what}. Subscribers compare fees, so a higher fee can slow deposits.`;
   return null;
 }
 

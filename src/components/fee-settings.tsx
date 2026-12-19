@@ -311,9 +311,9 @@ function TierPreview({ tiers }: { tiers: FeeTier[] }) {
 
 const APPROVAL_COPY: Record<ApprovalStatus, string> = {
   none: "",
-  pending: "Awaiting Dexponent approval. LPs pay 0% until it's approved.",
+  pending: "Awaiting Dexponent approval. Subscribers pay 0% until it's approved.",
   approved: "Approved by Dexponent.",
-  rejected: "Not approved by Dexponent. LPs pay 0%. Change the rate to ask again.",
+  rejected: "Not approved by Dexponent. Subscribers pay 0%. Change the rate to ask again.",
 };
 
 function EntryExitFees({ values, set, errors, t, live }: { values: Values; set: SetValues; errors: Record<string, string>; t: StrategyTemplate; live: boolean }) {
@@ -327,7 +327,7 @@ function EntryExitFees({ values, set, errors, t, live }: { values: Values; set: 
     return (
       <span className={`fs-approval ${s}`}>
         {s === "rejected" ? <WarningCircle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
-        {live ? APPROVAL_COPY[s] : "Needs Dexponent approval after launch. LPs pay 0% until it's approved."}
+        {live ? APPROVAL_COPY[s] : "Needs Dexponent approval after launch. Subscribers pay 0% until it's approved."}
       </span>
     );
   };
@@ -336,7 +336,7 @@ function EntryExitFees({ values, set, errors, t, live }: { values: Values; set: 
       <summary>
         <span className="ws-advanced-copy">
           <strong>Entry and exit fees</strong>
-          <small>Optional, 0% by default. Need Dexponent approval before LPs pay them.</small>
+          <small>Optional, 0% by default. Need Dexponent approval before subscribers pay them.</small>
         </span>
         <CaretDown size={14} aria-hidden="true" />
       </summary>

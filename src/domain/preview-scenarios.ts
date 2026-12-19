@@ -9,7 +9,7 @@ export type PreviewScenario = "first-time" | "wallet" | "lp" | "signed-in" | "no
 export const PREVIEW_SCENARIOS: { id: PreviewScenario; label: string }[] = [
   { id: "first-time", label: "First-time visitor" },
   { id: "wallet", label: "Wallet only" },
-  { id: "lp", label: "LP with positions" },
+  { id: "lp", label: "Subscriber with positions" },
   { id: "signed-in", label: "Signed in, no wallet" },
   { id: "no-dtf", label: "Signed in + wallet, no DTFs" },
   { id: "draft", label: "Draft only" },
