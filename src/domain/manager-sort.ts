@@ -32,6 +32,8 @@ export function attentionReasons(farm: Farm, row: ManagerRow | undefined): Atten
   if (farm.status === "FAILED") out.push({ label: "Deploy failed", weight: 100 });
   if (farm.status === "PAUSED") out.push({ label: "Paused", weight: 80 });
   if (!row?.live) return out;
+  // A deliberate choice, so it ranks low: a reminder that new money is off, not an alarm.
+  if (farm.values.depositsPausedAt) out.push({ label: "Deposits paused", weight: 20 });
   const cap = dtfCapacity(row.dtf);
   if (cap && cap.pct >= 90) out.push({ label: cap.room <= 0 ? "Deposit cap full" : `Deposit cap ${Math.floor(cap.pct)}% full`, weight: 60 });
   if (row.tvl && row.netFlows30d !== null && row.netFlows30d < -0.05 * row.tvl) out.push({ label: "Net outflows (30D)", weight: 40 });

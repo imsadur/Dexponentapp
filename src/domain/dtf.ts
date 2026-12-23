@@ -1,4 +1,5 @@
 import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
+import { depositPause, type DepositPause } from "./deposit-pause";
 import { raiseCap, type StakeEvent } from "./manager-stake";
 import { indexHoldingWeights } from "./metrics";
 import { effectiveApprovedFee, existingReduction, scheduleOf, type FeeSchedule } from "./fee-schedule";
@@ -71,6 +72,8 @@ export type PublicDtf = {
   kycRequired?: boolean;
   /** Private DTFs: emails the manager invited (lowercase). */
   sharedWith?: string[];
+  /** Set while the manager has paused new deposits; withdrawals stay open. */
+  depositPause?: DepositPause;
 };
 
 /** Ranking sorts, plus return sorts by period ("top" is the 24H return). */
@@ -255,6 +258,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     visibility: farm.values.visibility === "Private" ? "Private" : "Public",
     kycRequired: farm.values.kyc === "On",
     sharedWith: farm.values.visibility === "Private" ? parseSharedWith(farm.values.sharedWith) : undefined,
+    depositPause: depositPause(farm.values) ?? undefined,
   };
 }
 

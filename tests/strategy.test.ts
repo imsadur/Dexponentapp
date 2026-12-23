@@ -49,13 +49,21 @@ test("stress scenarios lose money and fees reduce outcomes", () => {
   );
   assert.deepEqual(base, simulate(f.values, f.type, "Base", 90));
 });
+// Spot runs the Staking and Lending tabs as well as Trading → Spot, so it carries more templates.
+const CHAIN_SPECIFIC: Record<string, string[]> = {
+  "eth-liquid-staking": ["Base"],
+  "staked-eth-yield": ["Base"],
+  "eth-lending": ["Base"],
+  "sol-liquid-staking": ["Solana"],
+};
 test("library has four templates per strategy type with distinct theses", () => {
-  for (const type of ["INDEX", "SPOT", "PERPETUAL"] as const)
+  for (const type of ["INDEX", "PERPETUAL"] as const)
     assert.equal(templates.filter((t) => t.type === type).length, 4, type);
+  assert.equal(templates.filter((t) => t.type === "SPOT").length, 8, "SPOT");
   assert.equal(new Set(templates.map((t) => t.description)).size, templates.length);
   for (const t of templates) {
     assert.ok(t.description.split(/\s+/).length <= 14, t.name);
-    assert.deepEqual(t.networks, t.type === "DEGEN" ? ["Solana"] : t.type === "REBALANCED" || t.type === "SUPER" ? ["Base"] : ["Base", "Solana"], t.name);
+    assert.deepEqual(t.networks, CHAIN_SPECIFIC[t.id] ?? (t.type === "DEGEN" ? ["Solana"] : t.type === "REBALANCED" || t.type === "SUPER" ? ["Base"] : ["Base", "Solana"]), t.name);
   }
 });
 test("Degen is a Solana-only, swap-only basket marked very high risk", () => {

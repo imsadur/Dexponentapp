@@ -106,6 +106,7 @@ import {
   typeLabel,
 } from "./dtf-shared";
 import { useApp } from "./provider";
+import { DepositsPausedNotice } from "./deposit-pause-ui";
 import { PrivateDtfGate, PrivateShareButton, PrivateTag } from "./private-share";
 import { useDtfViewer } from "./use-dtf-viewer";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
@@ -303,6 +304,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
                   <span className="dtfd-network" title={dtf.network} role="img" aria-label={`Network: ${dtf.network}`}>
                     <NetworkIcon network={dtf.network} size={18} />
                   </span>
+                  {dtf.depositPause && <span className="dp-tag">Deposits paused</span>}
                 </div>
               </div>
               {dtf.visibility === "Private" ? (
@@ -1302,6 +1304,8 @@ export function TradeCard({
     setText(value > 0 ? value.toFixed(dp) : "");
   }
   function submit() {
+    // Paused by the manager: no deposit goes through, whatever the form says.
+    if (mode === "deposit" && dtf.depositPause) return;
     if (error || pending) {
       inputRef.current?.focus();
       return;
@@ -1418,6 +1422,10 @@ export function TradeCard({
       )}
 
       <div className="dtfd-trade-body">
+        {mode === "deposit" && dtf.depositPause ? (
+          <DepositsPausedNotice pause={dtf.depositPause} onWithdraw={!depositOnly && held > 0 ? () => switchMode("withdraw") : undefined} />
+        ) : (
+        <>
         <div className="dtfd-amount-top">
           <span className="dtfd-wallet" title={mode === "deposit" ? "Wallet balance" : "Your position"}>
             <Wallet size={15} aria-hidden="true" />
@@ -1498,6 +1506,8 @@ export function TradeCard({
           <a href="https://docs.dexponent.com/beta-scope-and-risks" target="_blank" rel="noopener noreferrer">Risks</a>, and{" "}
           <a href="https://docs.dexponent.com/fees-and-costs" target="_blank" rel="noopener noreferrer">Fees</a>.
         </p>
+        </>
+        )}
       </div>
       {kycOpen && <KycDialog dtfName={dtf.name} onClose={() => setKycOpen(false)} />}
       {review && (

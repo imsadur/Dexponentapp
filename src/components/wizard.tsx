@@ -16,9 +16,12 @@ import {
   Info,
   WarningOctagon,
   X,
+  Plant,
+  ChartLineUp,
+  HandCoins,
+  SlidersHorizontal,
 } from "@phosphor-icons/react";
 import {
-  families,
   FEATURE_LABELS,
   degenVenues,
   farmFeatures,
@@ -27,7 +30,6 @@ import {
   riskFor,
   simulate,
   templateById,
-  templates,
   validateStrategy,
   type Farm,
   type StrategyType,
@@ -42,6 +44,7 @@ import { useApp } from "./provider";
 import { accessRequestHref, LaunchGate, readyToLaunch } from "./launch-gate";
 import { cleanTicker, demoAddress, demoTxId, tickerFromName } from "@/domain/dtf";
 import { DeployStatus, type DeployRun } from "./deploy-status";
+import { DEFAULT_CATEGORY, optionForFarm, optionType, STRATEGY_CATEGORIES, type StrategyCategoryId } from "@/domain/strategy-categories";
 import { DTF_MAX_LEVERAGE, linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
 import { detailsErrors, DetailsStep, hiddenDetailKeys, NOT_ASKED, IDENTITY_KEYS, identityErrors, IdentityStep } from "./wizard-steps";
 import { accessKey, type AccessRecord } from "@/domain/access";
@@ -75,12 +78,20 @@ const stageOf = (step: number) => (step >= 3 ? 3 : step >= 2 ? 2 : step >= 1 ? 1
 /** "Step 2 of 3" for a saved draft, in the same stages the builder shows. */
 export const draftProgress = (step: number) => ({ stage: stageOf(step) + 1, of: stages.length });
 const normalizeStep = (step: number) => stages[stageOf(step)].step;
+/** Strategy chips: one illustrative icon per strategy (duotone, tinted per strategy in CSS). */
+const CATEGORY_ICONS: Record<StrategyCategoryId, React.ReactNode> = {
+  STAKING: <Plant size={22} weight="duotone" />,
+  TRADING: <ChartLineUp size={22} weight="duotone" />,
+  LENDING: <HandCoins size={22} weight="duotone" />,
+  CUSTOM: <SlidersHorizontal size={22} weight="duotone" />,
+};
 export function Wizard({ farmId }: { farmId?: string }) {
   const app = useApp(),
     router = useRouter();
   const editingExisting = Boolean(farmId);
   const [farm, setFarm] = useState<Farm | null>(null);
   const [type, setType] = useState<StrategyType | null>(null);
+  const [category, setCategory] = useState<StrategyCategoryId>(DEFAULT_CATEGORY);
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState(false);
@@ -127,12 +138,14 @@ export function Wizard({ farmId }: { farmId?: string }) {
       }
       setFarm(copy);
       setType(copy.type);
+      setCategory(optionForFarm(copy)?.category.id ?? DEFAULT_CATEGORY);
       setStep(editingExisting ? 1 : normalizeStep(Math.min(copy.step, 5)));
     } else {
       const t = templateById(params.get("template") || "");
 
       if (t) {
         setType(t.type);
+        setCategory(optionForFarm({ templateId: t.id, type: t.type })?.category.id ?? DEFAULT_CATEGORY);
         setFarm(makeFarm(t, crypto.randomUUID()));
         setStep(1);
       }
@@ -230,11 +243,13 @@ export function Wizard({ farmId }: { farmId?: string }) {
     }
     go(stages[Math.min(stageOf(step) + 1, stages.length - 1)].step);
   }
-  /** Picks a strategy type and goes straight to Identity, starting from that type's defaults. */
-  function chooseType(next: StrategyType) {
-    let base = farm && farm.type === next ? farm : null;
+  /** Picks a template and goes straight to Identity, starting from its defaults. Re-picking keeps the work. */
+  function chooseTemplate(templateId: string) {
+    const template = templateById(templateId)!;
+    const next = template.type;
+    let base = farm && farm.templateId === template.id ? farm : null;
     if (!base) {
-      base = makeFarm(templates.find((item) => item.type === next)!, farm?.id || crypto.randomUUID());
+      base = makeFarm(template, farm?.id || crypto.randomUUID());
       base.name = "";
       base.values.name = "";
       base.values.tokenName = "";
@@ -402,7 +417,7 @@ export function Wizard({ farmId }: { farmId?: string }) {
     editingExisting ? "Review & save" : "Review & deploy",
   ];
   const descriptions = [
-    "Pick a strategy type. You can change the details next.",
+    "Pick a strategy, then a template. You can change the details next.",
     "Name and brand it. This is what subscribers see first.",
     "Pick its markets and set your fees. Everything else starts from sensible defaults.",
     editingExisting
@@ -435,7 +450,11 @@ export function Wizard({ farmId }: { farmId?: string }) {
             <X size={15} />
           </Link>
           <strong>{editingExisting ? "Edit DTF" : "New DTF"}</strong>
-          {farm && <span>· {typeName[farm.type]}</span>}
+          {farm && (() => {
+            // Strategy tab and template, e.g. "Staking · SOL Liquid Staking"; the engine name for anything unmapped.
+            const at = optionForFarm(farm);
+            return <span>· {at ? `${at.category.title} · ${at.option.title}` : typeName[farm.type]}</span>;
+          })()}
         </div>
         <div className="wizard-bar-actions">
           <span className="save-status">
@@ -472,41 +491,83 @@ export function Wizard({ farmId }: { farmId?: string }) {
       </div>
       {step === 0 && (
         <div className={`strategy-selection-stage ${type ? "has-selection" : ""}`}>
-          {/* Card grid, three per row: network, graphic, name, what it does. */}
-          <div className="family-grid creation-families">
-            {families.map((f) => (
+          {/* Strategies as tabs; each tab lists its templates as cards. */}
+          <div className="strategy-chips" role="tablist" aria-label="Strategies">
+            {STRATEGY_CATEGORIES.map((c) => (
               <button
-                key={f.type}
+                key={c.id}
                 type="button"
-                aria-pressed={type === f.type}
-                className={`family-card ${f.type.toLowerCase()} ${type === f.type ? "selected" : ""}`}
-                onClick={() => chooseType(f.type)}
+                role="tab"
+                id={`strategy-tab-${c.id}`}
+                aria-selected={category === c.id}
+                aria-controls="strategy-panel"
+                tabIndex={category === c.id ? 0 : -1}
+                className={`strategy-chip ${c.id.toLowerCase()} ${category === c.id ? "active" : ""}`}
+                onClick={() => setCategory(c.id)}
+                onKeyDown={(event) => {
+                  const i = STRATEGY_CATEGORIES.findIndex((x) => x.id === category);
+                  const n = STRATEGY_CATEGORIES.length;
+                  const to = event.key === "ArrowRight" ? (i + 1) % n : event.key === "ArrowLeft" ? (i - 1 + n) % n : event.key === "Home" ? 0 : event.key === "End" ? n - 1 : -1;
+                  if (to < 0) return;
+                  event.preventDefault();
+                  const id = STRATEGY_CATEGORIES[to].id;
+                  setCategory(id);
+                  document.getElementById(`strategy-tab-${id}`)?.focus();
+                }}
               >
-                <div className="card-top">
-                  <span className="family-meta">
-                    <span className="family-network">
-                      <NetworkIcon network={f.network} size={16} />
-                      {f.network}
-                    </span>
-                    {f.type === "SUPER" && <span className="family-network">+ Hyperliquid</span>}
-                    {f.type === "DEGEN" && (
-                      <span className="family-risk">
-                        <WarningOctagon size={12} weight="fill" aria-hidden="true" /> High risk
-                      </span>
-                    )}
-                  </span>
-                  <span className="selection-dot" aria-hidden="true">
-                    {type === f.type && <Check size={13} />}
-                  </span>
-                </div>
-                <div className="family-illustration strategy-card-detail">
-                  <StrategyGraphic type={f.type} />
-                </div>
-                <h2>{f.title}</h2>
-                <p className="strategy-card-detail">{f.description}</p>
+                <span className="strategy-chip-icon" aria-hidden="true">{CATEGORY_ICONS[c.id]}</span>
+                <span className="strategy-chip-label">{c.title}</span>
+                <span className="strategy-tab-count" aria-label={`${c.options.length} templates`}>{c.options.length}</span>
               </button>
             ))}
           </div>
+          {(() => {
+            const active = STRATEGY_CATEGORIES.find((c) => c.id === category)!;
+            const picked = farm ? optionForFarm(farm)?.option.templateId : undefined;
+            return (
+              <div role="tabpanel" id="strategy-panel" aria-labelledby={`strategy-tab-${active.id}`}>
+                <p className="strategy-tab-intro">{active.description}</p>
+                <div className="family-grid creation-families">
+                  {active.options.map((o) => {
+                    const oType = optionType(o);
+                    const selected = picked === o.templateId;
+                    return (
+                      <button
+                        key={o.templateId}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`family-card ${oType.toLowerCase()} ${selected ? "selected" : ""}`}
+                        onClick={() => chooseTemplate(o.templateId)}
+                      >
+                        <div className="card-top">
+                          <span className="family-meta">
+                            <span className="family-network">
+                              <NetworkIcon network={o.network} size={16} />
+                              {o.network}
+                            </span>
+                            {oType === "SUPER" && <span className="family-network">+ Hyperliquid</span>}
+                            {o.highRisk && (
+                              <span className="family-risk">
+                                <WarningOctagon size={12} weight="fill" aria-hidden="true" /> High risk
+                              </span>
+                            )}
+                          </span>
+                          <span className="selection-dot" aria-hidden="true">
+                            {selected && <Check size={13} />}
+                          </span>
+                        </div>
+                        <div className="family-illustration strategy-card-detail">
+                          <StrategyGraphic type={oType} flow={o.flow} />
+                        </div>
+                        <h2>{o.title}</h2>
+                        <p className="strategy-card-detail">{o.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
           {type === "DEGEN" && <DegenRiskAlert />}
         </div>
       )}

@@ -357,9 +357,15 @@ export function DtfCard({ dtf, perf, now, holding, onDeposit }: { dtf: PublicDtf
         <div><dt><LabelTip label="Subscribers">People who have put money into this DTF.</LabelTip></dt><dd>{formatCount(dtf.lps)}</dd></div>
       </dl>
       {onDeposit && (
-        <button type="button" className="button primary dtf-quick-deposit" onClick={onDeposit} aria-label={`Deposit into ${dtf.name}`}>
-          Deposit
-        </button>
+        dtf.depositPause ? (
+          <button type="button" className="button dtf-quick-deposit" disabled aria-label={`Deposits paused for ${dtf.name}`} title={`Deposits paused: ${dtf.depositPause.reason}`}>
+            Deposits paused
+          </button>
+        ) : (
+          <button type="button" className="button primary dtf-quick-deposit" onClick={onDeposit} aria-label={`Deposit into ${dtf.name}`}>
+            Deposit
+          </button>
+        )
       )}
     </article>
   );
@@ -421,6 +427,11 @@ function DtfTable({ dtfs, perf, colSort, onSort, onDeposit }: { dtfs: PublicDtf[
                 </td>
                 <td className="numeric">{formatPct(dtf.targetApr)}</td>
                 <td className="dtf-row-actions">
+                  {dtf.depositPause ? (
+                    <button type="button" className="button small dtf-quick-deposit" disabled aria-label={`Deposits paused for ${dtf.name}`} title={`Deposits paused: ${dtf.depositPause.reason}`} onClick={(event) => event.stopPropagation()}>
+                      Paused
+                    </button>
+                  ) : (
                   <button
                     type="button"
                     className="button small primary dtf-quick-deposit"
@@ -432,6 +443,7 @@ function DtfTable({ dtfs, perf, colSort, onSort, onDeposit }: { dtfs: PublicDtf[
                   >
                     Deposit
                   </button>
+                  )}
                 </td>
               </tr>
             );

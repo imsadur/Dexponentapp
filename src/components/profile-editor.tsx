@@ -31,7 +31,7 @@ const docIds = (farm: Farm) => new Set((farm.documents ?? []).map((d) => d.id).f
 const videoIds = (farm: Farm) => new Set((farm.videos ?? []).filter((v) => v.file).map((v) => v.id));
 const sameVideos = (a: Farm, b: Farm) => JSON.stringify(a.videos ?? []) === JSON.stringify(b.videos ?? []);
 
-function ProfileEditor({ farm, onClose }: { farm: Farm; onClose: () => void }) {
+export function ProfileEditor({ farm, onClose }: { farm: Farm; onClose: () => void }) {
   const app = useApp();
   const [draft, setDraft] = useState<Farm>(farm);
   const [errors, setErrors] = useState<Record<string, string>>({});

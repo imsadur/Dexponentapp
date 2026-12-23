@@ -215,7 +215,37 @@ const GRAPHICS: Record<StrategyType, () => React.ReactElement> = {
   SUPER: SuperGraphic,
 };
 
-export function StrategyGraphic({ type }: { type: StrategyType }) {
+/** A template's own flow: its inputs feed one DTF, with a chip naming what it earns. */
+function FlowGraphic({ inputs, chip }: { inputs: string[]; chip: string }) {
+  const hub = { x: 226, y: 60 };
+  const gap = inputs.length > 2 ? 36 : 44;
+  const top = hub.y - ((inputs.length - 1) * gap) / 2;
+  const tones = ["accent", "purple", "warning"] as const;
+  return (
+    <Frame>
+      {inputs.map((label, i) => {
+        const y = top + i * gap;
+        const tone = tones[i % tones.length];
+        return (
+          <g key={label}>
+            <path d={`M44 ${y} C 120 ${y}, 150 ${hub.y}, ${hub.x - 30} ${hub.y}`} className="sg-flow" />
+            <circle cx="32" cy={y} r="11" className={`sg-node sg-stroke-${tone}`} />
+            <circle cx="32" cy={y} r="4" className={`sg-fill-${tone}`} />
+            <text x="50" y={y - 6} className="sg-label">{label}</text>
+          </g>
+        );
+      })}
+      <circle cx={hub.x} cy={hub.y} r="36" className="sg-halo" />
+      <circle cx={hub.x} cy={hub.y} r="28" className="sg-node sg-stroke-accent sg-strong" />
+      <text x={hub.x} y={hub.y - 2} textAnchor="middle" className="sg-hub">Your</text>
+      <text x={hub.x} y={hub.y + 12} textAnchor="middle" className="sg-hub">DTF</text>
+      <Chip x={hub.x} y={112} text={chip} tone="accent" w={Math.max(64, chip.length * 6.4 + 20)} />
+    </Frame>
+  );
+}
+
+export function StrategyGraphic({ type, flow }: { type: StrategyType; flow?: { inputs: string[]; chip: string } }) {
+  if (flow) return <FlowGraphic inputs={flow.inputs} chip={flow.chip} />;
   const Graphic = GRAPHICS[type];
   return <Graphic />;
 }

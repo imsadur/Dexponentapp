@@ -11681,3 +11681,107 @@ dialog .wallet-modal-actions .button {
   .allocation-panel .allocation-donut { grid-row: auto; justify-self: center; margin: 0 auto 8px; }
   .allocation-panel .allocation-legend, .allocation-panel .allocation-note { grid-column: 1; }
 }
+
+/* Create DTF step 1: strategies as tabs, templates as cards under them. */
+.strategy-tabs { margin-bottom: 14px; }
+.strategy-tabs button { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.strategy-tabs button:hover { color: var(--text-primary); }
+.strategy-tabs button.active { color: var(--text-primary); border-bottom-color: var(--accent); }
+.strategy-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.strategy-tab-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2, rgba(255,255,255,.06)); color: var(--text-muted); font-size: 11px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.strategy-tabs button.active .strategy-tab-count { background: var(--accent-dim); color: var(--accent); }
+.strategy-tab-intro { margin: 0 0 16px; color: var(--text-muted); font-size: 13px; }
+
+/* Tablet (768–900px): the Create DTF builder is full width, so the menu stays tucked away like on phones. */
+@media (max-width: 900px) {
+  .wizard-shell .sidebar:not(.open) { transform: translateX(-100%); }
+}
+
+/* ───────── Manage menu (DTF header): one primary, one secondary, Share, then "Manage ▾" ───────── */
+.am-wrap { position: relative; }
+.am-trigger { display: inline-flex; align-items: center; gap: 6px; }
+.am-trigger[aria-expanded="true"] .am-caret { transform: rotate(180deg); }
+.am-caret { transition: transform .15s ease; }
+.am-menu { min-width: 260px; }
+.am-menu > a, .am-menu > button { align-items: flex-start; min-height: 0; padding: 9px 10px; }
+.am-menu > a > svg, .am-menu > button > svg { flex: none; margin-top: 2px; }
+.am-text { display: grid; gap: 2px; }
+.am-text > span { font-size: 13px; font-weight: 500; }
+.am-text > small { color: var(--text-muted); font-size: 12px; font-weight: 400; line-height: 1.35; }
+.am-menu > .am-group { margin-top: 7px; position: relative; }
+.am-menu > .am-group::before { content: ""; position: absolute; top: -4px; left: 6px; right: 6px; height: 1px; background: var(--divider, var(--border)); }
+.am-menu > .danger { color: var(--danger); }
+.am-menu > .danger:hover, .am-menu > .danger:focus-visible { background: color-mix(in srgb, var(--danger) 12%, transparent) !important; color: var(--danger) !important; }
+.am-menu > a:hover .am-text small, .am-menu > button:hover .am-text small { color: inherit; opacity: .75; }
+
+/* ───────── Deposits paused: tag, manager banner, pause dialog, subscriber notice ───────── */
+.dp-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 4px; background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.dp-banner { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
+.dp-banner > svg { flex: none; color: var(--warning); }
+.dp-banner > div { flex: 1; min-width: 0; }
+.dp-banner strong { display: block; font-size: 14px; font-weight: 600; }
+.dp-banner p { margin: 2px 0 0; color: var(--text-secondary); font-size: 13px; }
+.dp-banner .button { flex: none; }
+@media (max-width: 600px) { .dp-banner { flex-wrap: wrap; } .dp-banner .button { width: 100%; } }
+.dp-lead { margin: 0 0 16px; color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+.dp-reasons { margin: 0 0 16px; padding: 0; border: 0; }
+.dp-reasons legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 500; }
+.dp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-chips button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--surface-2, rgba(255,255,255,.06)); color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.dp-chips button:hover { color: var(--text-primary); }
+.dp-chips button.active { background: var(--accent-dim); color: var(--accent); font-weight: 500; }
+.dp-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dp-note { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 14px; resize: vertical; }
+.dp-note:focus { outline: none; border-color: var(--accent); }
+.dp-note[aria-invalid="true"] { border-color: var(--danger); }
+.dp-preview-note { display: flex; gap: 8px; margin: 14px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.dp-preview-note svg { flex: none; margin-top: 1px; }
+.dp-notice { display: grid; justify-items: center; gap: 6px; padding: 22px 16px; border-radius: 12px; background: color-mix(in srgb, var(--warning) 8%, transparent); text-align: center; }
+.dp-notice > svg { color: var(--warning); margin-bottom: 4px; }
+.dp-notice strong { font-size: 15px; font-weight: 600; }
+.dp-notice p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.dp-notice-note { display: block; margin-top: 6px; color: var(--text-primary); font-style: italic; }
+.dp-notice .dp-notice-sub { color: var(--text-muted); font-size: 12px; }
+.dp-notice .button { margin-top: 10px; }
+
+/* Phones/tablets: the manager DTF header stays at the top (the subscriber page's reorder rule matched it too). */
+@media (max-width: 960px) {
+  .dtfw > .dtfd-head { order: -1; }
+}
+/* Builder footer: side columns may shrink so the stepper never pushes Next past the edge. */
+.wizard-shell .wizard-footer { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+
+/* Create DTF step 1: strategies as big oval chips with an illustrative icon (replaces the underline tabs). */
+.strategy-chips { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 18px; }
+.strategy-chip {
+  --chip: var(--accent);
+  display: inline-flex; align-items: center; gap: 12px;
+  min-height: 60px; padding: 8px 18px 8px 8px;
+  border: 0; border-radius: 999px;
+  background: var(--surface); color: var(--text-secondary);
+  font: inherit; font-size: 16px; font-weight: 500; cursor: pointer;
+  transition: background .15s ease, color .15s ease, transform .15s ease;
+}
+.strategy-chip.staking { --chip: var(--accent); }
+.strategy-chip.trading { --chip: var(--purple); }
+.strategy-chip.lending { --chip: var(--pink); }
+.strategy-chip.custom { --chip: var(--warning); }
+.strategy-chip-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%;
+  background: color-mix(in srgb, var(--chip) 14%, transparent); color: var(--chip);
+  transition: background .15s ease, color .15s ease;
+}
+.strategy-chip:hover { color: var(--text-primary); background: var(--surface-elevated); }
+.strategy-chip.active { background: color-mix(in srgb, var(--chip) 14%, var(--surface)); color: var(--text-primary); font-weight: 600; }
+.strategy-chip.active .strategy-chip-icon { background: var(--chip); color: var(--background); }
+.strategy-chip .strategy-tab-count { margin-left: 2px; }
+.strategy-chip.active .strategy-tab-count { background: color-mix(in srgb, var(--chip) 22%, transparent); color: var(--chip); }
+.strategy-chip:focus-visible { outline: 2px solid var(--chip); outline-offset: 3px; }
+.strategy-chip:active { transform: scale(.98); }
+@media (max-width: 640px) {
+  .strategy-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .strategy-chip { min-height: 52px; padding: 6px 12px 6px 6px; gap: 10px; font-size: 14px; }
+  .strategy-chip-icon { width: 38px; height: 38px; }
+  .strategy-chip .strategy-tab-count { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .strategy-chip, .strategy-chip-icon { transition: none; } .strategy-chip:active { transform: none; } }

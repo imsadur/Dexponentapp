@@ -16,6 +16,9 @@ import {
   MagnifyingGlass,
   RocketLaunch,
   Info,
+  PauseCircle,
+  PencilSimple,
+  PlayCircle,
   Shield,
   SlidersHorizontal,
   Warning,
@@ -45,7 +48,10 @@ import {
 } from "@/domain/dtf-workspace";
 import { DocIcon, docExt } from "./doc-icons";
 import { KeyStatsRow } from "./key-stats";
-import { EditProfileButton } from "./profile-editor";
+import { ProfileEditor } from "./profile-editor";
+import { ActionMenu, type ActionMenuItem } from "./action-menu";
+import { DepositsPausedBanner, PauseDepositsDialog } from "./deposit-pause-ui";
+import { canControlDeposits, depositPause, resumeDeposits } from "@/domain/deposit-pause";
 import { RichTextView } from "./rich-text";
 import { thesisOf } from "@/domain/thesis";
 import { DtfWithdrawals, DtfWithdrawalsPreview } from "./withdrawal-ui";
@@ -84,16 +90,48 @@ function useCopy() {
 
 /* ------------------------------- Header ------------------------------- */
 
-export function DtfHeader({ farm, status, actions }: { farm: Farm; status: ReactNode; actions: ReactNode }) {
+/**
+ * Manager DTF header. At most two visible actions (secondary, then primary on the right), a Share icon, and a
+ * "Manage" menu for everything used less often: edit the profile, pause or reopen deposits, then the
+ * caller's extra operations (rebalance, bridge, ...) and anything destructive (liquidate) last.
+ */
+export function DtfHeader({
+  farm,
+  status,
+  primary,
+  secondary,
+  menuItems = [],
+  canManage = true,
+}: {
+  farm: Farm;
+  status: ReactNode;
+  primary?: ReactNode;
+  secondary?: ReactNode;
+  menuItems?: ActionMenuItem[];
+  /** False when signed out: the page stays viewable, but the Manage menu needs an account. */
+  canManage?: boolean;
+}) {
   const app = useApp();
+  const [dialog, setDialog] = useState<"edit" | "pause" | null>(null);
+  const pause = depositPause(farm.values);
   const [now] = useState(() => Date.now());
   const dtf = useMemo(() => dtfFromFarm(farm, app.profile.name), [farm, app.profile.name]);
   const nav = useMemo(() => (farm.source === "local" ? null : dtfStats(dtf, now).nav), [farm.source, dtf, now]);
   const networks = parseNetworks(farm.values.launchNetworks, farm.network);
   const local = farm.source === "local";
   const base = String(farm.values.asset || "USDC");
+  function reopen() {
+    try {
+      app.saveFarm(resumeDeposits(farm));
+      app.toast("Deposits reopened (preview). No transaction was sent.");
+    } catch (e) {
+      app.toast(e instanceof Error ? e.message : "Couldn't reopen deposits. Try again.");
+    }
+  }
   return (
     <header className="dtfd-head dtfw-head">
+      {dialog === "edit" && <ProfileEditor farm={farm} onClose={() => setDialog(null)} />}
+      {dialog === "pause" && <PauseDepositsDialog farm={farm} onClose={() => setDialog(null)} />}
       <div className="dtfd-title">
         <DtfLogo dtf={dtf} size="lg" />
         <div>
@@ -107,13 +145,30 @@ export function DtfHeader({ farm, status, actions }: { farm: Farm; status: React
               </span>
             ))}
             {status}
+            {pause && <span className="dp-tag">Deposits paused</span>}
           </div>
         </div>
         <div className="dtfw-actions">
-          {/* Live DTFs: only the profile (logo, thesis, documents) can still change. */}
-          {!local && <EditProfileButton farm={farm} />}
-          {actions}
           {!local && (farm.values.visibility === "Private" ? <PrivateShareButton farm={farm} /> : <ShareMenu title={farm.name || "DTF"} href={strategyHref(farm.id)} />)}
+          {!local && canManage && (
+            <ActionMenu
+              ariaLabel={`Manage ${farm.name || "DTF"}`}
+              items={[
+                // Live DTFs: only the profile (logo, thesis, documents) can still change.
+                { key: "edit", label: "Edit DTF", hint: "Logo, thesis, files and videos", icon: <PencilSimple size={16} aria-hidden="true" />, onSelect: () => setDialog("edit") },
+                ...(canControlDeposits(farm)
+                  ? [
+                      pause
+                        ? { key: "deposits", label: "Reopen deposits", hint: `Paused · ${pause.reason}`, icon: <PlayCircle size={16} aria-hidden="true" />, onSelect: reopen }
+                        : { key: "deposits", label: "Pause deposits", hint: "Stop new money; withdrawals stay open", icon: <PauseCircle size={16} aria-hidden="true" />, onSelect: () => setDialog("pause") },
+                    ]
+                  : []),
+                ...menuItems.map((item, i) => (i === 0 ? { ...item, group: true } : item)),
+              ]}
+            />
+          )}
+          {secondary}
+          {primary}
         </div>
       </div>
       {!local && (
@@ -168,6 +223,7 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
     return <EmptyState title="Performance begins after deployment" description="This DTF isn't deployed yet, so it holds no assets and has no activity." />;
   return (
     <div className="dtfw-overview">
+      <DepositsPausedBanner farm={farm} />
       {/* Withdrawal requests first: they have deadlines. */}
       <DtfWithdrawalsPreview dtf={dtf} onViewAll={() => onTab("Withdrawals")} />
       <ManagerStakeCard farm={farm} />

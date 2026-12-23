@@ -100,6 +100,10 @@ export const PROTOCOL_NETWORKS: Record<string, { chain: string; networks: string
   Raydium: { chain: "Solana", networks: ["Solana"] },
   Meteora: { chain: "Solana", networks: ["Solana"] },
   "pump.fun": { chain: "Solana", networks: ["Solana"] },
+  Lido: { chain: "Base", networks: ["Base"] },
+  Coinbase: { chain: "Base", networks: ["Base"] },
+  Jito: { chain: "Solana", networks: ["Solana"] },
+  Marinade: { chain: "Solana", networks: ["Solana"] },
 };
 
 export const NETWORK_INFO: Record<string, { sub: string }> = {

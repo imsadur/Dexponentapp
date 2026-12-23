@@ -167,6 +167,7 @@ import { chainFor } from "@/domain/uniswap";
 import { farmBridgeHref, farmSwapHref } from "@/domain/routes";
 import { applyRebalance, venueOf } from "@/domain/swap";
 import { PreviewScenarioBar } from "./preview-scenarios";
+import type { ActionMenuItem } from "./action-menu";
 import { ActivityTab, AssetsTab, DetailsTab, DTF_TABS, DtfHeader, DtfStats, OverviewTab, TransactionsTab, WithdrawalsTab, type DtfTab } from "./manage-dtf";
 import { FeesTab } from "./manage-fees";
 import { type AttentionAction, type LedgerKind } from "@/domain/dtf-workspace";
@@ -1871,45 +1872,50 @@ function FarmDetail({ id, tab }: { id: string; tab?: string; enhanced: boolean }
   }
   // Signed out: the page stays viewable, but every action needs an account.
   const signedOut = app.ready && !app.session;
-  const actions = local ? (
-    <Link className="button primary" href={`/app/farms/new?draft=${id}`}>Continue setup <ArrowRight size={15} /></Link>
-  ) : !live ? null : signedOut ? (
-    <Link className="button primary" href={signInHref()}>
-      <SignIn size={16} /> {farm.type === "INDEX" ? "Login to manage" : "Login to trade"}
-    </Link>
-  ) : farm.type === "INDEX" ? (
-    <>
-      <button className="button" onClick={() => setAction("Liquidate")}><CurrencyCircleDollar size={16} /> Liquidate</button>
-      {/* Index DTFs don't rebalance: the manager swaps, inside each asset's indicative allocation. */}
-      <Link className="button primary" href={farmSwapHref(id, { side: "swap" })}><ArrowsLeftRight size={16} /> Swap</Link>
-    </>
-  ) : farm.type === "SUPER" ? (
-    // Super DTFs: every action the manager turned on at creation.
-    <>
-      {hasFeature(farm, "rebalance") && <button className="button" onClick={() => setAction("Rebalance")}><ArrowsClockwise size={16} /> Rebalance</button>}
-      {hasFeature(farm, "perps") && <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge</Link>}
-      {hasFeature(farm, "swap") && <Link className={`button ${hasFeature(farm, "perps") ? "" : "primary"}`} href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Swap</Link>}
-      {hasFeature(farm, "perps") && <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade perps</Link>}
-    </>
-  ) : farm.type === "REBALANCED" ? (
-    // Rebalanced DTFs: swap freely between supported tokens, then rebalance back to the indicative allocation.
-    <>
-      <button className="button" onClick={() => setAction("Rebalance")}><ArrowsClockwise size={16} /> Rebalance</button>
-      <Link className="button primary" href={farmSwapHref(id, { side: "swap" })}><ArrowsLeftRight size={16} /> Swap</Link>
-    </>
-  ) : farm.type === "SPOT" || farm.type === "DEGEN" ? (
-    // Degen DTFs only swap: Trade opens the swap page (Buy / Sell / Swap).
-    <Link className="button primary" href={farmSwapHref(id)}><ArrowsLeftRight size={16} /> Trade</Link>
-  ) : (
-    <>
-      <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge assets</Link>
-      <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade</Link>
-    </>
+  // Header actions: one primary (the DTF's main way to operate), at most one secondary, the rest in "Manage".
+  const swapLink = (primary: boolean, label = "Swap") => (
+    <Link className={`button ${primary ? "primary" : ""}`} href={farmSwapHref(id, farm.type === "SUPER" ? undefined : { side: "swap" })}><ArrowsLeftRight size={16} /> {label}</Link>
   );
+  const rebalanceItem: ActionMenuItem = { key: "rebalance", label: "Rebalance", hint: "Trade back to the target weights", icon: <ArrowsClockwise size={16} aria-hidden="true" />, onSelect: () => setAction("Rebalance") };
+  const bridgeItem: ActionMenuItem = { key: "bridge", label: "Bridge assets", hint: "Move margin to the perp venue", icon: <Bridge size={16} aria-hidden="true" />, href: farmBridgeHref(id) };
+  const liquidateItem: ActionMenuItem = { key: "liquidate", label: "Liquidate", hint: "Sell every holding to the base token", icon: <CurrencyCircleDollar size={16} aria-hidden="true" />, danger: true, onSelect: () => setAction("Liquidate") };
+  let primary: React.ReactNode = null;
+  let secondary: React.ReactNode = null;
+  let menuItems: ActionMenuItem[] = [];
+  if (local) {
+    primary = <Link className="button primary" href={`/app/farms/new?draft=${id}`}>Continue setup <ArrowRight size={15} /></Link>;
+  } else if (live && signedOut) {
+    primary = (
+      <Link className="button primary" href={signInHref()}>
+        <SignIn size={16} /> {farm.type === "INDEX" ? "Login to manage" : "Login to trade"}
+      </Link>
+    );
+  } else if (live && farm.type === "INDEX") {
+    // Index DTFs don't rebalance: the manager swaps, inside each asset's indicative allocation.
+    primary = swapLink(true);
+    menuItems = [liquidateItem];
+  } else if (live && farm.type === "SUPER") {
+    // Super DTFs: every action the manager turned on at creation. Perps lead when they're on.
+    const perps = hasFeature(farm, "perps");
+    const swap = hasFeature(farm, "swap");
+    if (perps) primary = <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade perps</Link>;
+    if (swap) (perps ? (secondary = swapLink(false)) : (primary = swapLink(true)));
+    menuItems = [...(hasFeature(farm, "rebalance") ? [rebalanceItem] : []), ...(perps ? [bridgeItem] : [])];
+  } else if (live && farm.type === "REBALANCED") {
+    // Rebalanced DTFs: swap freely between supported tokens, then rebalance back to the indicative allocation.
+    primary = swapLink(true);
+    secondary = <button className="button" onClick={() => setAction("Rebalance")}><ArrowsClockwise size={16} /> Rebalance</button>;
+  } else if (live && (farm.type === "SPOT" || farm.type === "DEGEN")) {
+    // Degen DTFs only swap: Trade opens the swap page (Buy / Sell / Swap).
+    primary = swapLink(true, "Trade");
+  } else if (live) {
+    primary = <Link className="button primary" href={farmTradeHref(id)}><TrendUp size={16} /> Trade</Link>;
+    secondary = <Link className="button" href={farmBridgeHref(id)}><Bridge size={16} /> Bridge assets</Link>;
+  }
   return (
     <div className="dtfw">
       {/* A deployed DTF's configuration is fixed: no edit, pause or archive. Managers operate inside it. */}
-      <DtfHeader farm={farm} status={<Badge tone={statusTone[farm.status] ?? "amber"}>{statusLabel(farm.status)}</Badge>} actions={actions} />
+      <DtfHeader farm={farm} status={<Badge tone={statusTone[farm.status] ?? "amber"}>{statusLabel(farm.status)}</Badge>} primary={primary} secondary={secondary} menuItems={menuItems} canManage={!signedOut} />
       <DtfStats farm={farm} />
       {local && <Notice>This DTF is not deployed yet. It holds no assets and has no performance.</Notice>}
       <div className="tabs detail-tabs dtfw-tabs" role="tablist" aria-label="DTF sections">
