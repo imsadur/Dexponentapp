@@ -1,5 +1,4 @@
 "use client";
-import { ArrowsDownUp, Bridge, ClockCountdown } from "@phosphor-icons/react";
 import { useState, type KeyboardEvent } from "react";
 import { BridgeCard } from "./bridge-card";
 import { isPreviewWallet, useApp } from "./provider";
@@ -9,10 +8,10 @@ import { WalletSwap } from "./wallet-swap";
 /** Swap, TWAP and Bridge from the user's own wallet: one page, three tabs, providers on the right. */
 
 export type HubTab = "swap" | "twap" | "bridge";
-const TABS: { id: HubTab; label: string; icon: typeof ArrowsDownUp; hint: string }[] = [
-  { id: "swap", label: "Swap", icon: ArrowsDownUp, hint: "Trade now at the best price" },
-  { id: "twap", label: "TWAP", icon: ClockCountdown, hint: "Buy or sell over time" },
-  { id: "bridge", label: "Bridge", icon: Bridge, hint: "Move tokens between networks" },
+const TABS: { id: HubTab; label: string; hint: string }[] = [
+  { id: "swap", label: "Swap", hint: "Trade now at the best price" },
+  { id: "twap", label: "TWAP", hint: "Buy or sell over time" },
+  { id: "bridge", label: "Bridge", hint: "Move tokens between networks" },
 ];
 
 export const isHubTab = (v: string | null): v is HubTab => v === "swap" || v === "twap" || v === "bridge";
@@ -55,7 +54,7 @@ export function SwapHub({ initialTab = "swap" }: { initialTab?: HubTab }) {
               title={t.hint}
               onClick={() => select(t.id)}
             >
-              <t.icon size={16} weight={tab === t.id ? "bold" : "regular"} aria-hidden="true" /> {t.label}
+              {t.label}
             </button>
           ))}
         </div>

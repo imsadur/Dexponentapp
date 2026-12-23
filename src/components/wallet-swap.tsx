@@ -409,7 +409,7 @@ export function WalletSwap() {
               <ArrowLeft size={16} /> Swap history
             </button>
           ) : (
-            <NetworkPicker chain={chain} unsupported={unsupported} disabled={!connected || busy} onPick={switchChain} />
+            <h2 className="swap-card-title">Swap</h2>
           )}
           <span className="swap-card-actions">
             {signedIn && connected && (
@@ -464,7 +464,10 @@ export function WalletSwap() {
 
             <div className={`swap-box sell ${amountIn ? "focus" : ""} ${insufficient || invalidAmount ? "invalid" : ""}`}>
               <div className="swap-box-top">
-                <label htmlFor="wallet-swap-sell">You pay</label>
+                <span className="sx-box-chain">
+                  <label htmlFor="wallet-swap-sell">From</label>
+                  <NetworkPicker chain={chain} unsupported={unsupported} disabled={!connected || busy} onPick={switchChain} />
+                </span>
                 {connected && !unsupported && (
                   <span className="swap-balance">
                     <Wallet size={14} aria-hidden="true" /> {balancesLoading ? "…" : formatUnits(balanceIn, from.decimals)} {from.symbol}
@@ -499,7 +502,7 @@ export function WalletSwap() {
 
             <div className="swap-box buy">
               <div className="swap-box-top">
-                <span>You receive (estimated)</span>
+                <span className="sx-box-chain">To <span className="sx-chain-static"><NetworkIcon network={chain.name} size={18} /> {unsupported ? "Unsupported network" : chain.name}</span></span>
                 {connected && !unsupported && (
                   <span className="swap-balance">
                     <Wallet size={14} aria-hidden="true" /> {balancesLoading ? "…" : formatUnits(balanceOut, to.decimals)} {to.symbol}
@@ -622,8 +625,6 @@ export function WalletSwap() {
               onDetails={(r) => setRouteOpen(r.id)}
               limit={6}
               rich
-              from={from.symbol}
-              amountIn={unitsIn}
             />
           ) : wrap ? (
             <AsideState title="No route needed">{from.symbol} and {to.symbol} are the same asset, so this goes through the WETH contract at 1:1.</AsideState>

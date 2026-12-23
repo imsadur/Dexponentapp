@@ -64,7 +64,7 @@ export function MyActivityPage({ network }: { network: string }) {
   if (app.ready && !app.wallet)
     return (
       <>
-        <PageHeading title="My activity" description="Your posts, theses and transactions across every DTF." />
+        <PageHeading title="My activity" />
         <WalletGate title="Connect your wallet to see your activity" body="Your posts and transactions follow the wallet you deposit with." secondary={{ label: "Explore DTFs", href: "/app/strategies/" }} />
       </>
     );
@@ -91,7 +91,6 @@ export function MyActivityPage({ network }: { network: string }) {
     <div className="ma-page">
       <PageHeading
         title="My activity"
-        description="Your posts, theses and transactions across every DTF."
         action={
           <Link className="button" href="/app/positions/?view=lp">
             Positions

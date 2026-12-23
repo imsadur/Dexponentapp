@@ -402,11 +402,10 @@ export function DesignSystemPage() {
               <p className="ds-note">{FONT_LIMITS.note}</p>
             </div>
 
-            <Example title="Page header" code={`<PageHeading title="Explore DTFs" description="Find a DTF that matches your strategy and risk." action={<button className="button primary"><Plus size={16} /> Create DTF</button>} />`} note="Title clamp(20px, 2vw, 32px)/600 · subtitle 16px/400 --text-secondary · one primary action on the right.">
+            <Example title="Page header" code={`<PageHeading title="Explore DTFs" action={<button className="button primary"><Plus size={16} /> Create DTF</button>} />`} note="Title clamp(20px, 2vw, 32px)/600 · no subtitle · one primary action on the right.">
               <div className="ds-spec-header">
                 <div className="page-heading ds-ph">
                   <h1>Explore DTFs</h1>
-                  <p>Find a DTF that matches your strategy and risk.</p>
                 </div>
                 <button className="button primary"><Plus size={16} /> Create DTF</button>
               </div>

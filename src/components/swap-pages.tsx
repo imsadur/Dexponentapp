@@ -426,8 +426,6 @@ function SpotSwapCard({ farmId, openSide = null, openAsset = null }: { farmId: s
             onDetails={setRouteOpen}
             limit={6}
             rich
-            from={from}
-            amountIn={amountIn}
           />
         ) : (
           <SwapBanner

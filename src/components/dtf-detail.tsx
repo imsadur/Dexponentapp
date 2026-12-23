@@ -1,8 +1,6 @@
 "use client";
 import {
-  ArrowDown,
   ArrowSquareOut,
-  ArrowUp,
   CaretDown,
   CaretRight,
   Copy,
@@ -266,6 +264,20 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
   const farm = dtf.farmId ? app.myFarms.find((f) => f.id === dtf.farmId && isManagedFarm(f)) : undefined;
   const lp = useMemo(() => lpRow(dtf, portfolio, now, managedIds), [dtf, portfolio, now, managedIds]);
   const isLP = connected && (Boolean(portfolio.positions[dtf.id]) || lp.entries.length > 0 || myRequests.length > 0);
+  /** The subscriber's fee terms: the position card shows only a pending offer; the Fees tab shows the rest. */
+  const feeTerms = (variant: "offer" | "full") =>
+    portfolio.positions[dtf.id] ? (
+      <PositionFeeDetails
+        variant={variant}
+        dtf={dtf}
+        position={portfolio.positions[dtf.id]}
+        wallet={wallet ?? null}
+        value={lp.value}
+        deposited={lp.deposited}
+        pnl={lp.totalPnl ?? 0}
+        firstDepositAt={portfolio.ledger.find((e) => e.dtfId === dtf.id && e.kind === "deposit")?.at ?? null}
+      />
+    ) : null;
   const [params, setParams] = useState<{ view: Panel | null; action: Mode | null }>({ view: null, action: null });
   useEffect(() => setParams(readParams()), []);
 
@@ -369,7 +381,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
                 />
               ),
               transactions: () => <TransactionsPanel dtf={dtf} now={now} />,
-              fees: () => <FeesAndCharges dtf={dtf} />,
+              fees: () => (isLP && portfolio.positions[dtf.id] ? <div className="fx-pair">{feeTerms("full")}<FeesAndCharges dtf={dtf} title="DTF fees" /></div> : <FeesAndCharges dtf={dtf} />),
               documents: () => <DocumentsCard dtf={dtf} />,
               allocation: () => <AllocationSection dtf={dtf} startOpen />,
             }}
@@ -398,19 +410,7 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
                 now={withdrawals.now}
                 onCancel={cancelRequest}
                 onClaim={claimRequests}
-                fees={
-                  portfolio.positions[dtf.id] ? (
-                    <PositionFeeDetails
-                      dtf={dtf}
-                      position={portfolio.positions[dtf.id]}
-                      wallet={wallet ?? null}
-                      value={lp.value}
-                      deposited={lp.deposited}
-                      pnl={lp.totalPnl ?? 0}
-                      firstDepositAt={portfolio.ledger.find((e) => e.dtfId === dtf.id && e.kind === "deposit")?.at ?? null}
-                    />
-                  ) : null
-                }
+                fees={feeTerms("offer")}
               />
             )}
           </div>
@@ -624,7 +624,7 @@ function DocumentRow({ doc, farmId }: { doc: DtfDocument; farmId?: string }) {
   );
 }
 
-/** About the DTF: the generated summary, then the manager's thesis with its Published / Updated timeline. */
+/** About the DTF: the generated summary, then the manager's thesis with the date it was last updated. */
 function DetailsSection({ dtf }: { dtf: PublicDtf }) {
   const app = useApp();
   const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
@@ -636,13 +636,10 @@ function DetailsSection({ dtf }: { dtf: PublicDtf }) {
       {dtf.thesis && (
         <div className="dtfd-thesis" aria-labelledby="dtf-thesis-title">
           <div className="dtfd-thesis-head">
-            <h3 id="dtf-thesis-title">DTF thesis</h3>
-            <ol className="dtfd-timeline" aria-label="Thesis history">
-              {dtf.thesisUpdatedAt && (
-                <li className="latest"><span>Updated</span> <time dateTime={dtf.thesisUpdatedAt}>{formatDate(dtf.thesisUpdatedAt)}</time></li>
-              )}
-              <li className={dtf.thesisUpdatedAt ? "" : "latest"}><span>Published</span> <time dateTime={dtf.launchedAt}>{dateLabel(dtf.launchedAt)}</time></li>
-            </ol>
+            <h3 id="dtf-thesis-title" className="sr-only">DTF thesis</h3>
+            <p className="dtfd-updated">
+              <span>Updated on</span> <time dateTime={dtf.thesisUpdatedAt ?? dtf.launchedAt}>{dtf.thesisUpdatedAt ? formatDate(dtf.thesisUpdatedAt) : dateLabel(dtf.launchedAt)}</time>
+            </p>
           </div>
           <RichTextView
             html={dtf.thesis}
@@ -870,7 +867,7 @@ function DtfTabs({ panels }: { panels: Record<DtfTab, () => ReactNode> }) {
   }
   return (
     <div className="dtfd-main dtfd-tabbed">
-      <div className="dtfd-tabs" role="tablist" aria-label="DTF sections" onKeyDown={onKey}>
+      <div className="tabs detail-tabs dtfw-tabs dtfd-tabs" role="tablist" aria-label="DTF sections" onKeyDown={onKey}>
         {DTF_TABS.map((t) => (
           <button
             key={t.id}
@@ -880,6 +877,7 @@ function DtfTabs({ panels }: { panels: Record<DtfTab, () => ReactNode> }) {
             aria-selected={tab === t.id}
             aria-controls={`${id}-panel`}
             tabIndex={tab === t.id ? 0 : -1}
+            className={tab === t.id ? "active" : ""}
             onClick={() => select(t.id)}
           >
             {t.label}
@@ -918,10 +916,7 @@ function TransactionsPanel({ dtf, now }: { dtf: PublicDtf; now: number }) {
                   <tr key={item.id}>
                     <td>{activityTime(item.time, now)}</td>
                     <td>
-                      <span className={`dtfd-action ${item.type === "Deposit" ? "in" : "out"}`}>
-                        {item.type === "Deposit" ? <ArrowDown size={13} /> : <ArrowUp size={13} />}
-                        {item.type}
-                      </span>
+                      <span className={`dtfw-kind ${item.type === "Deposit" ? "deposit" : "withdrawal"}`}>{item.type}</span>
                     </td>
                     <td><code aria-label="Subscriber wallet, masked">{maskAddress(item.wallet)}</code></td>
                     <td className="numeric">
@@ -961,7 +956,7 @@ export function PositionCard({
 }: {
   dtf: PublicDtf;
   row: LpRow;
-  /** Fee details for this LP, when known. */
+  /** A pending custom-fee offer for this subscriber, if any. */
   fees?: ReactNode;
   requests?: WithdrawalRequest[];
   now?: number;
@@ -1090,6 +1085,9 @@ function WithdrawSummary({
   const rate = withdrawalQuote(1, fees, kind);
   const asset = dtf.baseAsset;
   const show = valid && quote !== null;
+  // Each fee in USD, rounded to the cent; the last absorbs rounding so they add up to the quoted total.
+  const partUsd = (quote?.parts ?? []).map((p) => Math.round(amount * p.pct) / 100);
+  if (quote && partUsd.length) partUsd[partUsd.length - 1] = Math.round((quote.feeUsd - partUsd.slice(0, -1).reduce((a, b) => a + b, 0)) * 100) / 100;
   return (
     <dl className="dtfd-summary">
       {show && nav !== null && (
@@ -1103,19 +1101,26 @@ function WithdrawSummary({
         </div>
       )}
       {unlocks && <div><dt>Unlocks</dt><dd>{unlockDate(unlocks)}</dd></div>}
-      <div>
-        <dt>
-          <LabelTip label="Fees">
-            {rate ? rate.parts.map((p) => `${p.label} ${formatFeePct(p.pct)}`).join(" + ") + "." : "Fee data unavailable."}
-            {kind === "standard" ? " No instant withdrawal fee on Standard." : ""}
-          </LabelTip>
-        </dt>
-        <dd>{rate === null ? MISSING : show ? `${formatFeePct(quote.feePct)} · ${usdAsToken(quote.feeUsd, asset)}` : formatFeePct(rate.feePct)}</dd>
+      {show && <div><dt>You withdraw</dt><dd>{usdAsToken(amount, asset)}</dd></div>}
+      {rate === null ? (
+        <div><dt>Fees</dt><dd>{MISSING}</dd></div>
+      ) : (
+        rate.parts.map((part, i) => (
+          <div key={part.label} className="dtfd-summary-fee">
+            <dt>{part.label} · {formatFeePct(part.pct)}</dt>
+            <dd>{show ? `− ${usdAsToken(partUsd[i], asset)}` : formatFeePct(part.pct)}</dd>
+          </div>
+        ))
+      )}
+      {kind === "standard" && rate !== null && <div className="dtfd-summary-fee"><dt>Instant withdrawal fee</dt><dd>None on Standard</dd></div>}
+      <div className="dtfd-summary-fee">
+        <dt><LabelTip label="Network fee">Estimated gas to send the withdrawal on {dtf.network}. Paid from the amount you withdraw.</LabelTip></dt>
+        <dd>{show ? `≈ − ${usdAsToken(quote.gasUsd, asset)}` : MISSING}</dd>
       </div>
-      <div>
+      <div className="dtfd-summary-total">
         <dt>
-          <LabelTip label="Approx. you get">
-            After exit, protocol{kind === "instant" ? ", instant withdrawal" : ""} and network fees. The final amount follows the share price when the withdrawal settles.
+          <LabelTip label="You get (estimated)">
+            What&apos;s left after the fees above. The final amount follows the share price when the withdrawal settles, so it can differ slightly.
           </LabelTip>
         </dt>
         <dd aria-live="polite">{show ? `≈ ${usdAsToken(quote.netUsd, asset)}` : MISSING}</dd>

@@ -193,6 +193,9 @@ export function BridgeCard() {
       <div className="sx-grid">
         <div className="sx-main">
           <section className="swap-card" aria-label="Bridge">
+            <div className="swap-card-top">
+              <h2 className="swap-card-title">Bridge</h2>
+            </div>
             <div className={`swap-box sell ${amountIn ? "focus" : ""} ${insufficient ? "invalid" : ""}`}>
               <div className="swap-box-top">
                 <span className="sx-box-chain">From <ChainSelect label="From network" value={fromChainId} options={sources} onChange={(id) => { setFromChainId(id); if (id === toChainId) setToChainId(fromChainId); setProviderId(null); }} /></span>
@@ -273,7 +276,7 @@ export function BridgeCard() {
         <aside className="sx-aside" aria-label="Bridges">
           {amountIn > 0 && !sameChain ? (
             quotes.length ? (
-              <RouteList title="Bridges" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={toSym} onDetails={(q) => setRouteOpen(q.id)} limit={6} sortable rich from={fromSym} amountIn={amountIn} />
+              <RouteList title="Bridges" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={toSym} onDetails={(q) => setRouteOpen(q.id)} limit={6} sortable rich />
             ) : (
               <AsideState title="No bridge for this route">Try another token, or send {fromSym} and receive it as USDC.</AsideState>
             )

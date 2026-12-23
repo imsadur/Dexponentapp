@@ -3,6 +3,10 @@ import test from "node:test";
 import { seedFarms } from "../src/adapters/data";
 import {
   demoDtfCatalogue,
+  activeRangeFilters,
+  dtfReturnOver,
+  filterDtfRanges,
+  NO_RANGE_FILTERS,
   dtfActivity,
   dtfAllocation,
   dtfFromFarm,
@@ -198,4 +202,26 @@ test("DTF market rows: price starts at $1, flows and liquidity are consistent", 
     assert.ok(r.volume24h > 0 && r.spark.length > 1);
     assert.ok(Math.abs(r.change24h - dtfReturn24h(d, now)) < 1e-9);
   }
+});
+
+test("explore sorts rank by NAV, subscribers and period return", () => {
+  const now = Date.UTC(2026, 10, 23, 12);
+  const nav = sortDtfs(demoDtfCatalogue, "nav", now).map((d) => d.tvl);
+  assert.deepEqual(nav, [...nav].sort((a, b) => b - a));
+  const subs = sortDtfs(demoDtfCatalogue, "subscribers", now).map((d) => d.lps);
+  assert.deepEqual(subs, [...subs].sort((a, b) => b - a));
+  const r30 = sortDtfs(demoDtfCatalogue, "ret30d", now).map((d) => dtfReturnOver(d, 720, now));
+  assert.deepEqual(r30, [...r30].sort((a, b) => b - a));
+  const vol = sortDtfs(demoDtfCatalogue, "volume", now).map((d) => dtfMarketRow(d, now).volume24h);
+  assert.deepEqual(vol, [...vol].sort((a, b) => b - a));
+});
+
+test("range filters narrow by subscribers, risk and price per share", () => {
+  const now = Date.UTC(2026, 10, 23, 12);
+  assert.equal(filterDtfRanges(demoDtfCatalogue, NO_RANGE_FILTERS, now).length, demoDtfCatalogue.length);
+  const f = { ...NO_RANGE_FILTERS, minSubscribers: 300, risks: ["MEDIUM" as const] };
+  assert.equal(activeRangeFilters(f), 2);
+  const out = filterDtfRanges(demoDtfCatalogue, f, now);
+  assert.ok(out.length > 0 && out.every((d) => d.lps >= 300 && d.risk === "MEDIUM"));
+  assert.deepEqual(filterDtfRanges(demoDtfCatalogue, { ...NO_RANGE_FILTERS, minPps: 2, maxPps: 1 }, now), []);
 });

@@ -1,15 +1,10 @@
 "use client";
-import { ArrowRight, X } from "@phosphor-icons/react";
-import Link from "next/link";
+import { X } from "@phosphor-icons/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { dtfStats, type PublicDtf } from "@/domain/dtf";
 import { isManagedFarm, lpRow } from "@/domain/positions";
-import { strategyHref } from "@/domain/routes";
-import { HighRiskTag } from "./degen-risk";
 import { TradeCard } from "./dtf-detail";
-import { DtfLogo } from "./dtf-shared";
 import { useApp } from "./provider";
-import { NetworkIcon } from "./ui";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 
 /**
@@ -50,17 +45,7 @@ export function QuickDeposit({ dtf, onClose }: { dtf: PublicDtf; onClose: () => 
       <aside className="side-panel qd-panel" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="side-panel-head qd-head">
           <div className="qd-title">
-            <h2 id={titleId}>Deposit</h2>
-            <p className="qd-into">
-              <DtfLogo dtf={dtf} size="sm" />
-              <span>into <strong>{dtf.name}</strong></span>
-              <span className="dtf-ticker">${dtf.symbol}</span>
-              <span className="qd-network" title={dtf.network}>
-                <NetworkIcon network={dtf.network} size={14} />
-                <span className="sr-only">on {dtf.network}</span>
-              </span>
-              {dtf.type === "DEGEN" && <HighRiskTag />}
-            </p>
+            <h2 id={titleId}>Deposit<span className="sr-only"> into {dtf.name}</span></h2>
           </div>
           <button ref={closeRef} className="icon-button" aria-label="Close deposit" onClick={onClose}>
             <X size={18} />
@@ -79,9 +64,6 @@ export function QuickDeposit({ dtf, onClose }: { dtf: PublicDtf; onClose: () => 
             save={save}
             onRecorded={() => setNow(Date.now())}
           />
-          <Link className="qd-details" href={strategyHref(dtf.id)}>
-            View DTF details <ArrowRight size={14} aria-hidden="true" />
-          </Link>
         </div>
       </aside>
     </div>

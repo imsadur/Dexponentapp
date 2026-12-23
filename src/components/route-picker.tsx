@@ -40,8 +40,6 @@ export function RouteList({
   limit = SHOWN,
   sortable = false,
   rich = false,
-  from,
-  amountIn,
 }: {
   quotes: RouteQuote[];
   selectedId: string | null;
@@ -55,11 +53,8 @@ export function RouteList({
   limit?: number;
   /** Offer Best return / Fastest sorting (quotes with time estimates). */
   sortable?: boolean;
-  /** Full cards for a wide side panel: route path, rate, impact, fees, gas and time on each route. */
+  /** Full cards for a wide side panel: amount, fees, gas and time, with the route path at the bottom. */
   rich?: boolean;
-  /** Input token and amount, for the rate line in rich cards. */
-  from?: string;
-  amountIn?: number;
 }) {
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState<RouteSort>("return");
@@ -94,8 +89,6 @@ export function RouteList({
                 behind={behind}
                 fastest={sortable && fastest?.id === q.id}
                 to={to}
-                from={from}
-                amountIn={amountIn}
                 onSelect={() => onSelect(q.id)}
                 onDetails={() => onDetails(q)}
               />
@@ -159,8 +152,6 @@ function RichRow({
   behind,
   fastest,
   to,
-  from,
-  amountIn,
   onSelect,
   onDetails,
 }: {
@@ -169,68 +160,36 @@ function RichRow({
   behind: number;
   fastest: boolean;
   to: string;
-  from?: string;
-  amountIn?: number;
   onSelect: () => void;
   onDetails: () => void;
 }) {
-  const rate = from && amountIn && amountIn > 0 ? q.amountOut / amountIn : null;
   const venues = new Set(q.legs.map((l) => l.venue)).size;
+  const feeLabel = q.kind === "dex" ? "Pool fee" : q.kind === "bridge" ? "Bridge fee" : "Fees";
   return (
-    <div className={`rq-row rq-card ${on ? "on" : ""}`}>
+    <div className={`rq-card ${on ? "on" : ""}`}>
       <button type="button" role="radio" aria-checked={on} className="rq-pick" onClick={onSelect}>
-        <span className="rq-card-top">
-          <ProviderMark name={q.name} size={36} />
-          <span className="rq-main">
-            <span className="rq-name">
-              {q.name}
-              <em>{KIND_LABEL[q.kind]}</em>
-              {q.best && <b>Best</b>}
-              {fastest && <b className="fast">Fastest</b>}
-            </span>
-            <small title={pathLine(q)}>{venues > 1 ? `Split across ${venues} venues · ` : ""}{pathLine(q)}</small>
-          </span>
-          <span className="rq-out">
-            <strong className="mono">{units(q.amountOut)} {to}</strong>
-            <small>
-              {q.usdOut !== null && <>≈ {usd(q.usdOut)}</>}
-              {behind > 0 && <span className="negative">{q.usdOut !== null ? " · " : ""}−{pct(behind)}</span>}
-            </small>
-          </span>
+        <span className="rq-name">
+          <ProviderMark name={q.name} size={22} />
+          {q.name}
+          {q.best && <b>Best</b>}
+          {fastest && <b className="fast">Fastest</b>}
         </span>
+        <span className="rq-amount">{units(q.amountOut)} {to}</span>
+        <small className="rq-usd">
+          {q.usdOut !== null ? `≈ ${usd(q.usdOut)}` : "Estimated"}
+          {behind > 0 && <span className="negative"> · −{pct(behind)} vs best</span>}
+        </small>
         <dl className="rq-facts">
-          {rate !== null && (
-            <div className="rq-fact-rate">
-              <dt>Rate</dt>
-              {/* Quote the pricier token, so the rate reads "1 ETH = 3,826 USDC", not "1 USDC = 0.00026 ETH". */}
-              <dd>{rate >= 1 || rate === 0 ? `1 ${from} = ${units(rate)} ${to}` : `1 ${to} = ${units(1 / rate)} ${from}`}</dd>
-            </div>
-          )}
-          {q.priceImpact !== null && (
-            <div>
-              <dt>Price impact</dt>
-              <dd className={q.priceImpact > 1 ? "negative" : ""}>{pct(q.priceImpact)}</dd>
-            </div>
-          )}
-          <div>
-            <dt>{q.kind === "dex" ? "Pool fee" : q.kind === "bridge" ? "Bridge fee" : "Fees"}</dt>
-            <dd>{pct(q.feePct)}{q.feeUsd !== null ? ` · ${usd(q.feeUsd)}` : ""}</dd>
-          </div>
-          <div>
-            <dt><GasPump size={12} aria-hidden="true" /> Network</dt>
-            <dd>{q.networkFeeUsd !== null ? usd(q.networkFeeUsd) : "In wallet"}</dd>
-          </div>
-          {q.etaSec !== undefined && (
-            <div>
-              <dt><Timer size={12} aria-hidden="true" /> {q.kind === "twap" ? "Runs for" : "Time"}</dt>
-              <dd>{formatEta(q.etaSec)}</dd>
-            </div>
-          )}
+          <div><dt>{feeLabel}</dt><dd>{pct(q.feePct)}{q.feeUsd !== null ? ` · ${usd(q.feeUsd)}` : ""}</dd></div>
+          <div><dt>Network fee</dt><dd>{q.networkFeeUsd !== null ? usd(q.networkFeeUsd) : "In wallet"}</dd></div>
+          {q.etaSec !== undefined && <div><dt>{q.kind === "twap" ? "Runs for" : "Time"}</dt><dd>{formatEta(q.etaSec)}</dd></div>}
+          {q.priceImpact !== null && q.priceImpact > 1 && <div><dt>Price impact</dt><dd className="negative">{pct(q.priceImpact)}</dd></div>}
         </dl>
-        {q.tags?.length ? <span className="rq-tags">{q.tags.map((t) => <i key={t}>{t}</i>)}</span> : null}
       </button>
-      <button type="button" className="rq-info" aria-label={`Route details for ${q.name}`} title="Route details" onClick={onDetails}>
-        <CaretRight size={16} />
+      <button type="button" className="rq-route" aria-label={`Route details for ${q.name}`} onClick={onDetails}>
+        <span>Route</span>
+        <span className="rq-route-path">{venues > 1 ? `Split across ${venues} venues` : pathLine(q)}</span>
+        <CaretRight size={14} aria-hidden="true" />
       </button>
     </div>
   );
@@ -313,6 +272,13 @@ export function RouteDetail({
         </ol>
 
         <dl className="swap-details rq-costs">
+          {amountIn > 0 && (
+            <div>
+              <dt>Rate</dt>
+              {/* Quote the pricier token, so it reads "1 ETH = 3,826 USDC", not "1 USDC = 0.00026 ETH". */}
+              <dd>{quote.amountOut / amountIn >= 1 ? `1 ${from} = ${units(quote.amountOut / amountIn)} ${to}` : `1 ${to} = ${units(amountIn / quote.amountOut)} ${from}`}</dd>
+            </div>
+          )}
           <div><dt>You receive (est.)</dt><dd>{units(quote.amountOut)} {to}{quote.usdOut !== null ? ` · ${usd(quote.usdOut)}` : ""}</dd></div>
           {slippage !== null && <div><dt>Minimum received ({slippage}% slippage)</dt><dd>{units(minOut)} {to}</dd></div>}
           {quote.priceImpact !== null && <div><dt>Price impact</dt><dd className={quote.priceImpact > 1 ? "negative" : ""}>{pct(quote.priceImpact)}</dd></div>}

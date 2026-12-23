@@ -138,7 +138,7 @@ export function DtfMarket({ network }: { network: string }) {
 
   return (
     <>
-      <PageHeading title="Market" description="DTF token prices, flows and NAV." />
+      <PageHeading title="Market" />
 
       <div className="mkt-top">
         <section className="mkt-card mkt-pulse" aria-labelledby="mkt-pulse-title">

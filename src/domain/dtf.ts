@@ -70,7 +70,10 @@ export type PublicDtf = {
   sharedWith?: string[];
 };
 
-export type DtfSort = "trending" | "top";
+/** Ranking sorts, plus return sorts by period ("top" is the 24H return). */
+export type DtfSort = "trending" | "views" | "nav" | "volume" | "subscribers" | "top" | "ret30d" | "ret6m" | "ret1y" | "retAll";
+export type DtfReturnSort = Extract<DtfSort, "top" | "ret30d" | "ret6m" | "ret1y" | "retAll">;
+export const isReturnSort = (sort: DtfSort): sort is DtfReturnSort => sort === "top" || sort.startsWith("ret");
 
 export const DTF_PAGE_SIZE = 9;
 
@@ -285,11 +288,67 @@ export function filterDtfs(
   );
 }
 
-/** Trending ranks by recent LP interest; Top by 24H return. */
+const RETURN_HOURS: Record<DtfReturnSort, number> = { top: 24, ret30d: 720, ret6m: 4380, ret1y: 8760, retAll: Infinity };
+
+/**
+ * Simulated return (%) over the last `hours`, after fees. A DTF younger than the period, or older than the
+ * simulated history (about 97 days), returns over what it has, so long periods read as "since launch".
+ */
+export function dtfReturnOver(dtf: PublicDtf, hours: number, now = Date.now()) {
+  const history = dtfHistory(dtf, now);
+  const last = history[history.length - 1];
+  const live = history.findIndex((p) => p.live);
+  const start = Math.max(live < 0 ? 0 : live, history.length - 1 - Math.min(hours, history.length - 1));
+  return (last.price / history[start].price - 1) * 100;
+}
+
+/** Simulated profile views over the last 30 days. */
+export function dtfViews(dtf: PublicDtf) {
+  const next = rng(`${dtf.id}:views`);
+  return Math.round(dtf.lps * (8 + dtf.trending / 6) * (0.75 + next() * 0.5));
+}
+
+/** Trending ranks by recent subscriber interest; the rest by views, NAV, 24h volume, subscribers or return. */
 export function sortDtfs(dtfs: PublicDtf[], sort: DtfSort, now = Date.now()) {
+  const by = (score: (d: PublicDtf) => number) => {
+    const scores = new Map(dtfs.map((d) => [d.id, score(d)]));
+    return [...dtfs].sort((a, b) => scores.get(b.id)! - scores.get(a.id)! || b.tvl - a.tvl);
+  };
   if (sort === "trending") return [...dtfs].sort((a, b) => b.trending - a.trending || b.tvl - a.tvl);
-  const returns = new Map(dtfs.map((d) => [d.id, dtfReturn24h(d, now)]));
-  return [...dtfs].sort((a, b) => returns.get(b.id)! - returns.get(a.id)!);
+  if (sort === "views") return by(dtfViews);
+  if (sort === "nav") return by((d) => d.tvl);
+  if (sort === "volume") return by((d) => dtfMarketRow(d, now).volume24h);
+  if (sort === "subscribers") return by((d) => d.lps);
+  if (sort === "top") return by((d) => dtfReturn24h(d, now));
+  return by((d) => dtfReturnOver(d, RETURN_HOURS[sort], now));
+}
+
+/** Optional ranges from the Explore "Filters" panel. Null means no limit. */
+export type DtfRangeFilters = {
+  minPps: number | null;
+  maxPps: number | null;
+  minVolume: number | null;
+  minNav: number | null;
+  minSubscribers: number | null;
+  risks: RiskLevel[];
+};
+export const NO_RANGE_FILTERS: DtfRangeFilters = { minPps: null, maxPps: null, minVolume: null, minNav: null, minSubscribers: null, risks: [] };
+export const activeRangeFilters = (f: DtfRangeFilters) =>
+  [f.minPps, f.maxPps, f.minVolume, f.minNav, f.minSubscribers].filter((v) => v !== null).length + (f.risks.length ? 1 : 0);
+
+export function filterDtfRanges(dtfs: PublicDtf[], f: DtfRangeFilters, now = Date.now()) {
+  if (!activeRangeFilters(f)) return dtfs;
+  return dtfs.filter((d) => {
+    const row = f.minPps !== null || f.maxPps !== null || f.minVolume !== null ? dtfMarketRow(d, now) : null;
+    return (
+      (f.minPps === null || row!.price >= f.minPps) &&
+      (f.maxPps === null || row!.price <= f.maxPps) &&
+      (f.minVolume === null || row!.volume24h >= f.minVolume) &&
+      (f.minNav === null || d.tvl >= f.minNav) &&
+      (f.minSubscribers === null || d.lps >= f.minSubscribers) &&
+      (!f.risks.length || f.risks.includes(d.risk))
+    );
+  });
 }
 
 /** Simulated value traded by the manager since launch (USD). Perpetual DTFs turn capital over fastest. */

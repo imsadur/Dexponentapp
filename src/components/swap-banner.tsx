@@ -51,7 +51,6 @@ export function SwapBanner({ kind, copy }: { kind: BannerKind; copy?: { title: s
           <li key={p}><CheckCircle size={15} weight="fill" aria-hidden="true" /> {p}</li>
         ))}
       </ul>
-      <small className="sx-start">Enter an amount to compare routes</small>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 "use client";
-import { ArrowsDownUp, ClockCountdown, Info, Wallet, X } from "@phosphor-icons/react";
+import { ArrowsDownUp, Info, Wallet, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatEta, type RouteQuote } from "@/domain/route-quotes";
 import { fmtUnits } from "@/domain/swap";
@@ -10,7 +10,7 @@ import { RouteDetail, RouteList } from "./route-picker";
 import { ConnectWalletButton } from "./sign-in-gate";
 import { AsideState, SwapBanner } from "./swap-banner";
 import { TokenSelect } from "./swap-pages";
-import { AssetIcon } from "./ui";
+import { AssetIcon, NetworkIcon } from "./ui";
 import { previewBalances, refPrice, savePreviewBalances, useWalletBalances } from "./use-wallet-balances";
 import { NetworkPicker } from "./wallet-swap";
 
@@ -212,13 +212,16 @@ export function TwapCard() {
         <div className="sx-main">
           <section className="swap-card" aria-label="TWAP order">
             <div className="swap-card-top">
-              <NetworkPicker chain={chain} unsupported={unsupported} disabled={!connected || !preview} onPick={(c) => { setPreviewChainId(c.id); setAmount(""); }} />
-              <span className="sx-card-hint"><ClockCountdown size={15} aria-hidden="true" /> Time-weighted order</span>
+              <h2 className="swap-card-title">TWAP</h2>
+              <span className="sx-card-hint">Buy or sell over time</span>
             </div>
 
             <div className={`swap-box sell ${amountIn ? "focus" : ""} ${insufficient ? "invalid" : ""}`}>
               <div className="swap-box-top">
-                <label htmlFor="twap-sell">Sell in total</label>
+                <span className="sx-box-chain">
+                  <label htmlFor="twap-sell">From</label>
+                  <NetworkPicker chain={chain} unsupported={unsupported} disabled={!connected || !preview} onPick={(c) => { setPreviewChainId(c.id); setAmount(""); }} />
+                </span>
                 {connected && !unsupported && (
                   <span className="swap-balance">
                     <Wallet size={14} aria-hidden="true" /> {loading ? "…" : fmtUnits(balanceUnits)} {from.symbol}
@@ -241,7 +244,7 @@ export function TwapCard() {
             </button>
 
             <div className="swap-box buy">
-              <div className="swap-box-top"><span>Buy (estimated)</span></div>
+              <div className="swap-box-top"><span className="sx-box-chain">To <span className="sx-chain-static"><NetworkIcon network={chain.name} size={18} /> {unsupported ? "Unsupported network" : chain.name}</span></span></div>
               <div className="swap-box-main">
                 <div className="swap-amount">
                   <output aria-live="polite" className={quote ? "" : "empty"}>{quote ? fmtUnits(quote.amountOut) : "0.0"}</output>
@@ -296,7 +299,7 @@ export function TwapCard() {
         <aside className="sx-aside" aria-label="TWAP providers">
           {amountIn > 0 && !same && quotes.length ? (
             <>
-              <RouteList title="Providers" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={to.symbol} onDetails={(q) => setRouteOpen(q.id)} rich from={from.symbol} amountIn={amountIn} />
+              <RouteList title="Providers" quotes={quotes} selectedId={quote?.id ?? null} onSelect={setProviderId} to={to.symbol} onDetails={(q) => setRouteOpen(q.id)} rich />
               {quote && (
                 <section className="sx-compare" aria-label="TWAP compared with one swap">
                   <h3>Why split it?</h3>

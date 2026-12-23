@@ -68,7 +68,6 @@ export function DtfAccess() {
     <div className="access-page">
       <PageHeading
         title="DTF Access"
-        description="Manager access to launch DTFs"
       />
       {!app.ready ? (
         <div className="access-card access-loading" aria-busy="true">Checking your account…</div>

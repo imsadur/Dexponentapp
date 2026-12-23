@@ -114,7 +114,7 @@ import { ConnectWalletButton, EmptyPanel, ManagerNudge, WalletGate, signInHref }
 import { articleById, articlesIn, helpCategories, popularIssues, supportMailto } from "@/domain/help";
 import { DtfStrategies, VIEW_KEY as EXPLORE_VIEW_KEY } from "./dtf-strategies";
 import { RecentDepositsTicker } from "./recent-deposits";
-import { typeLabel } from "./dtf-shared";
+import { DtfMark, typeLabel } from "./dtf-shared";
 import { TemplateDetail } from "./template-detail";
 import { Positions } from "./positions";
 import { DtfDetail } from "./dtf-detail";
@@ -183,7 +183,6 @@ const manageNav: NavItem[] = [
 const tradeNav: NavItem[] = [
   { label: "Swap", section: "swap", href: "/app/swap", icon: ArrowsDownUp },
   { label: "Market", section: "market", href: "/app/market", icon: Pulse },
-  { label: "Bridge", section: "bridge", href: "/app/bridge", icon: Bridge },
 ];
 const accessNav: NavItem = { label: "DTF Access", section: "access", href: "/app/access", icon: ShieldCheck };
 const nav: NavItem[] = [...investNav, ...manageNav, ...tradeNav, accessNav];
@@ -678,6 +677,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
         </div>
       </aside>
       <div className="workspace-main">
+        {isV2 && !isTrade && !isWizard && <RecentDepositsTicker />}
         <header className="topbar">
           <div className="breadcrumb">
             <button
@@ -702,13 +702,7 @@ export function Workspace({ previewVersion, routeSegments }: { previewVersion?: 
               <strong>{isWizard ? "Create DTF" : activeNav.find((item) => item.section === section)?.label || pageTitles[section] || section.charAt(0).toUpperCase() + section.slice(1)}</strong>
             )}
           </div>
-          {isV2 && !isTrade && !isWizard && <RecentDepositsTicker />}
           <div className="topbar-actions">
-            {isV2 && (
-              <span className="preview-badge">
-                <LabelTip label="Preview">Preview environment. Figures are illustrative and no funds move.</LabelTip>
-              </span>
-            )}
             {isV2 ? (
               <div className="chain-filter">
                 <button
@@ -1120,7 +1114,6 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
       <PreviewScenarioBar />
       <PageHeading
         title="Overview"
-        description="Monitor managed liquidity, capital flows, performance and risk across every active DTF."
         action={<CreateButton />}
       />
       {!connected ? (
@@ -1339,77 +1332,65 @@ function ReturnCell({ row }: { row: ManagerRow | undefined }) {
 /** Columns of the My DTFs table, reused by its empty state so both line up. */
 const MANAGED_COLUMNS = ["DTF", "Status", "NAV", "Return", "24h", "Net flows · 30D", "Subscribers"];
 
+const farmHref = (f: Farm) => (f.status === "DRAFT" || f.status === "SIMULATION" ? `/app/farms/new?draft=${f.id}` : farmDetailHref(f.id));
+
+/** My DTFs (Overview and the My DTFs page): same list style as Explore. The whole row opens the DTF. */
 function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow[]; connected: boolean }) {
+  const router = useRouter();
   const byFarm = new Map(rows.map((row) => [row.farm.id, row]));
+  // Nothing to list: the get-started card stands on its own instead of sitting inside the table box.
+  if (!farms.length) return <ManagerNudge connected={connected} />;
   return (
-    // Nothing to list: the get-started card stands on its own instead of sitting inside the table box.
-    !farms.length ? (
-      <ManagerNudge connected={connected} />
-    ) : (
-    <div className="farm-table-wrap">
-      {(
-        <table className="farm-table managed-table">
-          <thead>
-            <tr>
-              <th scope="col">DTF</th>
-              <th scope="col">Status</th>
-              <th scope="col" className="numeric">NAV</th>
-              <th scope="col" className="numeric">Return</th>
-              <th scope="col" className="numeric">24h</th>
-              <th scope="col" className="numeric">Net flows · 30D</th>
-              <th scope="col" className="numeric">Subscribers</th>
-              <th scope="col"><span className="sr-only">Open</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {farms.map((f) => {
-              const row = byFarm.get(f.id);
-              const live = Boolean(row?.live);
-              return (
-                <tr key={f.id}>
-                  <td>
-                    <Link className="farm-name" href={f.status === "DRAFT" || f.status === "SIMULATION" ? `/app/farms/new?draft=${f.id}` : farmDetailHref(f.id)}>
-                      <span className={`icon-tile ${f.type.toLowerCase()}`}>
-                        {f.icon ? <img src={f.icon} alt="" /> : <StrategyIcon type={f.type} size={18} />}
-                      </span>
-                      <span>
-                        <strong>{f.name || "Untitled DTF"}</strong>
-                        <small>
-                          <span className={`strategy-tag ${f.type.toLowerCase()}`}>{f.type.charAt(0) + f.type.slice(1).toLowerCase()}</span>
-                          <span className="network-name"><NetworkIcon network={f.network} size={14} />{f.network}</span>
-                        </small>
-                      </span>
-                    </Link>
-                  </td>
-                  <td>
-                    <Badge tone={statusTone[f.status] ?? "amber"}>{statusLabel(f.status)}</Badge>
-                  </td>
-                  <td className="numeric">{live ? formatUsdCompact(row!.tvl) : MISSING}</td>
-                  <td className="numeric"><ReturnCell row={row} /></td>
-                  <td className={`numeric ${toneOf(live ? row!.change24hPct : null) ?? ""}`}>
-                    {live ? formatSignedPct(row!.change24hPct) : MISSING}
-                  </td>
-                  <td className={`numeric ${toneOf(live ? row!.netFlows30d : null) ?? ""}`}>
-                    {live ? formatSignedUsd(row!.netFlows30d, true) : MISSING}
-                  </td>
-                  <td className="numeric">{live ? formatCount(row!.depositors) : MISSING}</td>
-                  <td>
-                    <Link
-                      className="icon-button"
-                      aria-label={`Open ${f.name || "DTF"}`}
-                      href={f.status === "DRAFT" || f.status === "SIMULATION" ? `/app/farms/new?draft=${f.id}` : farmDetailHref(f.id)}
-                    >
-                      <CaretRight size={16} />
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+    <div className="dtf-table-wrap explore-table">
+      <table className="dtf-table managed-table">
+        <thead>
+          <tr>
+            {MANAGED_COLUMNS.map((c, i) => (
+              <th key={c} scope="col" className={i > 1 ? "numeric" : undefined}>{c}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {farms.map((f) => {
+            const row = byFarm.get(f.id);
+            const live = Boolean(row?.live);
+            return (
+              <tr key={f.id} onClick={() => router.push(farmHref(f))}>
+                <td>
+                  <span className="dtf-row-name">
+                    <span className={`dtf-logo ${f.type.toLowerCase()} ${f.icon ? "has-img" : "gen"}`}>
+                      {f.icon ? <img src={f.icon} alt="" /> : <DtfMark id={f.id} type={f.type} />}
+                    </span>
+                    <span>
+                      <Link className="dtf-row-link" href={farmHref(f)} onClick={(event) => event.stopPropagation()}>{f.name || "Untitled DTF"}</Link>
+                      <small>
+                        <span className={`dtf-type ${f.type.toLowerCase()}`}>{typeLabel[f.type]}</span>
+                        <span className="dtf-row-network" title={f.network}>
+                          <NetworkIcon network={f.network} size={16} />
+                          <span className="sr-only">{f.network}</span>
+                        </span>
+                      </small>
+                    </span>
+                  </span>
+                </td>
+                <td>
+                  <Badge tone={statusTone[f.status] ?? "amber"}>{statusLabel(f.status)}</Badge>
+                </td>
+                <td className="numeric">{live ? formatUsdCompact(row!.tvl) : MISSING}</td>
+                <td className="numeric"><ReturnCell row={row} /></td>
+                <td className={`numeric ${toneOf(live ? row!.change24hPct : null) ?? ""}`}>
+                  {live ? formatSignedPct(row!.change24hPct) : MISSING}
+                </td>
+                <td className={`numeric ${toneOf(live ? row!.netFlows30d : null) ?? ""}`}>
+                  {live ? formatSignedUsd(row!.netFlows30d, true) : MISSING}
+                </td>
+                <td className="numeric">{live ? formatCount(row!.depositors) : MISSING}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
-    )
   );
 }
 
@@ -1436,7 +1417,7 @@ function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
   const heading = (
     <>
       <PreviewScenarioBar />
-      <PageHeading title={drafts ? "Drafts" : "My DTFs"} description="Create, monitor and fine-tune your DTFs." action={<CreateButton />} />
+      <PageHeading title={drafts ? "Drafts" : "My DTFs"} action={<CreateButton />} />
     </>
   );
   const allDrafts = farms.filter(isDraft);
@@ -1660,7 +1641,6 @@ function TemplateLibrary({
     <>
       <PageHeading
         title={strategies ? "Strategies" : "DTF Templates"}
-        description={strategies ? undefined : "Ready-made Index, Spot and Perpetual strategies. Pick one, change what you need, and launch."}
         action={<CreateButton />}
       />
       {strategies && (
@@ -2778,7 +2758,7 @@ function WorkspaceSettings({ tab }: { tab?: string }) {
   const selected = tab || "general";
   return (
     <>
-      <PageHeading title="Settings" description="Your profile, wallets, team and DTF access." />
+      <PageHeading title="Settings" />
       <div className="tabs">
         {["general", "wallet", "team", "security"].map((t) => (
           <Link

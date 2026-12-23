@@ -17,7 +17,7 @@ const ago = (ms: number) => {
 
 /**
  * Top-bar ticker of the 10 most recent deposits across public DTFs, one at a time.
- * Simulated activity in the preview, so it's labelled "Recent", never "Live". Pauses on hover and focus.
+ * Simulated activity in the preview, so it says "Now" (not "Live") and keeps a "Simulated" tooltip. Pauses on hover and focus.
  */
 export function RecentDepositsTicker() {
   const app = useApp();
@@ -48,10 +48,10 @@ export function RecentDepositsTicker() {
       onBlur={() => setPaused(false)}
     >
       <span className="rd-pill" title="Simulated deposits in the preview">
-        <span className="rd-dot" aria-hidden="true" /> Recent
+        Now
       </span>
       <Link key={d.id} className="rd-item" href={strategyHref(d.dtfId)} aria-label={`${d.name} deposited ${usdAsToken(d.usd, d.asset)} into ${d.dtfName}, ${ago(now - d.at)} ago. Open ${d.dtfName}`}>
-        <img src={d.avatar} alt="" width={22} height={22} />
+        <img src={d.avatar} alt="" width={18} height={18} />
         <span className="rd-text">
           <strong>{d.name}</strong> deposited {usdAsToken(d.usd, d.asset)} into <strong>{d.dtfName}</strong>
         </span>

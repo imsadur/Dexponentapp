@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDown, CaretDown, CheckCircle, Info, Receipt, SealPercent, WarningCircle } from "@phosphor-icons/react";
+import { ArrowDown, CaretDown, CheckCircle, Info, SealPercent, WarningCircle } from "@phosphor-icons/react";
 import { useId, useMemo, useState } from "react";
 import type { PublicDtf } from "@/domain/dtf";
 import type { DtfPosition } from "@/domain/dtf-portfolio";
@@ -26,7 +26,7 @@ import {
   type FeeSchedule,
 } from "@/domain/fee-schedule";
 import { PROTOCOL_CONFIG } from "@/domain/fees";
-import { Modal, Tip } from "./ui";
+import { LabelTip, Modal, Tip } from "./ui";
 import { useApp } from "./provider";
 import { useFeeOffers } from "./use-fee-offers";
 
@@ -54,7 +54,7 @@ export function useLpFees(dtf: PublicDtf, position: DtfPosition | undefined, wal
 
 /* ─────────────────────────── DTF page: Fees & charges ─────────────────────────── */
 
-export function FeesAndCharges({ dtf }: { dtf: PublicDtf }) {
+export function FeesAndCharges({ dtf, title = "Fees & charges" }: { dtf: PublicDtf; title?: string }) {
   const s = scheduleForDtf(dtf);
   const protocol = protocolPct();
   const tiered = s.tiers.length > 0;
@@ -83,7 +83,9 @@ export function FeesAndCharges({ dtf }: { dtf: PublicDtf }) {
   ];
   return (
     <section className="dtfd-section" id="dtf-fees" aria-labelledby="dtf-fees-title">
-      <div className="dtfd-section-head"><h2 id="dtf-fees-title">Fees &amp; charges</h2></div>
+      <div className="dtfd-section-head">
+        <h2 id="dtf-fees-title">{title === "DTF fees" ? <LabelTip label="DTF fees">What this DTF charges every subscriber. Your own rate is on the left.</LabelTip> : title}</h2>
+      </div>
       <div className="fx-card">
         <table className="fx-table">
           <thead>
@@ -251,7 +253,12 @@ export function InvestmentReviewDialog({
 
 /* ─────────────────────────── position: fee details ─────────────────────────── */
 
-export function PositionFeeDetails({ dtf, position, wallet, value, deposited, pnl, firstDepositAt }: {
+/**
+ * The subscriber's own fee terms. `offer`: only a pending custom-fee offer, which needs an answer (shown on
+ * the position card). `full`: their rate, estimated fees so far and history (the Fees tab).
+ */
+export function PositionFeeDetails({ dtf, position, wallet, value, deposited, pnl, firstDepositAt, variant }: {
+  variant: "offer" | "full";
   dtf: PublicDtf;
   position: DtfPosition | undefined;
   wallet: string | null;
@@ -262,7 +269,6 @@ export function PositionFeeDetails({ dtf, position, wallet, value, deposited, pn
 }) {
   const app = useApp();
   const { schedule, agreement, current, offers, pending, now, update } = useLpFees(dtf, position, wallet);
-  const [open, setOpen] = useState(false);
   if (!agreement || current.rate === null) return null;
   const original = agreement.history?.[0]?.from ?? agreement.managementFee;
   const rate = current.rate;
@@ -294,9 +300,10 @@ export function PositionFeeDetails({ dtf, position, wallet, value, deposited, pn
     }
   }
 
-  return (
-    <div className="fx-pos">
-      {pending && (
+  if (variant === "offer") {
+    if (!pending) return null;
+    return (
+      <div className="fx-pos">
         <div className="fx-offer" role="region" aria-label="Custom fee offer">
           <strong><SealPercent size={15} aria-hidden="true" /> {dtf.manager} offered you a custom fee</strong>
           <p>
@@ -312,45 +319,75 @@ export function PositionFeeDetails({ dtf, position, wallet, value, deposited, pn
             <button type="button" className="button primary small" onClick={() => respond(pending, true)}>Accept</button>
           </div>
         </div>
-      )}
-      {reducedFrom !== null && (
-        <p className="fx-reduced">
-          <CheckCircle size={14} weight="fill" aria-hidden="true" />
-          <span>
-            Your management fee has been reduced from {pct2(reducedFrom)} to {pct2(rate)} per year.
-            <small> Effective {dateShort(active?.effectiveAt ?? (current.source === "reduced" ? dtf.feeReduction?.effectiveAt ?? agreement.agreedAt : agreement.history?.at(-1)?.at ?? agreement.agreedAt))}.</small>
-          </span>
-        </p>
-      )}
-      <button type="button" className="fx-pos-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Receipt size={15} aria-hidden="true" /> Fee details <span>{pct2(rate)} / yr</span> <CaretDown size={13} aria-hidden="true" />
-      </button>
-      {open && (
-        <div className="fx-pos-body">
-          <dl>
-            <div><dt>Original management fee</dt><dd>{pct2(original)} per year</dd></div>
-            <div><dt>Current management fee</dt><dd>{pct2(rate)} per year</dd></div>
-            <div><dt>Quarterly equivalent</dt><dd>{pctQ(rate)} · ≈ {money(quarterlyFee(v, rate))}</dd></div>
-            <div><dt>Custom fee</dt><dd>{active ? `Active · ${pct2(active.customRate)}` : pending ? OFFER_STATUS_LABEL.sent : "None · standard schedule"}</dd></div>
-            <div><dt>Next collection</dt><dd>{dateShort(quarterEnd(now))}</dd></div>
-            <div><dt>Performance fee</dt><dd>{pct2(agreement.performanceFee)} of profits</dd></div>
-          </dl>
-          <h4>Fees so far <span className="fs-tag">Estimated</span></h4>
-          <dl>
-            <div><dt>Management fees</dt><dd>{money(mgmtSoFar)}</dd></div>
-            <div><dt>Performance fees</dt><dd>{money(perfSoFar)}</dd></div>
-            <div><dt>Entry &amp; protocol fees</dt><dd>{money(otherSoFar)}</dd></div>
-          </dl>
-          <h4>History</h4>
-          <ul className="fx-history">
-            {history.map((h, i) => (
-              <li key={i}>
-                <span>{dateShort(h.at)}</span> {h.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
+      </div>
+    );
+  }
+
+  const paidSoFar = mgmtSoFar + perfSoFar + otherSoFar;
+  const changes = history.length > 1 ? history.slice(0, -1) : [];
+  return (
+    <section className="dtfd-section" aria-labelledby="dtf-your-fees-title">
+      <div className="dtfd-section-head">
+        <h2 id="dtf-your-fees-title"><LabelTip label="Your fees">What you pay on your own position in this DTF, at the rate you joined on.</LabelTip></h2>
+      </div>
+      <div className="fx-card">
+        {reducedFrom !== null && (
+          <p className="fx-reduced">
+            <CheckCircle size={14} weight="fill" aria-hidden="true" />
+            <span>Your management fee was reduced from {pct2(reducedFrom)} to {pct2(rate)} per year.</span>
+          </p>
+        )}
+        <table className="fx-table">
+          <thead>
+            <tr>
+              <th scope="col">Fee</th>
+              <th scope="col">You pay</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Management fee</th>
+              <td>
+                <Tip className="fx-tip" tip={`${pctQ(rate)} a quarter, about ${money(quarterlyFee(v, rate))} at your current value. Next collected ${dateShort(quarterEnd(now))}. You joined at ${pct2(original)} per year on ${dateShort(agreement.agreedAt)}.`}>
+                  <span className="fx-quarter">{pct2(rate)} / yr</span>
+                </Tip>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">Performance fee</th>
+              <td>
+                <Tip className="fx-tip" tip="Only on profits above your previous peak (high-water mark). Nothing is charged while you're below it.">
+                  <span className="fx-quarter">{pct2(agreement.performanceFee)} of profits</span>
+                </Tip>
+              </td>
+            </tr>
+            {(active || pending) && (
+              <tr>
+                <th scope="row">Custom fee</th>
+                <td>{active ? `Active · ${pct2(active.customRate)} / yr` : OFFER_STATUS_LABEL.sent}</td>
+              </tr>
+            )}
+            <tr>
+              <th scope="row">Paid so far</th>
+              <td>
+                <Tip className="fx-tip" tip={`Estimated. Management ${money(mgmtSoFar)} · performance ${money(perfSoFar)} · entry & protocol ${money(otherSoFar)}.`}>
+                  <span className="fx-quarter">≈ {money(paidSoFar)}</span>
+                </Tip>
+              </td>
+            </tr>
+            {changes.length > 0 && (
+              <tr>
+                <th scope="row">Fee changes</th>
+                <td>
+                  <Tip className="fx-tip" tip={changes.map((h) => `${dateShort(h.at)}: ${h.text}`).join(" · ")}>
+                    <span className="fx-quarter">{changes.length} change{changes.length === 1 ? "" : "s"}</span>
+                  </Tip>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

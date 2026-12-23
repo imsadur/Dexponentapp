@@ -7,6 +7,12 @@ import {
   DTF_PAGE_SIZE,
   dtfDirectory,
   dtfReturn24h,
+  dtfStats,
+  filterDtfRanges,
+  isReturnSort,
+  NO_RANGE_FILTERS,
+  type DtfRangeFilters,
+  type DtfReturnSort,
   dtfTotals,
   canViewDtf,
   filterDtfs,
@@ -15,7 +21,7 @@ import {
   type PublicDtf,
 } from "@/domain/dtf";
 import { portfolioSummary, positionValue, type DtfPortfolio } from "@/domain/dtf-portfolio";
-import { formatCount, formatPct, formatSignedPct, formatSignedUsd, formatUsd, formatUsdCompact, toneOf } from "@/domain/format";
+import { formatCount, formatPct, formatSignedPct, formatSignedUsd, formatUsd, formatUsdCompact, MISSING } from "@/domain/format";
 import type { ReturnMetric } from "@/domain/position-metrics";
 import { dtfReturn } from "@/domain/positions";
 import { strategyHref } from "@/domain/routes";
@@ -23,15 +29,35 @@ import { capitalFlow30d } from "@/domain/key-stats";
 import { useDtfViewer } from "./use-dtf-viewer";
 import { PrivateTag } from "./private-share";
 import type { StrategyType } from "@/domain/strategy";
-import { DtfLogo, DtfAge, ReturnFigure, typeLabel } from "./dtf-shared";
+import { DtfLogo, ReturnFigure, typeLabel } from "./dtf-shared";
 import { useApp } from "./provider";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
 import { HighRiskTag } from "./degen-risk";
 import { SortableTh, sortRows, type SortState, EmptyState, LabelTip, Metric, NetworkIcon, PageHeading } from "./ui";
 import { DtfGridSkeleton, DtfListSkeleton } from "./loaders";
 import { QuickDeposit } from "./quick-deposit";
+import { SelectMenu, type MenuOption } from "./select-menu";
+import { DtfFiltersMenu } from "./dtf-filters";
 
-const typeFilters: (StrategyType | "ALL")[] = ["ALL", "INDEX", "SPOT", "PERPETUAL"];
+const RANK_OPTIONS: MenuOption<DtfSort>[] = [
+  { value: "trending", label: "Trending" },
+  { value: "views", label: "Most viewed" },
+  { value: "nav", label: "Net asset value" },
+  { value: "volume", label: "Volume (24h)" },
+  { value: "subscribers", label: "Most subscribers" },
+];
+const RETURN_OPTIONS: MenuOption<DtfReturnSort>[] = [
+  { value: "top", label: "24 hours" },
+  { value: "ret30d", label: "30 days" },
+  { value: "ret6m", label: "6 months" },
+  { value: "ret1y", label: "1 year" },
+  { value: "retAll", label: "All time" },
+];
+const RETURN_SHORT: Record<DtfReturnSort, string> = { top: "24H", ret30d: "30D", ret6m: "6M", ret1y: "1Y", retAll: "All time" };
+const typeOptions: MenuOption<StrategyType | "ALL">[] = [
+  { value: "ALL", label: "All types" },
+  ...(["INDEX", "SPOT", "PERPETUAL", "DEGEN"] as StrategyType[]).map((t) => ({ value: t, label: typeLabel[t] })),
+];
 /** Stored Explore layout ("grid" or "list"). Read by the page skeleton too. */
 export const VIEW_KEY = "fm:strategies-view";
 
@@ -66,7 +92,10 @@ export function DtfStrategies({ network }: { network: string }) {
   const [sort, setSort] = useState<DtfSort>("trending");
   // A list-header sort (NAV, Return, Target APR) overrides Trending / Top 24H until one of those is picked again.
   const [colSort, setColSort] = useState<ColSort>(null);
+  const [lastRank, setLastRank] = useState<DtfSort>("trending");
+  const [lastReturn, setLastReturn] = useState<DtfReturnSort>("top");
   const [type, setType] = useState<StrategyType | "ALL">("ALL");
+  const [ranges, setRanges] = useState<DtfRangeFilters>(NO_RANGE_FILTERS);
   const [query, setQuery] = useState("");
   // Narrow the list to what's mine: DTFs I hold a position in, or DTFs I created.
   const [scope, setScope] = useState<"all" | "positions" | "created">("all");
@@ -109,7 +138,7 @@ export function DtfStrategies({ network }: { network: string }) {
   const [now] = useState(() => Date.now());
   const perf = useMemo(() => new Map<string, Perf>(all.map((d) => [d.id, { ret: dtfReturn(d, now), change24h: dtfReturn24h(d, now) }])), [all, now]);
   const onNetwork = filterDtfs(all, { network });
-  const filtered = sortDtfs(filterDtfs(onNetwork, { query, type }), sort, now).filter((d) => (scope === "positions" ? holdings.has(d.id) : scope === "created" ? Boolean(d.farmId && viewer.ownedFarmIds.has(d.farmId)) : true));
+  const filtered = sortDtfs(filterDtfRanges(filterDtfs(onNetwork, { query, type }), ranges, now), sort, now).filter((d) => (scope === "positions" ? holdings.has(d.id) : scope === "created" ? Boolean(d.farmId && viewer.ownedFarmIds.has(d.farmId)) : true));
   const results = sortRows(filtered, colSort, (d, key) => colValue(d, key, perf));
   const totals = dtfTotals(onNetwork, now);
   // Total capital flow (deposits + withdrawals) across every live DTF on this network. Simulated history.
@@ -123,11 +152,11 @@ export function DtfStrategies({ network }: { network: string }) {
     return total > 0 ? held.reduce((sum, r) => sum + r.value * (perf.get(r.dtf.id)?.change24h ?? 0), 0) / total : 0;
   }, [summary.rows, perf]);
 
-  useEffect(() => setVisible(DTF_PAGE_SIZE), [query, type, sort, network, scope, colSort]);
+  useEffect(() => setVisible(DTF_PAGE_SIZE), [query, type, sort, network, scope, colSort, ranges]);
 
   return (
     <>
-      <PageHeading title="Explore DTFs" description="Strategies run by independent managers." />
+      <PageHeading title="Explore DTFs" />
       {/* One link that opens the app's error and loading pages, for design and QA review. */}
       <details className="state-chips">
         <summary>Error pages</summary>
@@ -167,29 +196,31 @@ export function DtfStrategies({ network }: { network: string }) {
           <MyPositionCard count={summary.rows.length} value={summary.value} change24hPct={change24hPct} pnl={summary.pnl} pnlPct={summary.pnlPct} />
         )}
       </div>
-      <div className="dtf-toolbar">
+      <div className="dtf-toolbar explore-toolbar">
         <div className="dtf-filters">
-          <div className="dtf-segment" role="group" aria-label="Sort strategies">
-            {(["trending", "top"] as DtfSort[]).map((value) => (
-              <button
-                key={value}
-                aria-pressed={!colSort && sort === value}
-                onClick={() => {
-                  setSort(value);
-                  setColSort(null);
-                }}
-              >
-                {value === "trending" ? "Trending" : "Top 24H return"}
-              </button>
-            ))}
-          </div>
-          <div className="dtf-segment" role="group" aria-label="Filter by strategy type">
-            {typeFilters.map((value) => (
-              <button key={value} aria-pressed={type === value} onClick={() => setType(value)}>
-                {value === "ALL" ? "All" : typeLabel[value]}
-              </button>
-            ))}
-          </div>
+          <SelectMenu
+            label="Sort by"
+            value={isReturnSort(sort) ? lastRank : sort}
+            options={RANK_OPTIONS}
+            active={!colSort && !isReturnSort(sort)}
+            onChange={(v) => { setSort(v); setLastRank(v); setColSort(null); }}
+          />
+          <SelectMenu
+            label="Sort by return"
+            value={isReturnSort(sort) ? sort : lastReturn}
+            options={RETURN_OPTIONS}
+            active={!colSort && isReturnSort(sort)}
+            buttonLabel={`Returns ${RETURN_SHORT[isReturnSort(sort) ? sort : lastReturn]}`}
+            onChange={(v) => { setSort(v); setLastReturn(v); setColSort(null); }}
+          />
+          <SelectMenu
+            label="Strategy type"
+            value={type}
+            options={typeOptions}
+            active={type !== "ALL"}
+            onChange={setType}
+          />
+          <DtfFiltersMenu value={ranges} onChange={setRanges} />
           {connected && (
             <>
               <button className="dtf-mine" aria-pressed={scope === "positions"} onClick={() => setScope((s) => (s === "positions" ? "all" : "positions"))}>
@@ -258,16 +289,6 @@ export function DtfStrategies({ network }: { network: string }) {
   );
 }
 
-function PositionValue({ holding }: { holding?: Holding }) {
-  if (!holding) return <span className="muted">—</span>;
-  return (
-    <span className="dtf-position-value">
-      {formatUsd(holding.value)}
-      {Math.abs(holding.earned) >= 0.01 && <small className={toneOf(holding.earned) ?? ""}>{formatSignedUsd(cents(holding.earned))}</small>}
-    </span>
-  );
-}
-
 /** The green "My Position" card on Explore: net value (24h change) and P&L across open positions. */
 export function MyPositionCard({ count, value, change24hPct, pnl, pnlPct }: { count: number; value: number; change24hPct: number; pnl: number; pnlPct: number }) {
   return (
@@ -292,11 +313,16 @@ export function MyPositionCard({ count, value, change24hPct, pnl, pnlPct }: { co
   );
 }
 
+const ppsText = (dtf: PublicDtf, now: number) => {
+  const pps = dtfStats(dtf, now).nav;
+  return pps === null ? MISSING : `$${pps.toFixed(4)}`;
+};
+
 export function DtfCard({ dtf, perf, now, holding, onDeposit }: { dtf: PublicDtf; perf: Perf; now: number; holding?: Holding; onDeposit?: () => void }) {
   return (
     <article className={`dtf-card ${holding ? "held" : ""}`}>
       <header className="dtf-card-head">
-        <DtfLogo dtf={dtf} />
+        <DtfLogo dtf={dtf} size="xl" />
         <div className="dtf-card-title">
           <h2><Link className="dtf-card-link" href={strategyHref(dtf.id)}>{dtf.name}</Link></h2>
           <p>
@@ -327,9 +353,8 @@ export function DtfCard({ dtf, perf, now, holding, onDeposit }: { dtf: PublicDtf
       </div>
       <dl className="dtf-card-rows">
         <div><dt>NAV</dt><dd>{formatUsdCompact(dtf.tvl)}</dd></div>
+        <div><dt><LabelTip label="PPS">Price per share: the value of one ${dtf.symbol} share in USD. Started at $1.00 at launch.</LabelTip></dt><dd>{ppsText(dtf, now)}</dd></div>
         <div><dt><LabelTip label="Subscribers">People who have put money into this DTF.</LabelTip></dt><dd>{formatCount(dtf.lps)}</dd></div>
-        <div><dt>Age</dt><dd><DtfAge launchedAt={dtf.launchedAt} now={now} /></dd></div>
-        {holding && <div className="dtf-card-position"><dt>My position</dt><dd><PositionValue holding={holding} /></dd></div>}
       </dl>
       {onDeposit && (
         <button type="button" className="button primary dtf-quick-deposit" onClick={onDeposit} aria-label={`Deposit into ${dtf.name}`}>
@@ -348,7 +373,7 @@ const colValue = (d: PublicDtf, key: ColKey, perf: Map<string, Perf>) =>
 function DtfTable({ dtfs, perf, colSort, onSort, onDeposit }: { dtfs: PublicDtf[]; perf: Map<string, Perf>; colSort: ColSort; onSort: (s: ColSort) => void; onDeposit: (dtf: PublicDtf) => void }) {
   const router = useRouter();
   return (
-    <div className="dtf-table-wrap">
+    <div className="dtf-table-wrap explore-table">
       <table className="dtf-table">
         <thead>
           <tr>
@@ -407,7 +432,6 @@ function DtfTable({ dtfs, perf, colSort, onSort, onDeposit }: { dtfs: PublicDtf[
                   >
                     Deposit
                   </button>
-                  <CaretRight size={14} aria-hidden="true" className="dtf-row-caret" />
                 </td>
               </tr>
             );

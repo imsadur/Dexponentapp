@@ -149,7 +149,6 @@ export function Positions({ network }: { network: string }) {
       <PreviewScenarioBar />
       <PageHeading
         title="Positions"
-        description={role === "lp" ? "DTFs you've invested in" : "Yield and fees for DTFs you manage"}
         action={
           role === "lp" ? (
             <Link className="button primary" href="/app/strategies/">

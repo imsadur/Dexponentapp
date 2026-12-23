@@ -64,7 +64,7 @@ Fonts are loaded in `src/app/layout.tsx` with `next/font` (self-hosted, `display
 
 | Role | Size | Weight | Notes |
 |---|---|---|---|
-| Page title (`.page-heading h1`) | 32px desktop / 20px mobile | 600 | One per page |
+| Page title (`.page-heading h1`) | 32px desktop / 20px mobile | 600 | One per page, no subtitle below it |
 | Card / section title | 16–20px | 600 | |
 | Body | 14px | 400 | Line height 1.5–1.6 |
 | Secondary / help | 12–13px | 400 | `--text-secondary` or `--text-muted` |
