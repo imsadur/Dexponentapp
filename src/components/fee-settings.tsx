@@ -117,7 +117,7 @@ export function FeeSettings({ values, set, errors, t, live = false }: { values: 
   );
 }
 
-function PerformanceRules({ values, set, errors }: { values: Values; set: SetValues; errors: Record<string, string> }) {
+export function PerformanceRules({ values, set, errors }: { values: Values; set: SetValues; errors: Record<string, string> }) {
   const hurdle = String(values.hurdleOn) === "true";
   const catchUp = String(values.catchUp) === "true";
   return (
@@ -188,7 +188,7 @@ const toDraft = (tiers: FeeTier[]): Draft[] =>
   tiers.map((x) => ({ min: Number.isFinite(x.min) ? x.min : "", max: x.max === null ? "" : Number.isFinite(x.max) ? x.max : "", rate: Number.isFinite(x.rate) ? x.rate : "" }));
 const PREVIEW_AMOUNTS = [10_000, 25_000, 50_000, 60_000, 100_000, 250_000];
 
-function TierSettings({ values, set, error }: { values: Values; set: SetValues; error?: string }) {
+export function TierSettings({ values, set, error }: { values: Values; set: SetValues; error?: string }) {
   const on = tiersOn(values);
   const tiers = parseTiers(values.feeTiers);
   const draft = toDraft(tiers);

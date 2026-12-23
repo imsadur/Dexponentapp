@@ -11785,3 +11785,91 @@ dialog .wallet-modal-actions .button {
   .strategy-chip .strategy-tab-count { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .strategy-chip, .strategy-chip-icon { transition: none; } .strategy-chip:active { transform: none; } }
+
+/* ───────── Create DTF: minimal steps (title + optional line, info tips, accordion, fee card) ───────── */
+.ws-label-main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.ws-label-main > label, .ws-label-main > span:first-child { color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.info-tip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-muted); cursor: help; }
+.info-tip-btn:hover, .info-tip-btn:focus-visible { color: var(--text-primary); }
+.info-tip-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.info-tip .label-tip-body { width: max-content; max-width: 280px; white-space: normal; font-weight: 400; }
+
+/* Identity: one column of fields; the logo tile is the upload control, the name sits beside it. */
+.ws-plain { display: grid; gap: 22px; }
+.ws-logo-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 16px; }
+.ws-logo-up { position: relative; width: 76px; height: 76px; }
+.ws-logo-tile { display: grid; place-items: center; width: 76px; height: 76px; overflow: hidden; border-radius: 18px; background: var(--surface-elevated); color: var(--text-muted); cursor: pointer; transition: background .15s ease, color .15s ease; }
+.ws-logo-tile:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface-elevated)); }
+.ws-logo-tile:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ws-logo-tile[data-invalid="true"] { box-shadow: inset 0 0 0 1px var(--danger); }
+.ws-logo-tile img { width: 100%; height: 100%; object-fit: cover; }
+.ws-logo-empty { display: grid; justify-items: center; gap: 4px; font-size: 11px; font-weight: 600; }
+.ws-logo-remove { position: absolute; top: -6px; left: -6px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--text-primary); color: var(--background); cursor: pointer; box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
+.ws-logo-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ws-logo-side { min-width: 0; }
+.ws-logo-error, .ws-logo-hint { grid-column: 1 / -1; margin: 0; }
+.ws-thesis .rt-area { min-height: 120px; max-height: 360px; }
+
+/* Details: accordion, one section open at a time. */
+.ws-folds { display: grid; gap: 10px; }
+.ws-fold { border-radius: 16px; background: var(--surface); }
+.ws-fold-h { margin: 0; font-size: inherit; }
+.ws-fold-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 14px 18px; border: 0; border-radius: 16px; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.ws-fold-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ws-fold-title { flex: none; font-size: 17px; font-weight: 600; }
+.ws-fold-summary { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 13px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.ws-fold-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--danger); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ws-fold-summary + .ws-fold-flag { margin-left: 0; }
+.ws-fold-caret { flex: none; margin-left: auto; color: var(--text-muted); transition: transform .15s ease; }
+.ws-fold-summary ~ .ws-fold-caret, .ws-fold-flag ~ .ws-fold-caret { margin-left: 0; }
+.ws-fold.open .ws-fold-caret { transform: rotate(180deg); }
+.ws-fold-body { display: grid; gap: 22px; padding: 4px 18px 22px; }
+@media (max-width: 640px) { .ws-fold-summary { display: none; } .ws-fold-btn { padding: 12px 14px; } .ws-fold-body { padding: 4px 14px 18px; } }
+@media (prefers-reduced-motion: reduce) { .ws-fold-caret { transition: none; } }
+
+/* Fees: one card, a row per fee; each row edits in a popup. */
+.fc { display: grid; gap: 10px; }
+.fc-head { display: flex; align-items: center; justify-content: space-between; }
+.fc-head > span { font-size: 14px; font-weight: 600; }
+.fc-head .text-link { font-size: 13px; }
+.fc-list { margin: 0; padding: 0; list-style: none; border-radius: 14px; background: var(--surface-elevated); overflow: hidden; }
+.fc-list li + li { border-top: 1px solid var(--divider, var(--border)); }
+.fc-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 16px; border: 0; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.fc-row:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.fc-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fc-label { flex: none; font-size: 14px; font-weight: 500; }
+.fc-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex: 1; min-width: 0; color: var(--text-secondary); font-family: var(--font-code); font-size: 13px; text-align: right; }
+.fc-row > svg { flex: none; color: var(--text-muted); }
+.fc-row.invalid .fc-value { color: var(--danger); }
+.fc-state { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-ui); }
+.fc-modal-body { display: grid; gap: 16px; }
+.fc-status { display: flex; gap: 12px; padding: 14px; border-radius: 12px; background: var(--surface-elevated); }
+.fc-status > svg { flex: none; color: var(--text-secondary); margin-top: 1px; }
+.fc-status strong { display: block; font-size: 14px; font-weight: 600; }
+.fc-status p { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.fc-quote { margin: 0; padding: 10px 14px; border-left: 3px solid var(--border); color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.fc-note { display: flex; gap: 8px; margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.fc-note svg { flex: none; margin-top: 1px; }
+@media (max-width: 520px) { .fc-row { flex-wrap: wrap; gap: 2px 10px; padding: 10px 14px; } .fc-value { flex-basis: 100%; justify-content: flex-start; text-align: left; order: 3; } .fc-row > svg { margin-left: auto; } }
+
+/* Subscriber verification: KYB gate, then KYC level. */
+.ws-kyc-lock { flex: none; color: var(--text-muted); }
+.ws-kyc-levels { display: grid; gap: 8px; }
+.kyc-dialog-level { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-elevated); font-size: 13px; }
+.kyb-modal .fc-status { margin-bottom: 14px; }
+.kyb-modal .fc-note { margin-bottom: 4px; }
+
+/* Fee popups: wider than the default modal; fee rows stack (name + value box, then the slider). */
+.modal.fc-modal { width: min(540px, calc(100% - 32px)); }
+.fc-modal-body { min-width: 0; }
+.fc-modal-body > * { min-width: 0; max-width: 100%; }
+.fc-modal .ws-fee-row { grid-template-columns: minmax(0, 1fr) 104px; gap: 10px 14px; }
+.fc-modal .ws-fee-row .ws-range { grid-column: 1 / -1; grid-row: 2; }
+.fc-modal .fs-tier-table, .fc-modal .fs-preview { overflow-x: auto; }
+.fc-modal .fs-rules { padding: 0 16px; border-radius: 12px; background: var(--surface-elevated); }
+
+/* Creation flow: calmer step titles; fee popups list each fee as its own card, no dividers */
+.wizard-shell .wizard-heading h1 { font-size: clamp(24px, 2.4vw, 30px); letter-spacing: -.02em; line-height: 1.15; }
+.fc-modal .ws-fee-rows { gap: 8px; padding: 0; background: transparent; }
+.fc-modal .ws-fee-row { padding: 20px 18px 22px; row-gap: 14px; border-radius: 12px; background: var(--surface-elevated); }
+.fc-modal .ws-fee-row + .ws-fee-row { border-top: 0; }

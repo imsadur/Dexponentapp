@@ -519,7 +519,8 @@ export function RichTextEditor({
         onDrop={onDrop}
       />
       <div className="rt-foot" id={hintId}>
-        <span>{note || hint || "Headings, colour, lists, links, emoji, images and files. Paste from Docs or Notion keeps the formatting."}</span>
+        {/* hint="" hides the default line (the count stays). */}
+        <span>{note || (hint ?? "Headings, colour, lists, links, emoji, images and files. Paste from Docs or Notion keeps the formatting.")}</span>
         <span className={over ? "rt-over" : undefined}>
           {count.toLocaleString("en-US")}/{maxChars.toLocaleString("en-US")}
         </span>

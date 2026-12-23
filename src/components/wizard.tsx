@@ -44,6 +44,8 @@ import { useApp } from "./provider";
 import { accessRequestHref, LaunchGate, readyToLaunch } from "./launch-gate";
 import { cleanTicker, demoAddress, demoTxId, tickerFromName } from "@/domain/dtf";
 import { DeployStatus, type DeployRun } from "./deploy-status";
+import { feeAccessOf, previewFeeAccess } from "@/domain/fee-access";
+import { KYC_LEVELS, kycLevelOf } from "@/domain/kyb";
 import { DEFAULT_CATEGORY, optionForFarm, optionType, STRATEGY_CATEGORIES, type StrategyCategoryId } from "@/domain/strategy-categories";
 import { DTF_MAX_LEVERAGE, linkLabel, parseLinks, parseMarkets, parseNetworks } from "@/domain/venues";
 import { detailsErrors, DetailsStep, hiddenDetailKeys, NOT_ASKED, IDENTITY_KEYS, identityErrors, IdentityStep } from "./wizard-steps";
@@ -412,14 +414,14 @@ export function Wizard({ farmId }: { farmId?: string }) {
   const stage = stageOf(step);
   const titles = [
     "Choose a strategy",
-    "Identity",
-    "Details",
+    "Name and brand your DTF",
+    "Set up your DTF",
     editingExisting ? "Review & save" : "Review & deploy",
   ];
   const descriptions = [
-    "Pick a strategy, then a template. You can change the details next.",
-    "Name and brand it. This is what subscribers see first.",
-    "Pick its markets and set your fees. Everything else starts from sensible defaults.",
+    "Pick a strategy, then a template.",
+    "",
+    "Everything starts from sensible defaults. Change only what you need.",
     editingExisting
       ? "Check everything once, then save your changes."
       : "Check everything once. You can edit any section before deploying.",
@@ -483,11 +485,10 @@ export function Wizard({ farmId }: { farmId?: string }) {
       />
       <div className={`wizard-body ${stage === 3 ? "is-review" : ""}`}>
       <div className="wizard-heading">
-        <span className="wizard-eyebrow">Step {stage + 1} of {stages.length}</span>
         <h1 ref={heading} tabIndex={-1}>
           {titles[stage]}
         </h1>
-        <p>{descriptions[stage]}</p>
+        {descriptions[stage] && <p>{descriptions[stage]}</p>}
       </div>
       {step === 0 && (
         <div className={`strategy-selection-stage ${type ? "has-selection" : ""}`}>
@@ -944,11 +945,12 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
       tiersOn(v)
         ? R("Management fee", parseTiers(v.feeTiers).map((tier) => `${tierLabel(tier)}: ${tier.rate}% / yr`).join(" · "))
         : R("Management fee", `${Number(v.managementFee)}% / yr · ${quarterlyRate(Number(v.managementFee))}% / quarter`),
-      ...pick([
-        ["Entry fee", "entryFee"],
-        ["Exit fee", "exitFee"],
-      ]),
-      ...(Number(v.entryFee) > 0 || Number(v.exitFee) > 0 ? [R("Approval", "Entry and exit fees need Dexponent approval after launch. Subscribers pay 0% until approved.")] : []),
+      ...(feeAccessOf(v, previewFeeAccess()) === "approved"
+        ? pick([
+            ["Entry fee", "entryFee"],
+            ["Exit fee", "exitFee"],
+          ])
+        : [R("Entry & exit fees", feeAccessOf(v) === "requested" ? "0% · access requested, under review" : "0% · locked")]),
       ...(Number(v.earlyWithdrawalFee) > 0 ? [R("Early withdrawal fee", `${Number(v.earlyWithdrawalFee)}% within ${Number(v.minHoldDays)} days`)] : []),
       ...pick([
         ["Instant withdrawal fee", "earlyExitFee"],
@@ -967,7 +969,7 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
       R("Withdrawing", `Up to ${STAKE_RULES.maxWithdrawPct}% at a time, every ${STAKE_RULES.withdrawEveryDays} days, after the lock`),
     ],
   });
-  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore"), R("Subscriber verification", v.kyc === "On" ? "KYC required to deposit" : "Not required")] });
+  sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore"), R("Subscriber verification", kycLevelOf(v) ? `${KYC_LEVELS[kycLevelOf(v)! - 1].title} KYC required to deposit` : "Not required")] });
   return sections;
 }
 

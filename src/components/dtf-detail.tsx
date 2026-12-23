@@ -107,6 +107,7 @@ import {
 } from "./dtf-shared";
 import { useApp } from "./provider";
 import { DepositsPausedNotice } from "./deposit-pause-ui";
+import { KYC_LEVELS } from "@/domain/kyb";
 import { PrivateDtfGate, PrivateShareButton, PrivateTag } from "./private-share";
 import { useDtfViewer } from "./use-dtf-viewer";
 import { useDtfPortfolio } from "./use-dtf-portfolio";
@@ -1089,7 +1090,8 @@ export type Mode = "deposit" | "withdraw";
 const KYC_URL = "https://sumsub.com";
 
 /** Shown when an LP taps Deposit on a DTF that requires KYC. */
-function KycDialog({ dtfName, onClose }: { dtfName: string; onClose: () => void }) {
+function KycDialog({ dtfName, level, onClose }: { dtfName: string; level?: 1 | 2 | 3; onClose: () => void }) {
+  const lvl = level ? KYC_LEVELS[level - 1] : null;
   return (
     <Modal title="Verify your identity to deposit" onClose={onClose} className="kyc-dialog">
       <div className="kyc-dialog-icon" aria-hidden="true">
@@ -1098,9 +1100,10 @@ function KycDialog({ dtfName, onClose }: { dtfName: string; onClose: () => void 
       <p>
         {dtfName} only accepts deposits from verified subscribers. Complete a quick identity check (KYC) with our partner Sumsub. It usually takes a few minutes.
       </p>
+      {lvl && <p className="kyc-dialog-level"><strong>{lvl.title}</strong> · {lvl.detail}</p>}
       <ul className="kyc-dialog-points">
         <li>Opens in a new tab: keep this page open.</li>
-        <li>Have a government ID ready.</li>
+        {level !== 1 && <li>Have a government ID ready.</li>}
         <li>Nothing is deposited until you&apos;re verified.</li>
       </ul>
       <div className="modal-actions">
@@ -1509,7 +1512,7 @@ export function TradeCard({
         </>
         )}
       </div>
-      {kycOpen && <KycDialog dtfName={dtf.name} onClose={() => setKycOpen(false)} />}
+      {kycOpen && <KycDialog dtfName={dtf.name} level={dtf.kycLevel} onClose={() => setKycOpen(false)} />}
       {review && (
         <InvestmentReviewDialog
           dtf={dtf}

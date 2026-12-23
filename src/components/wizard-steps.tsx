@@ -5,7 +5,10 @@ import {
   ArrowCounterClockwise,
   ArrowsClockwise,
   ArrowsLeftRight,
+  CaretDown,
   ChartLineUp,
+  Info,
+  WarningCircle,
   Check,
   DiscordLogo,
   Globe,
@@ -18,18 +21,20 @@ import {
   UploadSimple,
   X,
   XLogo,
-  IdentificationCard,
   Sparkle,
   VideoCamera,
 } from "@phosphor-icons/react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
 import { setWeight } from "@/domain/allocation";
 import { DEGEN_VENUES, FEATURE_LABELS, MANAGER_FEATURES, REBALANCED_MAX_ASSETS, REBALANCED_TOKENS, farmFeatures, protocolsOf, type Farm, type ManagerFeature, type Field, type StrategyTemplate, type Values } from "@/domain/strategy";
 import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
 import { DEPOSIT_TOKENS } from "@/domain/dtf-portfolio";
 import { DegenRiskAlert } from "./degen-risk";
-import { FeeSettings, feeErrors } from "./fee-settings";
+import { feeErrors } from "./fee-settings";
+import { FeeCard, FEE_ERROR_KEYS } from "./fee-card";
+import { KycSettings } from "./kyb-ui";
+import { kycLevelOf } from "@/domain/kyb";
 import { RichTextEditor, type AttachResult, type VideoResult } from "./rich-text";
 import { VideoForm } from "./dtf-videos";
 import { MAX_VIDEOS, sourceLabel, videoFileKey, type DtfVideo } from "@/domain/videos";
@@ -52,7 +57,7 @@ import {
 } from "@/domain/venues";
 import { DocIcon, docExt } from "./doc-icons";
 import { deleteDocFile, docKey, saveDocFile } from "./doc-store";
-import { AssetIcon, Modal, NetworkIcon, TemplateIcon } from "./ui";
+import { AssetIcon, Modal, NetworkIcon } from "./ui";
 import { AssetAvailability, TokenPairSearch } from "./token-search";
 import { pairFromId, pairsOf, parsePairs, searchTokens } from "@/domain/token-pairs";
 
@@ -136,23 +141,60 @@ export function detailsErrors(farm: Farm, values: Values): Record<string, string
 
 /* ───────────────────────── shared bits ───────────────────────── */
 
-function Section({ eyebrow, title, sub, children }: { eyebrow: string; title: string; sub?: string; children: ReactNode }) {
+/** An info icon whose details open on hover, focus or tap. Replaces help lines under fields. */
+export function InfoTip({ children, label = "More info" }: { children: ReactNode; label?: string }) {
+  const id = useId();
   return (
-    <section className="ws-section" aria-label={title}>
-      <span className="ws-eyebrow">{eyebrow}</span>
-      <h2>{title}</h2>
-      {sub && <p className="ws-sub">{sub}</p>}
-      <div className="ws-section-body">{children}</div>
-    </section>
+    <span className="label-tip info-tip">
+      <button type="button" className="info-tip-btn" aria-label={label} aria-describedby={id}>
+        <Info size={14} aria-hidden="true" />
+      </button>
+      <span role="tooltip" id={id} className="label-tip-body">{children}</span>
+    </span>
   );
 }
 
-function Label({ htmlFor, children, aside }: { htmlFor?: string; children: ReactNode; aside?: ReactNode }) {
+function Label({ htmlFor, children, aside, tip }: { htmlFor?: string; children: ReactNode; aside?: ReactNode; tip?: ReactNode }) {
   return (
     <div className="ws-label">
-      {htmlFor ? <label htmlFor={htmlFor}>{children}</label> : <span>{children}</span>}
+      <span className="ws-label-main">
+        {htmlFor ? <label htmlFor={htmlFor}>{children}</label> : <span>{children}</span>}
+        {tip && <InfoTip>{tip}</InfoTip>}
+      </span>
       {aside && <span className="ws-label-aside">{aside}</span>}
     </div>
+  );
+}
+
+type SectionId = "markets" | "deposits" | "fees" | "access" | "stake";
+const SECTION_KEYS: Record<Exclude<SectionId, "markets">, string[]> = {
+  deposits: ["minDeposit", "asset"],
+  fees: Object.values(FEE_ERROR_KEYS).flat(),
+  access: ["visibility", "kyc", "kycLevel"],
+  stake: ["managerStake"],
+};
+/** The Details section a validation key belongs to; anything else is about markets. */
+const sectionOf = (key: string): SectionId =>
+  (Object.keys(SECTION_KEYS) as (keyof typeof SECTION_KEYS)[]).find((id) => SECTION_KEYS[id].includes(key)) ?? "markets";
+/** Details is an accordion: one section open at a time. The header shows a summary and flags errors inside. */
+function Fold({ id, title, summary, open, invalid, onOpen, children }: { id: SectionId; title: string; summary?: ReactNode; open: boolean; invalid: boolean; onOpen: (id: SectionId) => void; children: ReactNode }) {
+  const panel = `ws-fold-${id}`;
+  return (
+    <section className={`ws-fold ${open ? "open" : ""}`}>
+      <h2 className="ws-fold-h">
+        <button type="button" className="ws-fold-btn" aria-expanded={open} aria-controls={panel} onClick={() => onOpen(id)}>
+          <span className="ws-fold-title">{title}</span>
+          {!open && summary && <span className="ws-fold-summary">{summary}</span>}
+          {invalid && <span className="ws-fold-flag"><WarningCircle size={14} weight="fill" aria-hidden="true" /> Needs a fix</span>}
+          <CaretDown size={16} aria-hidden="true" className="ws-fold-caret" />
+        </button>
+      </h2>
+      {open && (
+        <div id={panel} className="ws-fold-body">
+          {children}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -225,23 +267,35 @@ const guessCategory = (name: string) => {
 };
 const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-/** DTF logo upload with preview. Also used to edit a live DTF's profile. */
-export function LogoField({ farm, t, error, setErrors, change }: { farm: Farm; t: Pick<StrategyTemplate, "id">; error?: string; setErrors: (e: Record<string, string>) => void; change: (patch: Partial<Farm>) => void }) {
+/**
+ * DTF logo: the thumbnail is the upload control. After upload, the × at its top-left removes it. `children` sit
+ * beside it (the name field in the builder). Also used to edit a live DTF's profile.
+ */
+export function LogoField({ farm, t, error, setErrors, change, children }: { farm: Farm; t: Pick<StrategyTemplate, "id">; error?: string; setErrors: (e: Record<string, string>) => void; change: (patch: Partial<Farm>) => void; children?: ReactNode }) {
+  const hint = `Square PNG, JPG, WebP or SVG, up to ${MAX_LOGO_MB} MB.`;
   return (
-  <div className="ws-logo">
-    <span className="ws-logo-preview">{farm.icon ? <img src={farm.icon} alt="DTF logo preview" /> : <TemplateIcon id={t.id} type={farm.type} size={26} />}</span>
-    <div>
-      <div className="ws-logo-actions">
-        <label className="button small upload-button">
-          <UploadSimple size={14} /> {farm.icon ? "Replace logo" : "Upload logo"}
+    <div className="ws-logo-row">
+      <div className="ws-logo-up">
+        <label className={`ws-logo-tile ${farm.icon ? "has-img" : ""}`} title={hint} data-invalid={!!error}>
+          {farm.icon ? (
+            <img src={farm.icon} alt="DTF logo" />
+          ) : (
+            <span className="ws-logo-empty">
+              <UploadSimple size={18} aria-hidden="true" />
+              <span>Logo</span>
+            </span>
+          )}
           <input
             type="file"
+            className="sr-only"
+            aria-label={farm.icon ? "Replace logo" : "Upload logo"}
             accept="image/png,image/jpeg,image/webp,image/svg+xml"
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
               if (!file) return;
               if (file.size > MAX_LOGO_MB * 1024 * 1024) return setErrors({ artwork: `Choose an image smaller than ${MAX_LOGO_MB} MB.` });
+              setErrors({});
               const reader = new FileReader();
               reader.onload = () => change({ icon: String(reader.result) });
               reader.readAsDataURL(file);
@@ -249,15 +303,15 @@ export function LogoField({ farm, t, error, setErrors, change }: { farm: Farm; t
           />
         </label>
         {farm.icon && (
-          <button type="button" className="text-link" onClick={() => change({ icon: undefined })}>
-            Remove
+          <button type="button" className="ws-logo-remove" aria-label="Remove logo" onClick={() => change({ icon: undefined })}>
+            <X size={12} weight="bold" />
           </button>
         )}
       </div>
-      <Help>Square PNG, JPG or SVG, up to {MAX_LOGO_MB} MB. Shown as your token icon.</Help>
-      <ErrorText>{error}</ErrorText>
+      {children && <div className="ws-logo-side">{children}</div>}
+      {error && <div className="ws-logo-error"><ErrorText>{error}</ErrorText></div>}
+      {!children && <p className="ws-help ws-logo-hint">{hint}</p>}
     </div>
-  </div>
   );
 }
 
@@ -319,8 +373,8 @@ export function ThesisField({ farm, value, error, onChange, change, keepFiles = 
   const documents = farm.documents ?? [];
   const videos = farm.videos ?? [];
   return (
-    <div className="ws-field">
-      <Label>
+    <div className="ws-field ws-thesis">
+      <Label tip="What it does, where returns come from and the main risks. Add files (PDFs, decks, sheets) and videos from the toolbar; subscribers also find them in the Documents and Videos tabs.">
         <span id="ws-thesis-label">Add thesis</span>
       </Label>
       <RichTextEditor
@@ -333,7 +387,7 @@ export function ThesisField({ farm, value, error, onChange, change, keepFiles = 
         maxChars={THESIS_MAX}
         error={error}
         placeholder="What this DTF does, where returns come from, what can go wrong, and how you manage risk."
-        hint="Add files (PDF, decks, sheets) and videos from the toolbar. Subscribers find them here and in the Documents and Videos tabs."
+        hint=""
       />
       {(documents.length > 0 || videos.length > 0) && (
         <ul className="ws-attached" aria-label="Attached to this DTF">
@@ -398,11 +452,10 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
   };
 
   return (
-    <Section eyebrow="Identity" title="Name and brand your DTF" sub="What subscribers see in Explore and in their wallets.">
-      <LogoField farm={farm} t={t} error={errors.artwork} setErrors={setErrors} change={change} />
-
+    <div className="ws-plain">
+      <LogoField farm={farm} t={t} error={errors.artwork} setErrors={setErrors} change={change}>
       <div className="ws-field">
-        <Label htmlFor="ws-name">DTF name</Label>
+        <Label htmlFor="ws-name" tip="Tap the logo to upload a square PNG, JPG, WebP or SVG, up to 2 MB. It's also your token icon.">DTF name</Label>
         <input
           id="ws-name"
           className="ws-input"
@@ -418,10 +471,11 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
         />
         <ErrorText>{errors.name}</ErrorText>
       </div>
+      </LogoField>
 
       <div className="ws-grid-2">
         <div className="ws-field">
-          <Label htmlFor="ws-ticker">Ticker</Label>
+          <Label htmlFor="ws-ticker" tip="3–6 letters or numbers. Shows in subscriber wallets.">Ticker</Label>
           <div className="ws-affix" data-invalid={!!errors.tokenSymbol}>
             <span>$</span>
             <input
@@ -433,11 +487,12 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
               onChange={(e) => set({ tokenSymbol: cleanTicker(e.target.value).slice(0, 6) })}
             />
           </div>
-          {errors.tokenSymbol ? <ErrorText>{errors.tokenSymbol}</ErrorText> : <Help>3–6 letters. Shows in subscriber wallets.</Help>}
+          <ErrorText>{errors.tokenSymbol}</ErrorText>
         </div>
         <div className="ws-field">
           <Label
             htmlFor="ws-token-name"
+            tip="The on-chain name. Matches your DTF name unless you change it."
             aside={
               tokenName !== name ? (
                 <button type="button" className="text-link ws-reset" onClick={() => set({ tokenName: name })}>
@@ -449,7 +504,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
             Token name
           </Label>
           <input id="ws-token-name" className="ws-input" aria-invalid={!!errors.tokenName} maxLength={40} placeholder={name || "Token name"} value={tokenName} onChange={(e) => set({ tokenName: e.target.value })} />
-          {errors.tokenName ? <ErrorText>{errors.tokenName}</ErrorText> : <Help>On-chain name. Matches your DTF name by default.</Help>}
+          <ErrorText>{errors.tokenName}</ErrorText>
         </div>
       </div>
 
@@ -457,7 +512,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
 
 
       <div className="ws-field">
-        <Label htmlFor="ws-link" aside="Optional">
+        <Label htmlFor="ws-link" aside="Optional" tip="X, Telegram, Discord or your website. Up to 6.">
           Links
         </Label>
         <div className="ws-link-row">
@@ -465,7 +520,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
             <LinkSimple size={15} aria-hidden="true" />
             <input
               id="ws-link"
-              placeholder="Paste an X, Telegram, Discord or website link"
+              placeholder="Paste a link"
               value={link}
               onChange={(e) => {
                 setLink(e.target.value);
@@ -498,7 +553,7 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
           </ul>
         )}
       </div>
-    </Section>
+    </div>
   );
 }
 
@@ -572,12 +627,24 @@ export function DetailsStep({
     change({ values: base, network: ordered[0] });
   };
 
+  // One section open at a time. When Next finds problems, the first section with one opens.
+  const bad = new Set(Object.keys(errors).filter((k) => errors[k]).map(sectionOf));
+  const [openId, setOpenId] = useState<SectionId | null>("markets");
+  const firstBad = (["markets", "deposits", "fees", "access", "stake"] as SectionId[]).find((id) => bad.has(id));
+  const errorSig = Object.keys(errors).filter((k) => errors[k]).join(",");
+  useLayoutEffect(() => {
+    if (firstBad && (!openId || !bad.has(openId))) setOpenId(firstBad);
+    // Only when the set of errors changes, not on every open/close.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorSig]);
+  const toggleFold = (id: SectionId) => setOpenId((cur) => (cur === id ? null : id));
+
   return (
-    <>
+    <div className="ws-folds">
       {farm.type === "DEGEN" && <DegenRiskAlert />}
-      <Section eyebrow="Markets" title="Where and what it trades" sub={isPerp ? "Choose where it launches and which perp markets it can trade." : "Choose where it launches and what it holds."}>
+      <Fold id="markets" title="Markets" summary={`${networks.join(" + ")} · ${selected.join(", ")}`} open={openId === "markets"} invalid={bad.has("markets")} onOpen={toggleFold}>
         <div className="ws-field">
-          <Label aside={`${networks.length} of ${t.networks.length} selected`}>Launch on</Label>
+          <Label aside={`${networks.length} of ${t.networks.length} selected`} tip="Each network is deployed separately, so you'll confirm a network fee for each.">Launch on</Label>
           <div className="ws-cards">
             {t.networks.map((n) => {
               const on = networks.includes(n);
@@ -597,12 +664,22 @@ export function DetailsStep({
               );
             })}
           </div>
-          <Help>Pick one or both. Each network is deployed separately, so you&apos;ll confirm a network fee for each.</Help>
           <ErrorText>{errors.network}</ErrorText>
         </div>
 
         <div className="ws-field">
-          <Label aside={`${selected.length} of ${options.filter(available).length} selected`}>{isPerp || isDegen ? "Trading venues" : "Protocols"}</Label>
+          <Label
+            aside={`${selected.length} of ${options.filter(available).length} selected`}
+            tip={
+              isPerp
+                ? "Markets come from the venues you pick."
+                : isDegen
+                  ? "Jupiter sends each order to the best price across these venues' pools, and your DTF can trade every Solana token they list."
+                  : "Options depend on your networks."
+            }
+          >
+            {isPerp || isDegen ? "Trading venues" : "Protocols"}
+          </Label>
           <div className="ws-cards" role="group" aria-label={isPerp || isDegen ? "Trading venues" : "Protocols"}>
             {options.map((o) => {
               const on = selected.includes(o.name);
@@ -629,13 +706,6 @@ export function DetailsStep({
               );
             })}
           </div>
-          <Help>
-            {isPerp
-              ? "Pick one or more. Markets come from the venues you pick."
-              : isDegen
-                ? "Pick one or more. Jupiter sends each order to the best price across these venues' pools, and your DTF can trade every Solana token they list."
-                : "Pick one or more. Options depend on your networks."}
-          </Help>
           <ErrorText>{errors.protocol || errors.venue}</ErrorText>
         </div>
 
@@ -653,13 +723,12 @@ export function DetailsStep({
         ) : (
           <SpotPosition values={values} set={set} errors={errors} t={t} />
         )}
+      </Fold>
 
-      </Section>
-
-      <Section eyebrow="Deposits" title="How subscribers deposit">
+      <Fold id="deposits" title="Deposits" summary={`${String(values.asset)} · min ${isStable(String(values.asset)) ? `$${Number(values.minDeposit || 0).toLocaleString("en-US")}` : `${values.minDeposit} ${String(values.asset)}`}`} open={openId === "deposits"} invalid={bad.has("deposits")} onOpen={toggleFold}>
         <div className="ws-deposit-rows">
           <div className="ws-field">
-            <Label>Deposit token</Label>
+            <Label tip={farm.type === "DEGEN" ? "Subscribers deposit and withdraw this token, and your DTF trades from it. With SOL, its value in dollars moves with the SOL price." : "Same token on every network."}>Deposit token</Label>
             {farm.type === "DEGEN" ? (
               <>
                 <div className="ws-cards ws-deposit-tokens" role="radiogroup" aria-label="Deposit token">
@@ -685,11 +754,6 @@ export function DetailsStep({
                     );
                   })}
                 </div>
-                <Help>
-                  {String(values.asset) === "SOL"
-                    ? "Subscribers deposit and withdraw SOL. Your DTF also trades from SOL. Its value in dollars moves with the SOL price."
-                    : "Subscribers deposit and withdraw USDC, a dollar stablecoin. Your DTF trades from USDC."}
-                </Help>
               </>
             ) : (
             <>
@@ -703,7 +767,6 @@ export function DetailsStep({
                 <LockSimple size={12} aria-hidden="true" /> Fixed
               </span>
             </div>
-            <Help>Same token on every network.</Help>
             </>
             )}
           </div>
@@ -725,17 +788,13 @@ export function DetailsStep({
             <ErrorText>{errors.minDeposit}</ErrorText>
           </div>
         </div>
-      </Section>
+      </Fold>
 
-      <Section eyebrow="Your stake" title="Put your own money in" sub={`Your stake sets how much subscribers can deposit: up to ${STAKE_RULES.capMultiple}× what you put in.`}>
-        <StakeSection type={farm.type} values={values} asset={String(values.asset || "USDC")} error={errors.managerStake} onChange={(v) => set({ managerStake: v })} />
-      </Section>
+      <Fold id="fees" title="Fees" summary={`${values.managementFee}% management · ${values.performanceFee}% performance`} open={openId === "fees"} invalid={bad.has("fees")} onOpen={toggleFold}>
+        <FeeCard values={values} set={set} errors={errors} t={t} />
+      </Fold>
 
-      <Section eyebrow="Fees and charges" title="How you get paid">
-        <FeeSettings values={values} set={set} errors={errors} t={t} />
-      </Section>
-
-      <Section eyebrow="Access" title="Who can find and deposit">
+      <Fold id="access" title="Access" summary={`${values.visibility === "Private" ? "Private" : "Public"}${kycLevelOf(values) ? ` · KYC level ${kycLevelOf(values)}` : ""}`} open={openId === "access"} invalid={bad.has("access")} onOpen={toggleFold}>
         <Label>Visibility</Label>
         <div className="ws-cards" role="radiogroup" aria-label="Visibility">
           {[
@@ -756,29 +815,15 @@ export function DetailsStep({
             );
           })}
         </div>
-        <div className="ws-field ws-kyc">
-          <Label>Subscriber verification</Label>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={values.kyc === "On"}
-            className={`ws-card ws-toggle ${values.kyc === "On" ? "selected" : ""}`}
-            onClick={() => set({ kyc: values.kyc === "On" ? "Off" : "On" })}
-          >
-            <span className="ws-code" aria-hidden="true">
-              <IdentificationCard size={20} />
-            </span>
-            <span className="ws-card-copy">
-              <strong>Require KYC to deposit</strong>
-              <small>Subscribers verify their identity with Sumsub before they can deposit.</small>
-            </span>
-            <span className="ws-switch" aria-hidden="true">
-              <i />
-            </span>
-          </button>
-        </div>
-      </Section>
-    </>
+        <Label>Subscriber verification</Label>
+        <KycSettings values={values} set={set} />
+      </Fold>
+
+      {/* Last: the manager's own money, which sets how much subscribers can deposit. */}
+      <Fold id="stake" title="Your stake" summary={`$${stakeOf(values).toLocaleString("en-US")} · subscribers up to ${STAKE_RULES.capMultiple}×`} open={openId === "stake"} invalid={bad.has("stake")} onOpen={toggleFold}>
+        <StakeSection type={farm.type} values={values} asset={String(values.asset || "USDC")} error={errors.managerStake} onChange={(v) => set({ managerStake: v })} />
+      </Fold>
+    </div>
   );
 }
 

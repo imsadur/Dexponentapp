@@ -1,5 +1,6 @@
 import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
 import { depositPause, type DepositPause } from "./deposit-pause";
+import { kycLevelOf } from "./kyb";
 import { raiseCap, type StakeEvent } from "./manager-stake";
 import { indexHoldingWeights } from "./metrics";
 import { effectiveApprovedFee, existingReduction, scheduleOf, type FeeSchedule } from "./fee-schedule";
@@ -70,6 +71,8 @@ export type PublicDtf = {
   visibility?: "Public" | "Private";
   /** LPs must pass identity verification (KYC) before depositing. */
   kycRequired?: boolean;
+  /** How deep the subscriber check goes (1 basic, 2 ID + selfie, 3 enhanced) when KYC is required. */
+  kycLevel?: 1 | 2 | 3;
   /** Private DTFs: emails the manager invited (lowercase). */
   sharedWith?: string[];
   /** Set while the manager has paused new deposits; withdrawals stay open. */
@@ -257,6 +260,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     farmId: farm.id,
     visibility: farm.values.visibility === "Private" ? "Private" : "Public",
     kycRequired: farm.values.kyc === "On",
+    kycLevel: kycLevelOf(farm.values) ?? undefined,
     sharedWith: farm.values.visibility === "Private" ? parseSharedWith(farm.values.sharedWith) : undefined,
     depositPause: depositPause(farm.values) ?? undefined,
   };
