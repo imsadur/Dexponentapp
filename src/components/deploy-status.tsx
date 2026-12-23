@@ -1,4 +1,5 @@
 "use client";
+import { STAKE_RULES } from "@/domain/manager-stake";
 import {
   ArrowClockwise,
   ArrowRight,
@@ -264,8 +265,8 @@ function Success({ run, farm, template, name }: { run: DeployRun; farm: Farm; te
   );
 }
 
-const PENDING_STEPS: { phase: DeployPhase; title: string; detail: (network: string) => string }[] = [
-  { phase: "wallet", title: "Confirm in your wallet", detail: () => "Approve the deployment transaction" },
+const PENDING_STEPS: { phase: DeployPhase; title: string; detail: (network: string, stake: string | null) => string }[] = [
+  { phase: "wallet", title: "Confirm in your wallet", detail: (_, stake) => (stake ? `Approve the deployment and your ${stake} stake` : "Approve the deployment transaction") },
   { phase: "submitting", title: "Submit transaction", detail: (n) => `Sending to ${n}` },
   { phase: "confirming", title: "Confirm on-chain", detail: (n) => `Waiting for ${n} to confirm` },
   { phase: "success", title: "Go live", detail: () => "Listed in Explore once confirmed" },
@@ -273,10 +274,12 @@ const PENDING_STEPS: { phase: DeployPhase; title: string; detail: (network: stri
 
 function Pending({ run, farm, name }: { run: DeployRun; farm: Farm; name: string }) {
   const at = PENDING_STEPS.findIndex((s) => s.phase === run.phase);
+  const stakeUsd = Number(farm.values.managerStake ?? STAKE_RULES.defaultStakeUsd);
+  const stake = stakeUsd > 0 ? `$${stakeUsd.toLocaleString("en-US")}` : null;
   const headline = run.phase === "wallet" ? "Confirm in your wallet" : `Deploying ${name}`;
   const lede =
     run.phase === "wallet"
-      ? "Check your wallet and approve the deployment transaction. Nothing is sent until you confirm."
+      ? `Check your wallet and approve the deployment${stake ? ` and your ${stake} stake` : ""}. Nothing is sent until you confirm.`
       : "Keep this page open. Deployment usually takes under a minute.";
   return (
     <section className="deploy-panel" aria-labelledby="deploy-title" aria-busy="true">
@@ -296,7 +299,7 @@ function Pending({ run, farm, name }: { run: DeployRun; farm: Farm; name: string
                 </span>
                 <span>
                   <strong>{step.title}</strong>
-                  <small>{step.detail(farm.network)}</small>
+                  <small>{step.detail(farm.network, stake)}</small>
                 </span>
                 <span className="sr-only">{state === "done" ? "(done)" : state === "current" ? "(in progress)" : "(waiting)"}</span>
               </li>

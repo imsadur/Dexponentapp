@@ -1,4 +1,5 @@
 "use client";
+import { ManagerStakeCard } from "./stake-ui";
 import {
   ArrowDown,
   ArrowRight,
@@ -169,6 +170,7 @@ export function OverviewTab({ farm, onAction, onTab }: { farm: Farm; onAction: (
     <div className="dtfw-overview">
       {/* Withdrawal requests first: they have deadlines. */}
       <DtfWithdrawalsPreview dtf={dtf} onViewAll={() => onTab("Withdrawals")} />
+      <ManagerStakeCard farm={farm} />
       {/* Perp: markets first; open positions follow them, or drop to the end of the page while there are none. */}
       {farm.type === "PERPETUAL" ? <DtfPairs farm={farm} /> : isTargetBasket(farm.type) ? <RebalancedAllocation farm={farm} /> : isBasketType(farm.type) ? <IndexAllocation farm={farm} /> : <SpotHoldingsSummary farm={farm} />}
       {farm.type === "PERPETUAL" && hasPosition && <PerpPositions farm={farm} />}

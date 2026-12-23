@@ -1,4 +1,6 @@
 "use client";
+import { lockDaysFor, lockLabel, raiseCap, STAKE_RULES } from "@/domain/manager-stake";
+import { stakeOf } from "./stake-ui";
 import { parseTiers, quarterlyRate, tierLabel, tiersOn } from "@/domain/fee-schedule";
 import { richTextPlain, thesisOf, thesisSummary } from "@/domain/thesis";
 import { useEffect, useRef, useState } from "react";
@@ -843,10 +845,10 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
     step: 2,
     rows: pick(
       farm.type === "PERPETUAL"
-        ? [["Max leverage", "leverage"], ["Margin", "margin"], ["NAV capacity", "capacity"]]
+        ? [["Max leverage", "leverage"], ["Margin", "margin"]]
         : farm.type === "SPOT"
-          ? [["Capital allocated", "allocation"], ["NAV capacity", "capacity"]]
-          : [["NAV capacity", "capacity"]],
+          ? [["Capital allocated", "allocation"]]
+          : [],
     ),
   };
   if (sizing.rows.length) sections.push(sizing);
@@ -891,6 +893,17 @@ function reviewSections(farm: Farm, t: NonNullable<ReturnType<typeof templateByI
         ["Instant withdrawal fee", "earlyExitFee"],
         ["Cooldown", "cooldownDays"],
       ]),
+    ],
+  });
+  const stake = stakeOf(v);
+  sections.push({
+    title: "Your stake",
+    step: 2,
+    rows: [
+      R("Your stake", Number.isFinite(stake) ? `$${stake.toLocaleString("en-US")} · deposited when you deploy` : "—"),
+      R("Subscribers can deposit up to", Number.isFinite(stake) ? `$${raiseCap(stake).toLocaleString("en-US")} (${STAKE_RULES.capMultiple}× your stake)` : "—"),
+      R("Lock", `${lockLabel(lockDaysFor(farm.type))} from launch · set by Dexponent`),
+      R("Withdrawing", `Up to ${STAKE_RULES.maxWithdrawPct}% at a time, every ${STAKE_RULES.withdrawEveryDays} days, after the lock`),
     ],
   });
   sections.push({ title: "Visibility", step: 2, rows: [R("Visibility", v.visibility === "Private" ? "Private · hidden from Explore" : "Public · listed in Explore"), R("Subscriber verification", v.kyc === "On" ? "KYC required to deposit" : "Not required")] });

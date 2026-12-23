@@ -2,7 +2,7 @@
 import { ChatCircleText, Receipt } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { POST_KINDS, POST_KIND_LABEL, profileSteps, type PostKind } from "@/domain/community";
+import { profileSteps } from "@/domain/community";
 import { formatCount } from "@/domain/format";
 import { strategyHref } from "@/domain/routes";
 import { transactionHistory } from "@/domain/tx-history";
@@ -25,7 +25,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /**
- * My activity: everything this subscriber has done across DTFs. The Feed lists their posts and theses
+ * My activity: everything this subscriber has done across DTFs. The Feed lists their posts
  * (filter by kind or by the DTF they wrote on); Transactions lists their deposits, withdrawals and claims.
  */
 export function MyActivityPage({ network }: { network: string }) {
@@ -35,7 +35,6 @@ export function MyActivityPage({ network }: { network: string }) {
   const withdrawals = useWithdrawals();
   const { posts } = usePosts();
   const [tab, setTab] = useState<Tab>("feed");
-  const [kind, setKind] = useState<PostKind | "all">("all");
   const [dtfId, setDtfId] = useState<string | undefined>();
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ feed: null, transactions: null });
 
@@ -46,7 +45,6 @@ export function MyActivityPage({ network }: { network: string }) {
 
   const me = data.wallet?.toLowerCase() ?? "";
   const mine = useMemo(() => posts.filter((p) => p.author === me), [posts, me]);
-  const kindCount = (k: PostKind | "all") => (k === "all" ? mine.length : mine.filter((p) => p.kind === k).length);
   const names = useMemo(() => new Map(data.allDtfs.map((d) => [d.id, d.name])), [data.allDtfs]);
   const where = useMemo(() => {
     const counts = new Map<string, number>();
@@ -85,7 +83,6 @@ export function MyActivityPage({ network }: { network: string }) {
     choose(next);
     tabRefs.current[next]?.focus();
   };
-  const theses = kindCount("thesis");
 
   return (
     <div className="ma-page">
@@ -113,10 +110,6 @@ export function MyActivityPage({ network }: { network: string }) {
           <div>
             <dt>Posts</dt>
             <dd>{formatCount(mine.length)}</dd>
-          </div>
-          <div>
-            <dt>Theses</dt>
-            <dd>{formatCount(theses)}</dd>
           </div>
           <div>
             <dt>DTFs written on</dt>
@@ -155,14 +148,7 @@ export function MyActivityPage({ network }: { network: string }) {
         {tab === "feed" ? (
           <div className="ma-feed">
             <div className="ma-feed-main">
-              <div className="dtfw-filter" role="group" aria-label="Filter posts by kind">
-                {(["all", ...POST_KINDS] as const).map((k) => (
-                  <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>
-                    {k === "all" ? "All" : POST_KIND_LABEL[k]} <span className="ma-count">{kindCount(k)}</span>
-                  </button>
-                ))}
-              </div>
-              <MyPosts dtfs={data.allDtfs} kind={kind} dtfId={dtfId} />
+              <MyPosts dtfs={data.allDtfs} dtfId={dtfId} />
             </div>
             <aside className="ma-where" aria-labelledby="ma-where-title">
               <h2 id="ma-where-title">Where you wrote</h2>
@@ -182,7 +168,7 @@ export function MyActivityPage({ network }: { network: string }) {
                         <span>{w.name}</span>
                         <span className="ma-count">{w.n}</span>
                       </button>
-                      <Link className="ma-open" href={strategyHref(w.id) + "&tab=activity"} aria-label={`Open ${w.name} activity`}>
+                      <Link className="ma-open" href={strategyHref(w.id) + "#dtf-activity"} aria-label={`Open ${w.name} activity`}>
                         Open
                       </Link>
                     </li>

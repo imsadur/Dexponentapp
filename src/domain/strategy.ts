@@ -176,6 +176,10 @@ export type Farm = {
   /** Wallet that built or launched this DTF. Sample DTFs have none and belong to the preview wallet. */
   owner?: string;
   lpPositions?: { address: string; depositedUsd: number }[];
+  /** Manager's own stake after launch: additions and withdrawals (see manager-stake.ts). */
+  stakeEvents?: import("./manager-stake").StakeEvent[];
+  /** Manager videos shown on the DTF page's Videos tab. */
+  videos?: import("./videos").DtfVideo[];
 };
 export type User = { name: string; workspace: string };
 export type FarmManager = User & { wallet?: string };
@@ -1006,7 +1010,23 @@ export const farmSchema = z.object({
   icon: z.string().optional(),
   owner: z.string().optional(),
   documents: z
-    .array(z.object({ id: z.string().optional(), name: z.string(), size: z.number(), type: z.string() }))
+    .array(z.object({ id: z.string().optional(), name: z.string(), size: z.number(), type: z.string(), category: z.string().optional() }))
+    .optional(),
+  stakeEvents: z
+    .array(z.object({ kind: z.enum(["add", "withdraw"]), usd: z.number(), at: z.string() }))
+    .optional(),
+  videos: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        description: z.string(),
+        url: z.string().optional(),
+        file: z.object({ name: z.string(), size: z.number(), type: z.string() }).optional(),
+        poster: z.string().optional(),
+        at: z.string(),
+      }),
+    )
     .optional(),
   lpPositions: z
     .array(z.object({ address: z.string(), depositedUsd: z.number() }))

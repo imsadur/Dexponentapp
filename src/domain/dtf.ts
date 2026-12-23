@@ -1,4 +1,5 @@
 import { isBasketType, type Farm, type RiskLevel, type StrategyType } from "./strategy";
+import { raiseCap, type StakeEvent } from "./manager-stake";
 import { indexHoldingWeights } from "./metrics";
 import { effectiveApprovedFee, existingReduction, scheduleOf, type FeeSchedule } from "./fee-schedule";
 import { thesisOf } from "./thesis";
@@ -53,6 +54,8 @@ export type PublicDtf = {
   feeReduction?: { rate: number; effectiveAt: string };
   /** Smallest deposit the manager accepts, in the base token. Unset = platform minimum. */
   minDeposit?: number;
+  /** Manager's own stake, USD. Subscribers can deposit up to STAKE_RULES.capMultiple × this. Unset: no cap shown. */
+  managerStake?: number;
   /** Takes directional (non-hedged) positions. Only meaningful for PERPETUAL. */
   directional?: boolean;
   /** Target weights when known (workspace Farms); otherwise derived for the demo. */
@@ -85,18 +88,18 @@ const describe = (type: StrategyType, manager: string, network: string, base: st
 type CatalogueRow = Omit<PublicDtf, "description">;
 
 const catalogue: CatalogueRow[] = [
-  { id: "dtf-l1-majors", name: "L1 Majors Index", symbol: "L1MAJ", type: "INDEX", manager: "Northbeam Capital", network: "Base", baseAsset: "USDC", tvl: 4_820_000, targetApr: 12, bufferPct: 10, lockupDays: 0, apy7d: 11.4, change30d: 6.2, risk: "MEDIUM", assets: ["BTC", "ETH", "SOL", "AVAX"], lps: 412, launchedAt: "2026-03-14", trending: 98, managementFee: 1, performanceFee: 10 },
-  { id: "dtf-funding-harvest", name: "Funding Harvest", symbol: "FHRV", type: "PERPETUAL", manager: "Kestrel Labs", network: "Solana", baseAsset: "USDC", tvl: 3_150_000, targetApr: 15, bufferPct: 10, lockupDays: 15, apy7d: 16.9, change30d: 2.1, risk: "HIGH", assets: ["USDC", "ETH", "BTC"], lps: 238, launchedAt: "2026-05-02", trending: 94, managementFee: 1.5, performanceFee: 15 },
-  { id: "dtf-defi-bluechip", name: "DeFi Blue Chip", symbol: "DEFIBC", type: "INDEX", manager: "Orbit Research", network: "Base", baseAsset: "USDC", tvl: 2_460_000, targetApr: 10, bufferPct: 10, lockupDays: 0, apy7d: 9.8, change30d: 8.7, risk: "HIGH", assets: ["UNI", "AAVE", "LINK", "ETH", "ARB", "OP"], lps: 305, launchedAt: "2026-02-20", trending: 90, managementFee: 1, performanceFee: 10 },
-  { id: "dtf-stable-lending", name: "Stable Lending Plus", symbol: "SLP", type: "SPOT", manager: "Harbor Yield", network: "Base", baseAsset: "USDC", tvl: 6_210_000, targetApr: 6.5, bufferPct: 10, lockupDays: 0, apy7d: 6.4, change30d: 0.52, risk: "LOW", assets: ["USDC", "USDT", "DAI"], lps: 688, launchedAt: "2025-12-08", trending: 86, managementFee: 0.5, performanceFee: 10 },
-  { id: "dtf-eth-basis", name: "ETH Basis Trade", symbol: "ETHB", type: "PERPETUAL", manager: "Kestrel Labs", network: "Base", baseAsset: "USDC", tvl: 1_980_000, targetApr: 12, bufferPct: 10, lockupDays: 7, apy7d: 13.2, change30d: 1.6, risk: "MEDIUM", assets: ["ETH", "USDC"], lps: 171, launchedAt: "2026-06-11", trending: 81, managementFee: 1.5, performanceFee: 15 },
-  { id: "dtf-btc-eth-5050", name: "BTC / ETH 50-50", symbol: "BE50", type: "INDEX", manager: "Northbeam Capital", network: "Solana", baseAsset: "USDC", tvl: 3_740_000, targetApr: 9, bufferPct: 10, lockupDays: 0, apy7d: 8.9, change30d: 4.9, risk: "MEDIUM", assets: ["WBTC", "ETH"], lps: 356, launchedAt: "2026-01-17", trending: 77, managementFee: 0.75, performanceFee: 10, weights: [{ asset: "WBTC", weight: 50 }, { asset: "ETH", weight: 50 }] },
-  { id: "dtf-sol-momentum", name: "SOL Momentum", symbol: "SOLM", type: "PERPETUAL", manager: "Vela Quant", network: "Solana", baseAsset: "USDC", tvl: 640_000, targetApr: 25, bufferPct: 10, lockupDays: 30, apy7d: -12.6, change30d: -4.3, risk: "CRITICAL", assets: ["SOL", "USDC"], lps: 64, launchedAt: "2026-08-03", trending: 72, managementFee: 2, performanceFee: 20, directional: true },
-  { id: "dtf-l2-ecosystem", name: "L2 Ecosystem", symbol: "L2E", type: "INDEX", manager: "Orbit Research", network: "Base", baseAsset: "USDC", tvl: 890_000, targetApr: 10, bufferPct: 10, lockupDays: 0, apy7d: 7.3, change30d: -1.8, risk: "HIGH", assets: ["ARB", "OP", "ETH", "LINK"], lps: 48, launchedAt: "2026-10-22", trending: 69, managementFee: 1, performanceFee: 10 },
-  { id: "dtf-conservative-usdt", name: "Conservative USDT", symbol: "CUSDT", type: "SPOT", manager: "Harbor Yield", network: "Solana", baseAsset: "USDT", tvl: 2_120_000, targetApr: 5, bufferPct: 10, lockupDays: 0, apy7d: 5.1, change30d: 0.41, risk: "LOW", assets: ["USDT", "USDC"], lps: 254, launchedAt: "2026-04-05", trending: 61, managementFee: 0.5, performanceFee: 5 },
-  { id: "dtf-market-neutral", name: "Market Neutral Core", symbol: "MNC", type: "PERPETUAL", manager: "Vela Quant", network: "Solana", baseAsset: "USDC", tvl: 1_310_000, targetApr: 11, bufferPct: 10, lockupDays: 15, apy7d: 10.7, change30d: 0.93, risk: "MEDIUM", assets: ["BTC", "ETH", "SOL", "USDC"], lps: 133, launchedAt: "2026-07-19", trending: 55, managementFee: 1.5, performanceFee: 15 },
-  { id: "dtf-lp-yield", name: "Blue Chip LP Yield", symbol: "BCLP", type: "SPOT", manager: "Meridian Partners", network: "Base", baseAsset: "USDC", tvl: 1_050_000, targetApr: 8, bufferPct: 10, lockupDays: 0, apy7d: 7.9, change30d: 1.2, risk: "MEDIUM", assets: ["ETH", "USDC", "WBTC"], lps: 119, launchedAt: "2026-05-28", trending: 48, managementFee: 1, performanceFee: 10 },
-  { id: "dtf-alt-basket", name: "Large Cap Alt Basket", symbol: "LCALT", type: "INDEX", manager: "Meridian Partners", network: "Solana", baseAsset: "USDC", tvl: 520_000, targetApr: 14, bufferPct: 10, lockupDays: 0, apy7d: null, change30d: 1.1, risk: "HIGH", assets: ["SOL", "AVAX", "LINK", "DOGE", "UNI", "AAVE", "ARB", "OP"], lps: 37, launchedAt: "2026-11-19", trending: 42, managementFee: 1, performanceFee: 10 },
+  { id: "dtf-l1-majors", name: "L1 Majors Index", symbol: "L1MAJ", type: "INDEX", manager: "Northbeam Capital", network: "Base", baseAsset: "USDC", tvl: 4_820_000, targetApr: 12, bufferPct: 10, lockupDays: 0, apy7d: 11.4, change30d: 6.2, risk: "MEDIUM", assets: ["BTC", "ETH", "SOL", "AVAX"], lps: 412, launchedAt: "2026-03-14", managerStake: 80_000, trending: 98, managementFee: 1, performanceFee: 10 },
+  { id: "dtf-funding-harvest", name: "Funding Harvest", symbol: "FHRV", type: "PERPETUAL", manager: "Kestrel Labs", network: "Solana", baseAsset: "USDC", tvl: 3_150_000, targetApr: 15, bufferPct: 10, lockupDays: 15, apy7d: 16.9, change30d: 2.1, risk: "HIGH", assets: ["USDC", "ETH", "BTC"], lps: 238, launchedAt: "2026-05-02", managerStake: 52_000, trending: 94, managementFee: 1.5, performanceFee: 15 },
+  { id: "dtf-defi-bluechip", name: "DeFi Blue Chip", symbol: "DEFIBC", type: "INDEX", manager: "Orbit Research", network: "Base", baseAsset: "USDC", tvl: 2_460_000, targetApr: 10, bufferPct: 10, lockupDays: 0, apy7d: 9.8, change30d: 8.7, risk: "HIGH", assets: ["UNI", "AAVE", "LINK", "ETH", "ARB", "OP"], lps: 305, launchedAt: "2026-02-20", managerStake: 41_000, trending: 90, managementFee: 1, performanceFee: 10 },
+  { id: "dtf-stable-lending", name: "Stable Lending Plus", symbol: "SLP", type: "SPOT", manager: "Harbor Yield", network: "Base", baseAsset: "USDC", tvl: 6_210_000, targetApr: 6.5, bufferPct: 10, lockupDays: 0, apy7d: 6.4, change30d: 0.52, risk: "LOW", assets: ["USDC", "USDT", "DAI"], lps: 688, launchedAt: "2025-12-08", managerStake: 104_000, trending: 86, managementFee: 0.5, performanceFee: 10 },
+  { id: "dtf-eth-basis", name: "ETH Basis Trade", symbol: "ETHB", type: "PERPETUAL", manager: "Kestrel Labs", network: "Base", baseAsset: "USDC", tvl: 1_980_000, targetApr: 12, bufferPct: 10, lockupDays: 7, apy7d: 13.2, change30d: 1.6, risk: "MEDIUM", assets: ["ETH", "USDC"], lps: 171, launchedAt: "2026-06-11", managerStake: 33_000, trending: 81, managementFee: 1.5, performanceFee: 15 },
+  { id: "dtf-btc-eth-5050", name: "BTC / ETH 50-50", symbol: "BE50", type: "INDEX", manager: "Northbeam Capital", network: "Solana", baseAsset: "USDC", tvl: 3_740_000, targetApr: 9, bufferPct: 10, lockupDays: 0, apy7d: 8.9, change30d: 4.9, risk: "MEDIUM", assets: ["WBTC", "ETH"], lps: 356, launchedAt: "2026-01-17", managerStake: 62_000, trending: 77, managementFee: 0.75, performanceFee: 10, weights: [{ asset: "WBTC", weight: 50 }, { asset: "ETH", weight: 50 }] },
+  { id: "dtf-sol-momentum", name: "SOL Momentum", symbol: "SOLM", type: "PERPETUAL", manager: "Vela Quant", network: "Solana", baseAsset: "USDC", tvl: 640_000, targetApr: 25, bufferPct: 10, lockupDays: 30, apy7d: -12.6, change30d: -4.3, risk: "CRITICAL", assets: ["SOL", "USDC"], lps: 64, launchedAt: "2026-08-03", managerStake: 11_000, trending: 72, managementFee: 2, performanceFee: 20, directional: true },
+  { id: "dtf-l2-ecosystem", name: "L2 Ecosystem", symbol: "L2E", type: "INDEX", manager: "Orbit Research", network: "Base", baseAsset: "USDC", tvl: 890_000, targetApr: 10, bufferPct: 10, lockupDays: 0, apy7d: 7.3, change30d: -1.8, risk: "HIGH", assets: ["ARB", "OP", "ETH", "LINK"], lps: 48, launchedAt: "2026-10-22", managerStake: 15_000, trending: 69, managementFee: 1, performanceFee: 10 },
+  { id: "dtf-conservative-usdt", name: "Conservative USDT", symbol: "CUSDT", type: "SPOT", manager: "Harbor Yield", network: "Solana", baseAsset: "USDT", tvl: 2_120_000, targetApr: 5, bufferPct: 10, lockupDays: 0, apy7d: 5.1, change30d: 0.41, risk: "LOW", assets: ["USDT", "USDC"], lps: 254, launchedAt: "2026-04-05", managerStake: 35_000, trending: 61, managementFee: 0.5, performanceFee: 5 },
+  { id: "dtf-market-neutral", name: "Market Neutral Core", symbol: "MNC", type: "PERPETUAL", manager: "Vela Quant", network: "Solana", baseAsset: "USDC", tvl: 1_310_000, targetApr: 11, bufferPct: 10, lockupDays: 15, apy7d: 10.7, change30d: 0.93, risk: "MEDIUM", assets: ["BTC", "ETH", "SOL", "USDC"], lps: 133, launchedAt: "2026-07-19", managerStake: 22_000, trending: 55, managementFee: 1.5, performanceFee: 15 },
+  { id: "dtf-lp-yield", name: "Blue Chip LP Yield", symbol: "BCLP", type: "SPOT", manager: "Meridian Partners", network: "Base", baseAsset: "USDC", tvl: 1_050_000, targetApr: 8, bufferPct: 10, lockupDays: 0, apy7d: 7.9, change30d: 1.2, risk: "MEDIUM", assets: ["ETH", "USDC", "WBTC"], lps: 119, launchedAt: "2026-05-28", managerStake: 18_000, trending: 48, managementFee: 1, performanceFee: 10 },
+  { id: "dtf-alt-basket", name: "Large Cap Alt Basket", symbol: "LCALT", type: "INDEX", manager: "Meridian Partners", network: "Solana", baseAsset: "USDC", tvl: 520_000, targetApr: 14, bufferPct: 10, lockupDays: 0, apy7d: null, change30d: 1.1, risk: "HIGH", assets: ["SOL", "AVAX", "LINK", "DOGE", "UNI", "AAVE", "ARB", "OP"], lps: 37, launchedAt: "2026-11-19", managerStake: 9_000, trending: 42, managementFee: 1, performanceFee: 10 },
 ];
 
 // Demo vault settings for the demo catalogue (like every other catalogue figure).
@@ -171,6 +174,30 @@ const optionalNumber = (value: unknown) => {
 };
 
 /** Lists an active workspace Farm as a public DTF. */
+/** Events of the manager's stake: saved additions and withdrawals, or the stake set at creation on launch day. */
+export function farmStakeEvents(farm: Farm): StakeEvent[] {
+  if (farm.stakeEvents?.length) return farm.stakeEvents;
+  const initial = Number(farm.values.managerStake);
+  return initial > 0 ? [{ kind: "add", usd: initial, at: farm.createdAt }] : [];
+}
+/** Deposit cap from the manager's stake: the cap, room left and how full it is. Null when the DTF has no stake. */
+export function dtfCapacity(dtf: Pick<PublicDtf, "managerStake" | "tvl">) {
+  if (dtf.managerStake === undefined) return null;
+  const cap = raiseCap(dtf.managerStake);
+  return { stake: dtf.managerStake, cap, room: Math.max(0, cap - dtf.tvl), pct: cap > 0 ? Math.min(100, (dtf.tvl / cap) * 100) : 100 };
+}
+
+/** Deposit cap: 100× the manager's stake, or the older fixed capacity for DTFs without a stake. 0 = none. */
+export function farmCapacity(farm: Farm) {
+  const stake = farmStake(farm);
+  return stake !== undefined ? raiseCap(stake) : Number(farm.values.capacity) || 0;
+}
+const farmStake = (farm: Farm) => {
+  const events = farmStakeEvents(farm);
+  if (!events.length) return undefined;
+  return events.reduce((sum, e) => sum + (e.kind === "add" ? e.usd : -e.usd), 0);
+};
+
 export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
   const assets = farmHoldings(farm);
   const lps = Number(farm.values.activeLps) || farm.lpPositions?.length || 0;
@@ -217,6 +244,7 @@ export function dtfFromFarm(farm: Farm, manager: string): PublicDtf {
     earlyExitFee: optionalNumber(farm.values.earlyExitFee),
     cooldownDays: optionalNumber(farm.values.cooldownDays),
     minDeposit: Number(farm.values.minDeposit) > 0 ? Number(farm.values.minDeposit) : undefined,
+    managerStake: farmStake(farm),
     weights: weights?.length ? weights : undefined,
     audit:
       typeof farm.values.auditedBy === "string" && farm.values.auditedBy.trim()

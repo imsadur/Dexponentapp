@@ -75,6 +75,8 @@ export function seedFarms(): Farm[] {
       ...templateById(data.template)!.defaults,
       name: data.name,
       demoPosition: [72_480, 47_580, 64_200][i],
+      // Manager's own stake: subscribers can deposit up to 100× this.
+      managerStake: [47_000, 28_000, 15_000][i],
       lockedUsd: data.lockedUsd,
       activeLps: data.activeLps,
       topHolderPct: data.topHolderPct,

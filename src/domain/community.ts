@@ -1,6 +1,6 @@
 /**
- * Subscriber community on a DTF: short posts (comments, feedback, suggestions, theses) with an optional
- * image or document, and the platform's recent-deposits ticker. Stored in this browser until a backend
+ * Subscriber community on a DTF: short formatted posts with inline images and an optional
+ * document, and the platform's recent-deposits ticker. Stored in this browser until a backend
  * exists; sample posts and deposits are simulated and flagged as such.
  */
 import { demoAddress, dtfActivity, type PublicDtf } from "./dtf";
@@ -25,7 +25,9 @@ export type DtfPost = {
   name: string;
   avatar: string;
   kind: PostKind;
+  /** Plain text, or sanitised HTML when `format` is "html" (posts written with the editor). */
   text: string;
+  format?: "html";
   attachment?: PostAttachment;
   at: string;
   /** Simulated example, not written by a real person. */

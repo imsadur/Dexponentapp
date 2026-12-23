@@ -175,6 +175,9 @@ export function RichTextEditor({
   onAttach,
   error,
   labelledBy,
+  label,
+  hint,
+  compact = false,
 }: {
   id: string;
   value: string;
@@ -185,6 +188,12 @@ export function RichTextEditor({
   onAttach?: (file: File) => Promise<AttachResult>;
   error?: string;
   labelledBy?: string;
+  /** Accessible name when there's no visible label to point at. */
+  label?: string;
+  /** Replaces the default help line under the editor. */
+  hint?: string;
+  /** Shorter editor with the essential tools only (posts). */
+  compact?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const range = useRef<Range | null>(null);
@@ -366,9 +375,9 @@ export function RichTextEditor({
   );
 
   return (
-    <div className="rt" data-invalid={!!error || over}>
+    <div className={compact ? "rt rt-compact" : "rt"} data-invalid={!!error || over}>
       <div className="rt-toolbar" role="toolbar" aria-label="Formatting" ref={toolbarRef}>
-        <div className="rt-group">
+        {!compact && <div className="rt-group">
           <button type="button" className="rt-btn rt-block" aria-haspopup="menu" aria-expanded={pop === "block"} onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === "block" ? null : "block")}>
             {BLOCKS.find((b) => b.tag === block)?.label ?? "Paragraph"} <CaretDown size={11} />
           </button>
@@ -381,13 +390,13 @@ export function RichTextEditor({
               ))}
             </div>
           )}
-        </div>
-        <span className="rt-sep" aria-hidden="true" />
+        </div>}
+        {!compact && <span className="rt-sep" aria-hidden="true" />}
         <Btn label="Bold (⌘B)" on={active.bold} onClick={() => exec("bold")}><TextB size={16} weight="bold" /></Btn>
         <Btn label="Italic (⌘I)" on={active.italic} onClick={() => exec("italic")}><TextItalic size={16} /></Btn>
         <Btn label="Underline (⌘U)" on={active.underline} onClick={() => exec("underline")}><TextUnderline size={16} /></Btn>
-        <Btn label="Strikethrough" on={active.strikeThrough} onClick={() => exec("strikeThrough")}><TextStrikethrough size={16} /></Btn>
-        <div className="rt-group">
+        {!compact && <Btn label="Strikethrough" on={active.strikeThrough} onClick={() => exec("strikeThrough")}><TextStrikethrough size={16} /></Btn>}
+        {!compact && <div className="rt-group">
           <Btn label="Text colour and highlight" on={pop === "color"} onClick={() => setPop(pop === "color" ? null : "color")}><TextAa size={16} /></Btn>
           {pop === "color" && (
             <div className="rt-pop rt-colors">
@@ -405,12 +414,12 @@ export function RichTextEditor({
               </div>
             </div>
           )}
-        </div>
+        </div>}
         <span className="rt-sep" aria-hidden="true" />
         <Btn label="Bulleted list" on={active.ul} onClick={() => exec("insertUnorderedList")}><ListBullets size={16} /></Btn>
         <Btn label="Numbered list" on={active.ol} onClick={() => exec("insertOrderedList")}><ListNumbers size={16} /></Btn>
         <Btn label="Quote" on={block === "blockquote"} onClick={() => setBlockTag("blockquote")}><Quotes size={16} /></Btn>
-        <Btn label="Divider" onClick={() => exec("insertHorizontalRule")}><Minus size={16} /></Btn>
+        {!compact && <Btn label="Divider" onClick={() => exec("insertHorizontalRule")}><Minus size={16} /></Btn>}
         <span className="rt-sep" aria-hidden="true" />
         <div className="rt-group">
           <Btn label="Link (⌘K)" on={pop === "link"} onClick={() => setPop(pop === "link" ? null : "link")}><LinkSimple size={16} /></Btn>
@@ -450,10 +459,14 @@ export function RichTextEditor({
         </div>
         <Btn label="Insert image" onClick={() => { refreshState(); imageInput.current?.click(); }}><ImageSquare size={16} /></Btn>
         {onAttach && <Btn label="Attach a file" onClick={() => { refreshState(); fileInput.current?.click(); }}><Paperclip size={16} /></Btn>}
-        <span className="rt-sep" aria-hidden="true" />
-        <Btn label="Clear formatting" onClick={() => exec("removeFormat")}><Eraser size={16} /></Btn>
-        <Btn label="Undo" onClick={() => exec("undo")}><ArrowCounterClockwise size={16} /></Btn>
-        <Btn label="Redo" onClick={() => exec("redo")}><ArrowClockwise size={16} /></Btn>
+        {!compact && (
+          <>
+            <span className="rt-sep" aria-hidden="true" />
+            <Btn label="Clear formatting" onClick={() => exec("removeFormat")}><Eraser size={16} /></Btn>
+            <Btn label="Undo" onClick={() => exec("undo")}><ArrowCounterClockwise size={16} /></Btn>
+            <Btn label="Redo" onClick={() => exec("redo")}><ArrowClockwise size={16} /></Btn>
+          </>
+        )}
         <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void addImages(f); }} />
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void attach(f); }} />
       </div>
@@ -466,6 +479,7 @@ export function RichTextEditor({
         role="textbox"
         aria-multiline="true"
         aria-labelledby={labelledBy}
+        aria-label={labelledBy ? undefined : label}
         aria-describedby={hintId}
         aria-invalid={!!error || over}
         data-placeholder={placeholder}
@@ -479,7 +493,7 @@ export function RichTextEditor({
         onDrop={onDrop}
       />
       <div className="rt-foot" id={hintId}>
-        <span>{note || "Headings, colour, lists, links, emoji, images and files. Paste from Docs or Notion keeps the formatting."}</span>
+        <span>{note || hint || "Headings, colour, lists, links, emoji, images and files. Paste from Docs or Notion keeps the formatting."}</span>
         <span className={over ? "rt-over" : undefined}>
           {count.toLocaleString("en-US")}/{maxChars.toLocaleString("en-US")}
         </span>

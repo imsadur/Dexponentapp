@@ -115,6 +115,19 @@ import { articleById, articlesIn, helpCategories, popularIssues, supportMailto }
 import { DtfStrategies, VIEW_KEY as EXPLORE_VIEW_KEY } from "./dtf-strategies";
 import { RecentDepositsTicker } from "./recent-deposits";
 import { DtfMark, typeLabel } from "./dtf-shared";
+import { SelectMenu, type MenuOption } from "./select-menu";
+import {
+  attentionReasons,
+  isDraftFarm,
+  isManagerReturnSort,
+  matchesStatus,
+  rowReturn,
+  sortManagedFarms,
+  type ManagerReturnSort,
+  type ManagerSort,
+  type ManagerStatusFilter,
+  type ManagerTypeFilter,
+} from "@/domain/manager-sort";
 import { TemplateDetail } from "./template-detail";
 import { Positions } from "./positions";
 import { DtfDetail } from "./dtf-detail";
@@ -1329,14 +1342,20 @@ function ReturnCell({ row }: { row: ManagerRow | undefined }) {
   );
 }
 
+function PeriodReturn({ value }: { value: number | null }) {
+  if (value === null) return <>{MISSING}</>;
+  return <strong className={`return-cell ${toneOf(value) ?? ""}`}>{formatSignedPct(value)}</strong>;
+}
+
 /** Columns of the My DTFs table, reused by its empty state so both line up. */
 const MANAGED_COLUMNS = ["DTF", "Status", "NAV", "Return", "24h", "Net flows · 30D", "Subscribers"];
 
 const farmHref = (f: Farm) => (f.status === "DRAFT" || f.status === "SIMULATION" ? `/app/farms/new?draft=${f.id}` : farmDetailHref(f.id));
 
 /** My DTFs (Overview and the My DTFs page): same list style as Explore. The whole row opens the DTF. */
-function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow[]; connected: boolean }) {
+function FarmTable({ farms, rows, connected, returnPeriod }: { farms: Farm[]; rows: ManagerRow[]; connected: boolean; returnPeriod?: ManagerReturnSort }) {
   const router = useRouter();
+  const [now] = useState(() => Date.now());
   const byFarm = new Map(rows.map((row) => [row.farm.id, row]));
   // Nothing to list: the get-started card stands on its own instead of sitting inside the table box.
   if (!farms.length) return <ManagerNudge connected={connected} />;
@@ -1346,7 +1365,9 @@ function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow
         <thead>
           <tr>
             {MANAGED_COLUMNS.map((c, i) => (
-              <th key={c} scope="col" className={i > 1 ? "numeric" : undefined}>{c}</th>
+              <th key={c} scope="col" className={i > 1 ? "numeric" : undefined}>
+                {c === "Return" && returnPeriod ? `Return · ${RETURN_SHORT[returnPeriod]}` : c}
+              </th>
             ))}
           </tr>
         </thead>
@@ -1354,6 +1375,9 @@ function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow
           {farms.map((f) => {
             const row = byFarm.get(f.id);
             const live = Boolean(row?.live);
+            // The status badge already says Paused / Failed; the note adds what it doesn't.
+            const reasons = attentionReasons(f, row).filter((r) => r.label !== "Paused" && r.label !== "Deploy failed");
+            const attention = reasons.length ? { first: reasons[0].label, all: reasons.map((r) => r.label).join(" · ") } : null;
             return (
               <tr key={f.id} onClick={() => router.push(farmHref(f))}>
                 <td>
@@ -1374,10 +1398,15 @@ function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow
                   </span>
                 </td>
                 <td>
-                  <Badge tone={statusTone[f.status] ?? "amber"}>{statusLabel(f.status)}</Badge>
+                  <span className="managed-status">
+                    <Badge tone={statusTone[f.status] ?? "amber"}>{statusLabel(f.status)}</Badge>
+                    {attention && <small className="managed-attn" title={attention.all}>{attention.first}</small>}
+                  </span>
                 </td>
                 <td className="numeric">{live ? formatUsdCompact(row!.tvl) : MISSING}</td>
-                <td className="numeric"><ReturnCell row={row} /></td>
+                <td className="numeric">
+                  {returnPeriod ? <PeriodReturn value={rowReturn(row, returnPeriod, now)} /> : <ReturnCell row={row} />}
+                </td>
                 <td className={`numeric ${toneOf(live ? row!.change24hPct : null) ?? ""}`}>
                   {live ? formatSignedPct(row!.change24hPct) : MISSING}
                 </td>
@@ -1394,26 +1423,58 @@ function FarmTable({ farms, rows, connected }: { farms: Farm[]; rows: ManagerRow
   );
 }
 
-const typeFilters = ["ALL", "INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"] as const;
+const SORT_OPTIONS: MenuOption<ManagerSort>[] = [
+  { value: "attention", label: "Needs attention" },
+  { value: "nav", label: "Net asset value" },
+  { value: "flows", label: "Net flows (30D)" },
+  { value: "subscribers", label: "Most subscribers" },
+  { value: "fees", label: "Fees earned" },
+  { value: "updated", label: "Recently updated" },
+];
+const RETURN_OPTIONS: MenuOption<ManagerReturnSort>[] = [
+  { value: "ret24h", label: "24 hours" },
+  { value: "ret7d", label: "7 days" },
+  { value: "ret30d", label: "30 days" },
+  { value: "retAll", label: "Since launch" },
+];
+const RETURN_SHORT: Record<ManagerReturnSort, string> = { ret24h: "24H", ret7d: "7D", ret30d: "30D", retAll: "since launch" };
+const TYPE_OPTIONS: MenuOption<ManagerTypeFilter>[] = [
+  { value: "ALL", label: "All types" },
+  ...(["INDEX", "SPOT", "PERPETUAL", "DEGEN", "REBALANCED", "SUPER"] as const).map((t) => ({ value: t, label: typeLabel[t] })),
+];
+const STATUS_OPTIONS: MenuOption<ManagerStatusFilter>[] = [
+  { value: "ALL", label: "All statuses" },
+  { value: "LIVE", label: "Live" },
+  { value: "PAUSED", label: "Paused" },
+  { value: "FAILED", label: "Deploy failed" },
+  { value: "DRAFT", label: "Drafts" },
+];
 
 function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
   const app = useApp();
   const { rows, connected } = useManagerData("All Chains");
   const farms = app.myFarms;
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<(typeof typeFilters)[number]>("ALL");
+  const [type, setType] = useState<ManagerTypeFilter>("ALL");
+  const [status, setStatus] = useState<ManagerStatusFilter>("ALL");
+  const [sort, setSort] = useState<ManagerSort | ManagerReturnSort>("attention");
+  const [lastRank, setLastRank] = useState<ManagerSort>("attention");
+  const [lastReturn, setLastReturn] = useState<ManagerReturnSort>("ret24h");
   const [deleting, setDeleting] = useState<Farm | null>(null);
-  const isDraft = (f: Farm) => f.status === "DRAFT" || f.status === "SIMULATION";
+  const isDraft = isDraftFarm;
   const draftCount = farms.filter(isDraft).length;
-  const visible = farms
-    .filter(
-      (f) =>
-        (network === "All Chains" || f.network === network) &&
-        (!drafts || isDraft(f)) &&
-        (filter === "ALL" || f.type === filter) &&
-        f.name.toLowerCase().includes(query.trim().toLowerCase()),
-    )
-    .sort((a, b) => Number(isDraft(a)) - Number(isDraft(b)) || b.tvl - a.tvl);
+  const filtered = farms.filter(
+    (f) =>
+      (network === "All Chains" || f.network === network) &&
+      (!drafts || isDraft(f)) &&
+      (type === "ALL" || f.type === type) &&
+      (drafts || matchesStatus(f, status)) &&
+      f.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const visible = drafts
+    ? filtered.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    : sortManagedFarms(filtered, rows, sort);
+  const filtersOn = type !== "ALL" || (!drafts && status !== "ALL") || query.trim() !== "";
   const heading = (
     <>
       <PreviewScenarioBar />
@@ -1516,24 +1577,37 @@ function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
           Drafts <span>{formatCount(draftCount)}</span>
         </Link>
       </div>
-      <div className="list-toolbar">
-        <label className="search-input">
-          <Search size={16} />
-          <input
-            aria-label="Search DTFs"
-            placeholder="Search DTFs…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-        <div className="dtf-segment" role="group" aria-label="Filter by strategy type">
-          {typeFilters.map((type) => (
-            <button key={type} aria-pressed={filter === type} onClick={() => setFilter(type)}>
-              {type === "ALL" ? "All" : type.charAt(0) + type.slice(1).toLowerCase()}
-            </button>
-          ))}
+      <div className="list-toolbar managed-toolbar">
+        <div className="dtf-filters">
+          {!drafts && (
+            <>
+              <SelectMenu
+                label="Sort by"
+                value={isManagerReturnSort(sort) ? lastRank : sort}
+                options={SORT_OPTIONS}
+                active={!isManagerReturnSort(sort)}
+                onChange={(v) => { setSort(v); setLastRank(v); }}
+              />
+              <SelectMenu
+                label="Sort by return"
+                value={isManagerReturnSort(sort) ? sort : lastReturn}
+                options={RETURN_OPTIONS}
+                active={isManagerReturnSort(sort)}
+                buttonLabel={`Returns ${RETURN_SHORT[isManagerReturnSort(sort) ? sort : lastReturn]}`}
+                onChange={(v) => { setSort(v); setLastReturn(v); }}
+              />
+            </>
+          )}
+          <SelectMenu label="Strategy type" value={type} options={TYPE_OPTIONS} active={type !== "ALL"} onChange={setType} />
+          {!drafts && <SelectMenu label="Status" value={status} options={STATUS_OPTIONS} active={status !== "ALL"} onChange={setStatus} />}
         </div>
-        <span className="muted small">{formatCount(visible.length)} DTF{visible.length === 1 ? "" : "s"}</span>
+        <div className="managed-toolbar-end">
+          <label className="search-input">
+            <Search size={16} />
+            <input aria-label="Search DTFs" placeholder="Search DTFs…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <span className="muted small">{formatCount(visible.length)} DTF{visible.length === 1 ? "" : "s"}</span>
+        </div>
       </div>
       {drafts ? (
         <div className="draft-grid">
@@ -1580,10 +1654,15 @@ function FarmList({ drafts, network }: { drafts: boolean; network: string }) {
               />
             ))}
         </div>
-      ) : visible.length || !query ? (
-        <FarmTable farms={visible} rows={rows} connected={connected} />
+      ) : visible.length || !filtersOn ? (
+        <FarmTable farms={visible} rows={rows} connected={connected} returnPeriod={isManagerReturnSort(sort) ? sort : undefined} />
       ) : (
-        <EmptyState icon={<Search size={22} />} title="No DTFs found" description="Check the spelling, or search by a token, manager name or DTF name." />
+        <div className="managed-empty">
+          <EmptyState icon={<Search size={22} />} title="No DTFs match" description="Try another name, type or status." />
+          <button type="button" className="button" onClick={() => { setQuery(""); setType("ALL"); setStatus("ALL"); }}>
+            Clear filters
+          </button>
+        </div>
       )}
       {deleting && (
         <Modal title="Delete this draft?" onClose={() => setDeleting(null)}>

@@ -1,10 +1,8 @@
 "use client";
-import { CheckCircle, Circle, FileText, ImageSquare, Paperclip, Trash, UserCircle, X } from "@phosphor-icons/react";
+import { CheckCircle, Circle, FileText, Paperclip, Trash, UserCircle, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useId, useMemo, useRef, useState } from "react";
 import {
-  POST_KINDS,
-  POST_KIND_LABEL,
   maxPostLimit,
   postError,
   postLimit,
@@ -12,7 +10,6 @@ import {
   profileSteps,
   type DtfPost,
   type PostAttachment,
-  type PostKind,
 } from "@/domain/community";
 import type { PublicDtf } from "@/domain/dtf";
 import { timeAgo } from "@/domain/dtf-workspace";
@@ -21,11 +18,10 @@ import { generatedAvatar } from "@/domain/wallet-account";
 import { deleteDocFile, openDocFile, saveDocFile } from "./doc-store";
 import { useIdentity } from "./profile-settings";
 import { useApp } from "./provider";
-import { imageDataUrl } from "./rich-text";
+import { RichTextEditor, RichTextView, richTextPlain, sanitizeRichText } from "./rich-text";
 import { usePosts } from "./use-posts";
 
 const PAGE = 8;
-const MAX_IMAGE_MB = 5;
 const MAX_DOC_MB = 10;
 const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt";
 const DOC_TYPES = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX", "PPT", "PPTX", "CSV", "TXT"]);
@@ -33,8 +29,8 @@ const sizeLabel = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 
 const newId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /**
- * The Activity tab on a DTF page: subscribers post comments, feedback, suggestions or their own thesis,
- * with one image or document. Posts start at 180 characters; completing the profile raises the limit.
+ * Activity on a DTF page (under the performance chart): subscribers write formatted posts with inline images
+ * and one document. Posts start at 180 characters; completing the profile raises the limit.
  */
 export function DtfCommunity({ dtf, canPost, blocked }: { dtf: PublicDtf; canPost: boolean; blocked?: { title: string; body: string; href?: string; label?: string } }) {
   const app = useApp();
@@ -53,7 +49,7 @@ export function DtfCommunity({ dtf, canPost, blocked }: { dtf: PublicDtf; canPos
           ))}
         </ul>
       ) : (
-        <p className="dtfd-empty-line">No posts yet. Subscribers can share feedback, suggestions or their thesis here.</p>
+        <p className="dtfd-empty-line">No posts yet. Subscribers can share their thoughts here.</p>
       )}
       <div className="cm-foot">
         <span>Example posts are simulated · your posts are saved in this browser (preview)</span>
@@ -92,29 +88,20 @@ function Composer({ dtf, onPost }: { dtf: PublicDtf; onPost: (p: DtfPost) => voi
   const identity = useIdentity();
   const steps = profileSteps(app.userProfile);
   const limit = postLimit(steps);
-  const [kind, setKind] = useState<PostKind>("comment");
-  const [text, setText] = useState("");
+  const [html, setHtml] = useState("");
+  // Bumped after posting so the editor remounts empty.
+  const [round, setRound] = useState(0);
   const [file, setFile] = useState<{ attachment: PostAttachment; blob?: Blob } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const imageRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
-  const counterId = useId();
   const nudgeId = useId();
-  const over = text.trim().length > limit;
-  const problem = postError(text, limit, !!file);
+  const editorId = useId();
+  const plain = richTextPlain(html).trim();
+  const hasImage = /<img\b/i.test(html);
+  const over = plain.length > limit;
+  const problem = postError(plain, limit, !!file || hasImage);
 
-  async function pickImage(f: File | undefined) {
-    if (!f) return;
-    setError("");
-    if (!f.type.startsWith("image/")) return setError("Choose a PNG, JPG, GIF or WebP image.");
-    if (f.size > MAX_IMAGE_MB * 1024 * 1024) return setError(`Images can be up to ${MAX_IMAGE_MB} MB.`);
-    try {
-      setFile({ attachment: { kind: "image", name: f.name, dataUrl: await imageDataUrl(f, 1000) } });
-    } catch {
-      setError("Couldn't read that image. Try another file.");
-    }
-  }
   function pickDoc(f: File | undefined) {
     if (!f) return;
     setError("");
@@ -142,17 +129,19 @@ function Composer({ dtf, onPost }: { dtf: PublicDtf; onPost: (p: DtfPost) => voi
         author,
         name: identity.name,
         avatar: identity.avatar || generatedAvatar(author),
-        kind,
-        text: text.trim(),
+        kind: "comment",
+        format: "html",
+        text: sanitizeRichText(html),
         ...(attachment ? { attachment } : {}),
         at: new Date().toISOString(),
       });
-      setText("");
+      setHtml("");
+      setRound((r) => r + 1);
       setFile(null);
       app.toast("Posted.");
     } catch {
       if (attachment?.kind === "doc") deleteDocFile(`post:${id}`).catch(() => undefined);
-      setError("Couldn't save your post. Your browser storage may be full; remove the attachment or try a smaller file.");
+      setError("Couldn't save your post. Your browser storage may be full; remove the images or attachment and try again.");
     } finally {
       setBusy(false);
     }
@@ -160,28 +149,23 @@ function Composer({ dtf, onPost }: { dtf: PublicDtf; onPost: (p: DtfPost) => voi
 
   return (
     <div className="cm-composer">
-      <div className="cm-kinds" role="radiogroup" aria-label="Post type">
-        {POST_KINDS.map((k) => (
-          <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "active" : ""} onClick={() => setKind(k)}>
-            {POST_KIND_LABEL[k]}
-          </button>
-        ))}
-      </div>
       <div className={`cm-input ${over ? "over" : ""}`}>
         <img className="cm-avatar" src={identity.avatar || generatedAvatar((app.wallet ?? "").toLowerCase())} alt="" width={32} height={32} />
-        <textarea
-          aria-label={`Write a ${POST_KIND_LABEL[kind].toLowerCase()} on ${dtf.name}`}
-          aria-describedby={`${counterId}${over ? ` ${nudgeId}` : ""}`}
-          aria-invalid={over}
-          placeholder={kind === "thesis" ? "Why you hold this DTF…" : kind === "suggestion" ? "What would make this DTF better?" : kind === "feedback" ? "What's working, what isn't…" : "Share a thought with other subscribers…"}
-          rows={3}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
+        <RichTextEditor
+          key={round}
+          id={editorId}
+          compact
+          value=""
+          onChange={setHtml}
+          maxChars={limit}
+          label={`Write a post on ${dtf.name}`}
+          placeholder="Share a thought with other subscribers…"
+          hint="Bold, lists, links, emoji and images."
         />
       </div>
       {file && (
         <div className="cm-attachment">
-          {file.attachment.kind === "image" ? <img src={file.attachment.dataUrl} alt="" /> : <FileText size={18} aria-hidden="true" />}
+          <FileText size={18} aria-hidden="true" />
           <span>
             {file.attachment.name}
             {file.attachment.kind === "doc" && <small> · {file.attachment.type} · {sizeLabel(file.attachment.size)}</small>}
@@ -195,18 +179,11 @@ function Composer({ dtf, onPost }: { dtf: PublicDtf; onPost: (p: DtfPost) => voi
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="cm-actions">
         <div className="cm-attach">
-          <input ref={imageRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ""; }} />
           <input ref={docRef} type="file" accept={DOC_ACCEPT} hidden onChange={(e) => { pickDoc(e.target.files?.[0]); e.target.value = ""; }} />
-          <button type="button" className="icon-button" aria-label="Attach an image" title="Attach an image" onClick={() => imageRef.current?.click()}>
-            <ImageSquare size={18} />
-          </button>
           <button type="button" className="icon-button" aria-label="Attach a document" title="Attach a document" onClick={() => docRef.current?.click()}>
             <Paperclip size={18} />
           </button>
         </div>
-        <span id={counterId} className={`cm-count ${over ? "over" : ""}`}>
-          {text.trim().length} / {limit}
-        </span>
         <button type="button" className="button primary small" disabled={!!problem || busy} onClick={submit}>
           {busy ? "Posting…" : "Post"}
         </button>
@@ -254,7 +231,6 @@ export function PostCard({ post, now, mine, onDelete, showDtf }: { post: DtfPost
       <div className="cm-body">
         <div className="cm-meta">
           <strong>{mine ? "You" : post.name}</strong>
-          <span className={`cm-kind ${post.kind}`}>{POST_KIND_LABEL[post.kind]}</span>
           {post.sample && <span className="cm-sample">Example</span>}
           {showDtf && (
             <Link className="cm-dtf" href={strategyHref(post.dtfId)}>
@@ -270,7 +246,7 @@ export function PostCard({ post, now, mine, onDelete, showDtf }: { post: DtfPost
             </button>
           )}
         </div>
-        {post.text && <p className="cm-text">{post.text}</p>}
+        {post.text && (post.format === "html" ? <RichTextView html={post.text} className="cm-text cm-rich" /> : <p className="cm-text">{post.text}</p>)}
         {a?.kind === "image" && <img className="cm-image" src={a.dataUrl} alt={a.name} loading="lazy" />}
         {a?.kind === "doc" && (
           <button
@@ -293,7 +269,7 @@ export function PostCard({ post, now, mine, onDelete, showDtf }: { post: DtfPost
 }
 
 /** The signed-in subscriber's own posts across every DTF (Positions → My activity → Posts). */
-export function MyPosts({ dtfs, kind = "all", dtfId }: { dtfs: { id: string; name: string }[]; kind?: PostKind | "all"; dtfId?: string }) {
+export function MyPosts({ dtfs, dtfId }: { dtfs: { id: string; name: string }[]; dtfId?: string }) {
   const app = useApp();
   const { posts, remove } = usePosts();
   const [now] = useState(() => Date.now());
@@ -302,16 +278,16 @@ export function MyPosts({ dtfs, kind = "all", dtfId }: { dtfs: { id: string; nam
   const mine = useMemo(
     () =>
       posts
-        .filter((p) => p.author === me && (kind === "all" || p.kind === kind) && (!dtfId || p.dtfId === dtfId))
+        .filter((p) => p.author === me && (!dtfId || p.dtfId === dtfId))
         .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
-    [posts, me, kind, dtfId],
+    [posts, me, dtfId],
   );
   if (!mine.length)
     return (
       <p className="dtfd-empty-line">
-        {kind !== "all" || dtfId
+        {dtfId
           ? "Nothing matches this filter yet."
-          : "You haven't posted yet. Open a DTF you hold and share a comment, feedback, a suggestion or your thesis in its Activity tab."}
+          : "You haven't posted yet. Open a DTF you hold and share a thought in its Activity section, under the performance chart."}
       </p>
     );
   return (

@@ -21,6 +21,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import {
   ageInDays,
   demoHash,
+  dtfCapacity,
   dtfStats,
   dtfActivity,
   dtfAllocation,
@@ -56,10 +57,13 @@ import {
   withdrawError,
   type DtfPosition,
 } from "@/domain/dtf-portfolio";
+import { capError, STAKE_RULES } from "@/domain/manager-stake";
 import { accruedFees, dueAtFor, instantLiquidity, withdrawalGasUsd, withdrawalQuote, type WithdrawalKind, type WithdrawalRequest } from "@/domain/withdrawals";
 import { WithdrawConfirmDialog } from "./withdraw-confirm";
 import { RichTextView } from "./rich-text";
 import { DtfCommunity } from "./dtf-community";
+import { DtfVideosPanel } from "./dtf-videos";
+import { cleanVideos } from "@/domain/videos";
 import { ApplicableFeeRows, FeesAndCharges, InvestmentReviewDialog, PositionFeeDetails, useLpFees } from "./fee-ui";
 import { agreementAfterDeposit, rateForDeposit } from "@/domain/fee-schedule";
 import {
@@ -364,25 +368,26 @@ function DtfProfile({ dtf, dtfs }: { dtf: PublicDtf; dtfs: PublicDtf[] }) {
               performance: () => (
                 <>
                   <PerformanceSection dtf={dtf} history={history} />
+                  <ActivitySection>
+                    <DtfCommunity
+                      dtf={dtf}
+                      canPost={isLP}
+                      blocked={
+                        !connected
+                          ? { title: "Connect a wallet to post", body: `Subscribers of ${dtf.name} can share their thoughts here.` }
+                          : { title: "Deposit to join the conversation", body: `Only subscribers of ${dtf.name} can post. Reading is open to everyone.` }
+                      }
+                    />
+                  </ActivitySection>
                   <SimilarDtfs items={similarDtfs(dtfs, dtf, 3)} now={now} />
                 </>
               ),
               thesis: () => <DetailsSection dtf={dtf} />,
               stats: () => <KeyDetailsSection dtf={dtf} contract={contract} now={now} />,
-              activity: () => (
-                <DtfCommunity
-                  dtf={dtf}
-                  canPost={isLP}
-                  blocked={
-                    !connected
-                      ? { title: "Connect a wallet to post", body: `Subscribers of ${dtf.name} can share comments, feedback, suggestions and their thesis here.` }
-                      : { title: "Deposit to join the conversation", body: `Only subscribers of ${dtf.name} can post. Reading is open to everyone.` }
-                  }
-                />
-              ),
               transactions: () => <TransactionsPanel dtf={dtf} now={now} />,
               fees: () => (isLP && portfolio.positions[dtf.id] ? <div className="fx-pair">{feeTerms("full")}<FeesAndCharges dtf={dtf} title="DTF fees" /></div> : <FeesAndCharges dtf={dtf} />),
               documents: () => <DocumentsCard dtf={dtf} />,
+              videos: () => <VideosCard dtf={dtf} />,
               allocation: () => <AllocationSection dtf={dtf} startOpen />,
             }}
           />
@@ -684,9 +689,12 @@ function KeyDetailsSection({ dtf, contract, now }: { dtf: PublicDtf; contract: s
           <CooldownRow fees={fees} />
           <LockInRow dtf={dtf} />
           <div><dt><LabelTip label="Liquidity buffer">Share of NAV always kept idle to pay withdrawals.</LabelTip></dt><dd>{dtf.bufferPct}% minimum</dd></div>
-          <div><dt>Deposits</dt><dd>Open · no cap</dd></div>
+          <CapacityRow dtf={dtf} />
         </DetailGroup>
         <DetailGroup title="Trust">
+          {dtf.managerStake !== undefined && (
+            <div><dt><LabelTip label="Manager stake">The manager&apos;s own money in this DTF. It&apos;s locked, and it sets how much subscribers can deposit.</LabelTip></dt><dd>{formatUsdCompact(dtf.managerStake)}</dd></div>
+          )}
           <div><dt><LabelTip label="Total subscribers">People who have put money into this DTF. They can withdraw under its withdrawal terms.</LabelTip></dt><dd>{formatCount(dtf.lps)}</dd></div>
           <div><dt>Age</dt><dd><Tip tip={`Launched ${dateLabel(dtf.launchedAt)}`}><DtfAge launchedAt={dtf.launchedAt} now={now} /></Tip></dd></div>
         </DetailGroup>
@@ -716,6 +724,30 @@ function DocumentsCard({ dtf }: { dtf: PublicDtf }) {
   );
 }
 
+function VideosCard({ dtf }: { dtf: PublicDtf }) {
+  const app = useApp();
+  const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
+  const videos = useMemo(() => cleanVideos(own?.videos), [own?.videos]);
+  return <DtfVideosPanel videos={videos} farmId={dtf.farmId} dtfName={dtf.name} />;
+}
+
+/** Subscriber posts, under the performance chart. Old ?tab=activity links scroll here. */
+function ActivitySection({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("tab") === "activity" || window.location.hash === "#dtf-activity") ref.current?.scrollIntoView({ block: "start" });
+  }, []);
+  return (
+    <section className="dtfd-section" id="dtf-activity" aria-labelledby="dtf-activity-title" ref={ref}>
+      <div className="dtfd-section-head">
+        <h2 id="dtf-activity-title">Activity</h2>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function DetailGroup({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -723,6 +755,21 @@ function DetailGroup({ title, children }: { title: string; children: ReactNode }
       <h3 id={id}>{title}</h3>
       <dl>{children}</dl>
     </section>
+  );
+}
+
+/** "Deposits": how full the DTF is against the cap its manager's stake allows. */
+function CapacityRow({ dtf }: { dtf: PublicDtf }) {
+  const c = dtfCapacity(dtf);
+  if (!c) return <div><dt>Deposits</dt><dd>Open · no cap</dd></div>;
+  return (
+    <div>
+      <dt><LabelTip label="Deposit cap">{STAKE_RULES.capMultiple}× the manager&apos;s {formatUsdCompact(c.stake)} stake. It rises when the manager adds more.</LabelTip></dt>
+      <dd className="dtfd-cap">
+        <span className="dtfd-cap-bar" aria-hidden="true"><i style={{ width: `${c.pct}%` }} /></span>
+        {formatUsdCompact(dtf.tvl)} of {formatUsdCompact(c.cap)}{c.room <= 0 ? " · Full" : ""}
+      </dd>
+    </div>
   );
 }
 
@@ -833,10 +880,10 @@ const DTF_TABS = [
   { id: "performance", label: "Performance" },
   { id: "thesis", label: "Thesis" },
   { id: "stats", label: "Key stats" },
-  { id: "activity", label: "Activity" },
   { id: "transactions", label: "Transactions" },
   { id: "fees", label: "Fees" },
   { id: "documents", label: "Documents" },
+  { id: "videos", label: "Videos" },
   { id: "allocation", label: "Allocation" },
 ] as const;
 type DtfTab = (typeof DTF_TABS)[number]["id"];
@@ -1194,9 +1241,12 @@ export function TradeCard({
   const quote = mode === "withdraw" ? withdrawalQuote(amount, fees, kind, gasUsd) : null;
   const [confirm, setConfirm] = useState<{ amount: number; kind: WithdrawalKind } | null>(null);
   const cooldownDays = Math.max(1, fees.cooldownDays ?? COOLDOWN_MAX_DAYS);
+  const capacity = dtfCapacity(dtf);
+  // A full DTF matters more than the wallet balance, so the cap check runs first.
   const baseError =
     mode === "deposit"
-      ? depositError(units, { balance, asset, min: dtf.minDeposit })
+      ? (capError(amount, capacity ? capacity.room : null) ??
+        depositError(units, { balance, asset, min: dtf.minDeposit }))
       : priceMissing
         ? "Price unavailable"
         : withdrawError(amount, held, { lockedUntil: position?.lockedUntil });

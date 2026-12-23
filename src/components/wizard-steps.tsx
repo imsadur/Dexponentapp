@@ -1,4 +1,6 @@
 "use client";
+import { STAKE_RULES, stakeError } from "@/domain/manager-stake";
+import { StakeSection, stakeOf } from "./stake-ui";
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
@@ -127,6 +129,8 @@ export function detailsErrors(farm: Farm, values: Values): Record<string, string
     errors.minDeposit = stable ? "Set a minimum deposit of at least $1." : `Set a minimum deposit of at least 0.01 ${String(values.asset)}.`;
   const cooldown = values.cooldownDays;
   if (cooldown !== undefined && cooldown !== "" && !Number.isInteger(Number(cooldown))) errors.cooldownDays = "Use whole days.";
+  const stakeProblem = stakeError(stakeOf(values), { initial: true });
+  if (stakeProblem) errors.managerStake = stakeProblem;
   return { ...errors, ...feeErrors(values) };
 }
 
@@ -736,6 +740,10 @@ export function DetailsStep({
             <ErrorText>{errors.minDeposit}</ErrorText>
           </div>
         </div>
+      </Section>
+
+      <Section eyebrow="Your stake" title="Put your own money in" sub={`Your stake sets how much subscribers can deposit: up to ${STAKE_RULES.capMultiple}× what you put in.`}>
+        <StakeSection type={farm.type} values={values} asset={String(values.asset || "USDC")} error={errors.managerStake} onChange={(v) => set({ managerStake: v })} />
       </Section>
 
       <Section eyebrow="Fees and charges" title="How you get paid">

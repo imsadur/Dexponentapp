@@ -1,5 +1,5 @@
 import { hasFeature, isBasketType, isTargetBasket, type Farm } from "./strategy";
-import { demoTxId, dtfFromFarm, dtfStats } from "./dtf";
+import { demoTxId, dtfFromFarm, dtfStats, farmCapacity } from "./dtf";
 import { feeEarnings } from "./fee-earnings";
 import { farmFinancialMetrics, indexWeights, perpBalances, perpetualHealth, spotComposition } from "./metrics";
 import { logActivity, managerActivity } from "./manager-activity";
@@ -171,7 +171,7 @@ function feeRows(farm: Farm, now: number): LedgerRow[] {
 /* ---------------------------- Headline stats ------------------------- */
 
 export function dtfHeadline(farm: Farm, managerName: string, now = Date.now()) {
-  const capacity = Number(farm.values.capacity) || 0;
+  const capacity = farmCapacity(farm);
   const week = now - 7 * DAY;
   const lp = lpTransactions(farm, now).filter((t) => t.status === "Confirmed" && Date.parse(t.timestamp) >= week);
   const deposits = lp.filter((t) => t.type === "Deposit");
@@ -355,7 +355,7 @@ export function attentionItems(farm: Farm, now = Date.now()): AttentionItem[] {
     if (idle >= 50)
       items.push({ id: "idle", tone: "info", title: `${Math.round(idle)}% sits idle in ${base}`, detail: "Idle funds don't earn the strategy's yield.", action: { label: "Trade", kind: "trade" } });
   }
-  const capacity = Number(farm.values.capacity) || 0;
+  const capacity = farmCapacity(farm);
   if (capacity > 0 && farm.tvl / capacity >= 0.85)
     items.push({ id: "capacity", tone: "warning", title: `NAV is at ${Math.round((farm.tvl / capacity) * 100)}% of capacity`, detail: `New deposits stop at ${usd(capacity)}.` });
   const pending = lpTransactions(farm, now).filter((t) => t.type === "Withdrawal" && t.status === "Pending");
