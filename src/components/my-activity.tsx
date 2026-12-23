@@ -1,5 +1,4 @@
 "use client";
-import { ChatCircleText, Receipt } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { profileSteps } from "@/domain/community";
@@ -138,7 +137,6 @@ export function MyActivityPage({ network }: { network: string }) {
             onClick={() => choose(t.id)}
             onKeyDown={onTabKey}
           >
-            {t.id === "feed" ? <ChatCircleText size={15} aria-hidden="true" /> : <Receipt size={15} aria-hidden="true" />}
             {t.label}
           </button>
         ))}

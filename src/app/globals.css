@@ -11277,10 +11277,6 @@ nav[aria-label="Main"] a, .sidebar nav a { font-weight: 600; }
 .ma-where li button[aria-pressed="true"] { background: var(--surface-elevated); color: var(--text-primary); font-weight: 600; }
 .ma-open { color: var(--text-muted); font-size: 12px; }
 .ma-open:hover { color: var(--accent); }
-.ma-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 32px; padding: 16px 20px; border-radius: 14px; background: var(--surface); color: var(--text-primary); text-decoration: none; }
-.ma-link span { display: grid; gap: 3px; }
-.ma-link small { color: var(--text-muted); font-size: 12px; }
-.ma-link:hover { background: var(--surface-elevated); }
 @media (max-width: 960px) {
   .ma-feed { grid-template-columns: 1fr; }
   .ma-where { order: -1; }
@@ -11621,3 +11617,67 @@ button.vid-add:disabled { opacity: .5; cursor: not-allowed; }
 .vid-modal { width: min(520px, calc(100vw - 32px)); }
 .vid-modal .vid-form { padding: 0; background: none; }
 .modal.profile-editor { width: min(820px, calc(100% - 32px)); }
+
+/* ───────── Degen DTFs: risk-first deposit ───────── */
+.button.danger-fill { border-color: var(--danger); background: var(--danger); color: #fff; }
+.button.danger-fill:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 86%, #000); }
+.button.danger-fill:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.button.danger-fill:disabled { opacity: .5; }
+.button.danger-fill.idle { background: color-mix(in srgb, var(--danger) 30%, var(--surface)); border-color: transparent; color: #fff; opacity: 1; }
+.dtfd-degen-line { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--danger); font-size: 13px; font-weight: 600; }
+.dtfd-degen-line svg { flex: none; }
+.fx-degen { width: min(520px, calc(100vw - 32px)); }
+.fx-degen-alert { display: flex; gap: 12px; margin: 0 0 16px; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.fx-degen-alert svg { flex: none; color: var(--danger); }
+.fx-degen-alert strong { display: block; color: var(--danger); font-size: 15px; }
+.fx-degen-alert p { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.fx-degen-fees { margin-top: 16px; }
+.fx-degen-fees h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.fx-degen-fees dl { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-elevated); }
+.fx-degen-fees dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.fx-degen-fees dt { color: var(--text-secondary); }
+.fx-degen-fees dd { margin: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; text-align: right; }
+.fx-degen-ack { margin-top: 16px; }
+.modal-actions .button.danger-fill:disabled, .button.danger-fill:disabled { border-color: var(--danger); background: var(--danger); color: #fff; opacity: .4; }
+.dtfd-amount.risk, .dtfd-amount.risk:focus-within { border-color: var(--danger); }
+.dtfd-amount.risk:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
+
+/* ───────── Dialog footers: every action button the same size and type ───────── */
+dialog .modal-actions .button,
+dialog .vid-form-actions .button,
+dialog .signin-dialog-actions .button,
+dialog .wallet-modal-actions .button {
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* ───────── Table footers (pager, Load more, Show more): one layout everywhere ───────── */
+.dtfd-pager, .dtfw-foot, .cm-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 16px; color: var(--text-muted); font-size: 12px; }
+.dtfd-pager-nav { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.dtfd-pager-nav > span { font-variant-numeric: tabular-nums; }
+
+/* Overview section headers: quiet text links on the right, one size. */
+.section-links { gap: 0; }
+.section-links .text-link { font-size: 14px; font-weight: 500; gap: 6px; }
+.section-links .text-link + .text-link { margin-left: 14px; padding-left: 14px; box-shadow: inset 1px 0 0 var(--divider); }
+.section-links .muted-link { color: var(--text-secondary); }
+.section-links .muted-link:hover { color: var(--text-primary); }
+.section-link-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--surface-elevated); color: var(--text-secondary); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Mobile topbar: the actions keep their width; the breadcrumb (already ellipsised) gives way. */
+@media (max-width: 720px) {
+  .topbar-actions { flex-shrink: 0; }
+  .topbar .breadcrumb { flex: 1 1 auto; }
+}
+
+/* Phones: allocation card stacks (donut centred above the legend) so it never runs off-screen. */
+.dashboard-col { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 560px) {
+  .allocation-panel { grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
+  .allocation-panel .allocation-donut { grid-row: auto; justify-self: center; margin: 0 auto 8px; }
+  .allocation-panel .allocation-legend, .allocation-panel .allocation-note { grid-column: 1; }
+}

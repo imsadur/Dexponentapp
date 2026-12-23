@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDown, CaretDown, CheckCircle, Info, SealPercent, WarningCircle } from "@phosphor-icons/react";
+import { ArrowDown, CaretDown, CheckCircle, Info, SealPercent, WarningCircle, WarningOctagon } from "@phosphor-icons/react";
 import { useId, useMemo, useState } from "react";
 import type { PublicDtf } from "@/domain/dtf";
 import type { DtfPosition } from "@/domain/dtf-portfolio";
@@ -190,6 +190,7 @@ export function InvestmentReviewDialog({
   const ackId = useId();
   const s = scheduleForDtf(dtf);
   const b = investmentBreakdown(s, amount, protocolPct(), rate);
+  if (dtf.type === "DEGEN") return <DegenReview dtf={dtf} b={b} assetAmount={assetAmount} onConfirm={onConfirm} onClose={onClose} />;
   return (
     <Modal title="Review your investment" onClose={onClose} className="fx-review">
       <p className="fx-review-sub">Here&apos;s what you&apos;ll pay for this investment in <strong>{dtf.name}</strong>.</p>
@@ -245,6 +246,63 @@ export function InvestmentReviewDialog({
         </button>
         <button type="button" className="button primary" disabled={!ack} onClick={onConfirm}>
           Confirm deposit
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Degen DTFs: a short, risk-first confirmation. The investor must acknowledge they can lose everything and
+ * that fees are higher than other DTFs. Fees are listed compactly (rate only); amounts follow the position.
+ */
+function DegenReview({ dtf, b, assetAmount, onConfirm, onClose }: { dtf: PublicDtf; b: ReturnType<typeof investmentBreakdown>; assetAmount: string; onConfirm: () => void; onClose: () => void }) {
+  const [ack, setAck] = useState(false);
+  const ackId = useId();
+  const now = b.rows.filter((r) => r.kind === "now");
+  const fees: { label: string; value: string }[] = [
+    ...(now.length ? [{ label: `Paid now (${now.map((r) => `${r.label.replace(" fee", "")} ${r.rate}`).join(" + ")})`, value: money(b.paidNow) }] : []),
+    ...b.rows.filter((r) => r.kind === "accrued").map((r) => ({ label: r.label, value: r.rate })),
+    ...b.rows.filter((r) => r.kind === "conditional").map((r) => ({ label: r.label, value: r.rate })),
+    ...b.rows.filter((r) => r.kind === "withdrawal").map((r) => ({ label: `${r.label} on withdrawal`, value: r.rate })),
+  ];
+  return (
+    <Modal title="High-risk deposit" onClose={onClose} className="fx-review fx-degen">
+      <div className="fx-degen-alert" role="alert">
+        <WarningOctagon size={22} weight="fill" aria-hidden="true" />
+        <div>
+          <strong>You can lose your entire deposit.</strong>
+          <p>
+            The manager of {dtf.name} can trade any token, including memecoins and brand-new tokens. Prices can fall 90% or more within hours. If the trades go well
+            you can earn more than in other DTFs, but nothing protects you if they don&apos;t.
+          </p>
+        </div>
+      </div>
+      <dl className="fx-summary">
+        <div><dt>You deposit</dt><dd>{assetAmount}</dd></div>
+        <div className="fx-summary-total"><dt>Invested after fees</dt><dd>{money(b.invested)}</dd></div>
+      </dl>
+      <section className="fx-degen-fees" aria-labelledby="fx-degen-fees">
+        <h3 id="fx-degen-fees">Higher fees than other DTFs</h3>
+        <dl>
+          {fees.map((f) => (
+            <div key={f.label}>
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <label className="fx-ack fx-degen-ack" htmlFor={ackId}>
+        <input id={ackId} type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+        <span>I understand this DTF is very high risk, I can lose all of my deposit, and its fees are higher than other DTFs.</span>
+      </label>
+      <div className="modal-actions">
+        <button type="button" className="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="button danger-fill" disabled={!ack} onClick={onConfirm}>
+          Deposit anyway
         </button>
       </div>
     </Modal>

@@ -1254,10 +1254,11 @@ function Dashboard({ network }: { network: string; enhanced?: boolean }) {
           </h2>
         </div>
         {/* Empty: the card below carries the next step, so the header stays quiet. */}
-        {managed.length > 0 && <div className="section-actions">
+        {/* Two quiet links, same style: drafts to resume, and the full list. */}
+        {managed.length > 0 && <div className="section-actions section-links">
           {drafts.length > 0 && (
-            <Link className="button small" href="/app/farms/drafts">
-              <FileText size={14} /> Continue draft <span className="count-pill">{formatCount(drafts.length)}</span>
+            <Link className="text-link muted-link" href="/app/farms/drafts" aria-label={`${drafts.length} drafts`}>
+              Drafts <span className="section-link-count">{formatCount(drafts.length)}</span>
             </Link>
           )}
           <Link className="text-link" href="/app/farms">

@@ -207,7 +207,7 @@ export function TransactionHistory({
               Showing {visible.length} of {formatCount(rows.length)} · simulated preview data
             </span>
             {shown < rows.length && (
-              <button type="button" className="button" onClick={() => setShown((n) => n + 10)}>
+              <button type="button" className="button small" onClick={() => setShown((n) => n + 10)}>
                 Load more
               </button>
             )}

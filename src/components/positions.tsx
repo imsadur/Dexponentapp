@@ -1,5 +1,5 @@
 "use client";
-import { ArrowClockwise, ArrowDown, ArrowRight, ArrowUp, CaretRight, CheckCircle, DotsThreeVertical, MagnifyingGlass, Plus, Stack, Wallet, WarningCircle } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowDown, ArrowUp, CaretRight, CheckCircle, DotsThreeVertical, MagnifyingGlass, Plus, Stack, Wallet, WarningCircle } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -514,15 +514,6 @@ function LpView({
             </tbody>
           </table>
         </div>
-      )}
-      {connected && !failed && (
-        <Link className="ma-link" href="/app/activity/">
-          <span>
-            <strong>My activity</strong>
-            <small>Your posts, theses and transactions across every DTF</small>
-          </span>
-          <ArrowRight size={16} aria-hidden="true" />
-        </Link>
       )}
     </section>
   );

@@ -14,6 +14,7 @@ import {
   XLogo,
   SpinnerGap,
   WarningCircle,
+  WarningOctagon,
   IdentificationCard,
 } from "@phosphor-icons/react";
 import Link from "next/link";
@@ -985,9 +986,14 @@ function TransactionsPanel({ dtf, now }: { dtf: PublicDtf; now: number }) {
             </table>
           </div>
           <div className="dtfd-pager">
-            <button className="button small" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</button>
-            <span>Page {page + 1} of {pages}</span>
-            <button className="button small" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>Next</button>
+            <span>
+              Showing {page * ACTIVITY_PAGE + 1}–{Math.min(items.length, (page + 1) * ACTIVITY_PAGE)} of {items.length} · simulated preview data
+            </span>
+            <span className="dtfd-pager-nav">
+              <button className="button small" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</button>
+              <span>Page {page + 1} of {pages}</span>
+              <button className="button small" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>Next</button>
+            </span>
           </div>
         </>
       ) : (
@@ -1375,6 +1381,8 @@ export function TradeCard({
     }, 900);
   }
 
+  // Degen DTFs: the deposit action is red, so the risk can't be missed.
+  const degen = dtf.type === "DEGEN";
   let cta: ReactNode;
   if (!connected) {
     cta = (
@@ -1387,7 +1395,7 @@ export function TradeCard({
     const empty = error === "Enter an amount";
     cta = (
       <button
-        className={`button primary full large ${empty ? "idle" : ""}`}
+        className={`button ${degen && mode === "deposit" ? "danger-fill" : "primary"} full large ${empty ? "idle" : ""}`}
         onClick={submit}
         disabled={!loaded || pending || Boolean(error)}
         aria-describedby={invalid ? errorId : undefined}
@@ -1423,7 +1431,7 @@ export function TradeCard({
             </span>
           )}
         </div>
-        <div className={`dtfd-amount ${invalid ? "invalid" : ""}`}>
+        <div className={`dtfd-amount ${invalid ? "invalid" : ""} ${degen && mode === "deposit" ? "risk" : ""}`}>
           <input
             ref={inputRef}
             aria-label={`Amount of ${asset} to ${mode}`}
@@ -1440,6 +1448,11 @@ export function TradeCard({
           <span className="dtfd-token"><AssetIcon symbol={asset} size={20} /> {asset}</span>
         </div>
         {invalid && <span className="sr-only" id={errorId} role="alert">{error}</span>}
+        {mode === "deposit" && degen && (
+          <p className="dtfd-degen-line">
+            <WarningOctagon size={14} weight="fill" aria-hidden="true" /> Very high risk: you can lose your entire deposit
+          </p>
+        )}
         {mode === "deposit" && <DepositInfo dtf={dtf} fees={fees} depositFee={depositFee} shares={shares} nav={nav} amount={amount} position={position} currentRate={position ? lpFees.current.rate : null} />}
         {app.walletError && !app.wallet && (
           <p className="dtfd-error" role="alert">

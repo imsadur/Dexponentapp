@@ -301,8 +301,8 @@ export function VideoForm({ farmId, onAdd, onCancel }: { farmId: string; onAdd: 
         {errors.description && <small className="field-error">{errors.description}</small>}
       </label>
       <div className="vid-form-actions">
-        <button type="button" className="button small" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="button" className="button small primary" onClick={submit} disabled={busy}>{busy ? "Saving…" : "Add video"}</button>
+        <button type="button" className="button" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className="button primary" onClick={submit} disabled={busy}>{busy ? "Saving…" : "Add video"}</button>
       </div>
     </div>
   );
