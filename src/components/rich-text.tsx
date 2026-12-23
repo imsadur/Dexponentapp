@@ -17,6 +17,7 @@ import {
   TextAa,
   Eraser,
   CaretDown,
+  VideoCamera,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { escapeHtml, richTextPlain } from "@/domain/thesis";
@@ -34,10 +35,11 @@ const RENAME: Record<string, string> = { DIV: "P", H1: "H2", H4: "H3", H5: "H3",
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\))$/i;
 const SAFE_IMG = /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i;
 const DOC_LINK = /^#doc-[\w-]{1,64}$/;
+const VIDEO_LINK = /^#video-[\w-]{1,64}$/;
 
 function safeHref(href: string): string | null {
   const h = href.trim();
-  if (DOC_LINK.test(h)) return h;
+  if (DOC_LINK.test(h) || VIDEO_LINK.test(h)) return h;
   if (/^mailto:[^\s<>"]+$/i.test(h)) return h;
   try {
     const url = new URL(h);
@@ -72,6 +74,7 @@ function cleanNode(node: Node, doc: Document): Node[] {
     if (!href) return kids();
     out.setAttribute("href", href);
     if (href.startsWith("#doc-")) out.setAttribute("data-doc", href.slice(5));
+    else if (href.startsWith("#video-")) out.setAttribute("data-video", href.slice(7));
     else {
       out.setAttribute("target", "_blank");
       out.setAttribute("rel", "noopener noreferrer nofollow");
@@ -165,6 +168,8 @@ export async function imageDataUrl(file: File, maxPx = MAX_IMAGE_PX): Promise<st
 type Popover = "block" | "color" | "emoji" | "link" | null;
 
 export type AttachResult = { id: string; name: string } | { error: string };
+/** A video the manager added from the editor (null when they cancelled). */
+export type VideoResult = { id: string; title: string } | null;
 
 export function RichTextEditor({
   id,
@@ -173,6 +178,7 @@ export function RichTextEditor({
   placeholder,
   maxChars = 5000,
   onAttach,
+  onAddVideo,
   error,
   labelledBy,
   label,
@@ -186,6 +192,8 @@ export function RichTextEditor({
   maxChars?: number;
   /** Saves an attached file with the DTF's documents and returns its id, so LPs can open it from the text. */
   onAttach?: (file: File) => Promise<AttachResult>;
+  /** Adds a video (link or upload) to the DTF's Videos and returns it, so a link can go in the text. */
+  onAddVideo?: () => Promise<VideoResult>;
   error?: string;
   labelledBy?: string;
   /** Accessible name when there's no visible label to point at. */
@@ -341,6 +349,14 @@ export function RichTextEditor({
       setNote(`${res.name} was added to your documents too.`);
     }
   }
+  async function addVideo() {
+    if (!onAddVideo) return;
+    refreshState();
+    const v = await onAddVideo();
+    if (!v) return;
+    insertHtml(`<a href="#video-${v.id}">🎬 ${escapeHtml(v.title)}</a>&nbsp;`);
+    setNote(`${v.title} was added to your Videos too.`);
+  }
   function onPaste(e: React.ClipboardEvent<HTMLDivElement>) {
     const images = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
     e.preventDefault();
@@ -458,7 +474,7 @@ export function RichTextEditor({
           )}
         </div>
         <Btn label="Insert image" onClick={() => { refreshState(); imageInput.current?.click(); }}><ImageSquare size={16} /></Btn>
-        {onAttach && <Btn label="Attach a file" onClick={() => { refreshState(); fileInput.current?.click(); }}><Paperclip size={16} /></Btn>}
+        {onAttach && !onAddVideo && <Btn label="Attach a file" onClick={() => { refreshState(); fileInput.current?.click(); }}><Paperclip size={16} /></Btn>}
         {!compact && (
           <>
             <span className="rt-sep" aria-hidden="true" />
@@ -466,6 +482,16 @@ export function RichTextEditor({
             <Btn label="Undo" onClick={() => exec("undo")}><ArrowCounterClockwise size={16} /></Btn>
             <Btn label="Redo" onClick={() => exec("redo")}><ArrowClockwise size={16} /></Btn>
           </>
+        )}
+        {onAttach && onAddVideo && (
+          <span className="rt-insert">
+            <button type="button" className="rt-pill" title="Attach a PDF, deck, sheet or doc" onMouseDown={(e) => e.preventDefault()} onClick={() => { refreshState(); fileInput.current?.click(); }}>
+              <Paperclip size={14} aria-hidden="true" /> File
+            </button>
+            <button type="button" className="rt-pill" title="Add a YouTube or Vimeo link, or upload a video" onMouseDown={(e) => e.preventDefault()} onClick={() => void addVideo()}>
+              <VideoCamera size={14} aria-hidden="true" /> Video
+            </button>
+          </span>
         )}
         <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void addImages(f); }} />
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void attach(f); }} />
@@ -505,7 +531,7 @@ export function RichTextEditor({
 /* ─────────────────────────── viewer ─────────────────────────── */
 
 /** Read-only rich text for LPs. Sanitised again on display; attached documents open from their links. */
-export function RichTextView({ html, onOpenDoc, className = "" }: { html: string; onOpenDoc?: (docId: string) => void; className?: string }) {
+export function RichTextView({ html, onOpenDoc, onOpenVideo, className = "" }: { html: string; onOpenDoc?: (docId: string) => void; onOpenVideo?: (videoId: string) => void; className?: string }) {
   const [clean, setClean] = useState<string | null>(null);
   useEffect(() => setClean(sanitizeRichText(html)), [html]);
   if (clean === null) return <div className={`rt-view rt-content ${className}`}>{richTextPlain(html)}</div>;
@@ -517,6 +543,11 @@ export function RichTextView({ html, onOpenDoc, className = "" }: { html: string
         if (a && onOpenDoc) {
           e.preventDefault();
           onOpenDoc(a.getAttribute("data-doc") ?? "");
+        }
+        const v = (e.target as HTMLElement).closest("a[data-video]");
+        if (v) {
+          e.preventDefault();
+          onOpenVideo?.(v.getAttribute("data-video") ?? "");
         }
       }}
       dangerouslySetInnerHTML={{ __html: clean }}

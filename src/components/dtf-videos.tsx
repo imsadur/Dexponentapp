@@ -1,14 +1,12 @@
 "use client";
 /**
- * Manager videos: added in Edit profile (link or upload), shown to everyone on the DTF page's Videos tab
- * as a grid. Tapping a thumbnail plays the video in a large player on the page.
+ * Manager videos: added from the thesis editor's Video button (link or upload), shown to everyone on the
+ * DTF page's Videos tab as a grid. Tapping a thumbnail plays the video in a large player on the page.
  */
-import { ArrowSquareOut, LinkSimple, Play, Plus, Trash, UploadSimple, VideoCamera, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, LinkSimple, Play, UploadSimple, VideoCamera, X } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { Farm } from "@/domain/strategy";
 import {
   MAX_VIDEO_MB,
-  MAX_VIDEOS,
   VIDEO_ACCEPT,
   VIDEO_DESC_MAX,
   VIDEO_TITLE_MAX,
@@ -106,7 +104,7 @@ export function DtfVideosPanel({ videos, farmId, dtfName }: { videos: DtfVideo[]
 }
 
 /** Large player over the page. Links play in the provider's embed; uploads and direct files in <video>. */
-function VideoPlayer({ video, farmId, onClose }: { video: DtfVideo; farmId?: string; onClose: () => void }) {
+export function VideoPlayer({ video, farmId, onClose }: { video: DtfVideo; farmId?: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const src = video.url ? parseVideoUrl(video.url) : null;
@@ -184,7 +182,7 @@ function VideoPlayer({ video, farmId, onClose }: { video: DtfVideo; farmId?: str
   );
 }
 
-/* ───────────────────────── Manager field (Edit profile) ───────────────────────── */
+/* ───────────────────────── Adding a video (from the thesis editor) ───────────────────────── */
 
 /** Grabs a frame from an uploaded video as a small JPEG poster. Resolves to undefined if it can't. */
 function capturePoster(file: File): Promise<string | undefined> {
@@ -225,55 +223,7 @@ function capturePoster(file: File): Promise<string | undefined> {
   });
 }
 
-export function VideosField({ farm, change }: { farm: Farm; change: (patch: Partial<Farm>) => void }) {
-  const videos = farm.videos ?? [];
-  const [adding, setAdding] = useState(false);
-  return (
-    <div className="ws-field">
-      <div className="ws-label">
-        <span>Videos</span>
-        <span className="ws-label-aside">Optional · {videos.length} of {MAX_VIDEOS}</span>
-      </div>
-      {videos.length > 0 && (
-        <ul className="vid-edit-list">
-          {videos.map((v) => {
-            const thumb = thumbnailUrl(v);
-            return (
-              <li key={v.id}>
-                <span className="vid-edit-thumb">{thumb ? <img src={thumb} alt="" /> : <VideoCamera size={18} aria-hidden="true" />}</span>
-                <span className="vid-edit-name">
-                  <strong>{v.title}</strong>
-                  <small>{v.file ? `${v.file.name} · ${sizeLabel(v.file.size)}` : sourceLabel(v)}</small>
-                </span>
-                <button type="button" className="icon-button ws-icon-btn" aria-label={`Remove ${v.title}`} onClick={() => change({ videos: videos.filter((x) => x.id !== v.id) })}>
-                  <Trash size={14} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {adding ? (
-        <VideoForm
-          farmId={farm.id}
-          onCancel={() => setAdding(false)}
-          onAdd={(v) => {
-            change({ videos: [...videos, v] });
-            setAdding(false);
-          }}
-        />
-      ) : (
-        <button type="button" className="ws-doc-add vid-add" disabled={videos.length >= MAX_VIDEOS} onClick={() => setAdding(true)}>
-          <Plus size={14} />
-          <strong>Add video</strong>
-          <span>· YouTube or Vimeo link, or upload MP4/WebM up to {MAX_VIDEO_MB} MB</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
-function VideoForm({ farmId, onAdd, onCancel }: { farmId: string; onAdd: (v: DtfVideo) => void; onCancel: () => void }) {
+export function VideoForm({ farmId, onAdd, onCancel }: { farmId: string; onAdd: (v: DtfVideo) => void; onCancel: () => void }) {
   const [mode, setMode] = useState<"link" | "upload">("link");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");

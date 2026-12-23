@@ -1,7 +1,7 @@
 "use client";
 /**
- * Edit profile: what a manager can still change on a live DTF: logo, DTF thesis,
- * documents and videos. Strategy and assets stay fixed after deployment; fees have their own tab with LP protections.
+ * Edit DTF: what a manager can still change on a live DTF: the logo and the thesis. Files and videos are
+ * added from the thesis editor's toolbar and also appear in the DTF's Documents and Videos tabs. Strategy and assets stay fixed after deployment; fees have their own tab with LP protections.
  */
 import { useState } from "react";
 import { PencilSimple } from "@phosphor-icons/react";
@@ -9,10 +9,9 @@ import { logActivity } from "@/domain/manager-activity";
 import type { Farm } from "@/domain/strategy";
 import { deleteDocFile, docKey } from "./doc-store";
 import { videoFileKey } from "@/domain/videos";
-import { VideosField } from "./dtf-videos";
 import { useApp } from "./provider";
 import { Modal } from "./ui";
-import { DocumentsField, LogoField, ThesisField, thesisError } from "./wizard-steps";
+import { LogoField, ThesisField, thesisError } from "./wizard-steps";
 import { thesisOf, thesisSummary } from "@/domain/thesis";
 
 export function EditProfileButton({ farm }: { farm: Farm }) {
@@ -20,7 +19,7 @@ export function EditProfileButton({ farm }: { farm: Farm }) {
   return (
     <>
       <button type="button" className="button" onClick={() => setOpen(true)}>
-        <PencilSimple size={16} /> Edit profile
+        <PencilSimple size={16} /> Edit DTF
       </button>
       {open && <ProfileEditor farm={farm} onClose={() => setOpen(false)} />}
     </>
@@ -81,14 +80,12 @@ function ProfileEditor({ farm, onClose }: { farm: Farm; onClose: () => void }) {
   };
 
   return (
-    <Modal title="Edit profile" onClose={cancel} className="profile-editor">
-      <p className="profile-editor-sub">Subscribers see these on the DTF page. Strategy and assets can&apos;t change after launch; fees are managed in the Fees tab.</p>
+    <Modal title="Edit DTF" onClose={cancel} className="profile-editor">
       <div className="profile-editor-body">
         <LogoField farm={draft} t={{ id: farm.templateId }} error={errors.artwork} setErrors={setErrors} change={change} />
-        <ThesisField farm={draft} value={thesis} error={errors.thesis} onChange={(html) => setDraft((d) => ({ ...d, values: { ...d.values, thesis: html } }))} change={change} />
-        <DocumentsField farm={draft} error={errors.documents} setErrors={setErrors} change={change} keepFiles />
-        <VideosField farm={draft} change={change} />
+        <ThesisField farm={draft} value={thesis} error={errors.thesis} onChange={(html) => setDraft((d) => ({ ...d, values: { ...d.values, thesis: html } }))} change={change} keepFiles />
       </div>
+      <p className="profile-editor-note">Strategy and assets are fixed after launch. Fees are in the Fees tab.</p>
       <div className="modal-actions">
         <button type="button" className="button" onClick={cancel}>
           Cancel

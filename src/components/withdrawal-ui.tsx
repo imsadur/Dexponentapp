@@ -3,7 +3,8 @@
  * Withdrawal requests UI:
  *  - LP: Standard / Instant choice on the withdraw pad, and request cards with cooldown progress
  *    (DTF position card and Positions › LP).
- *  - Manager: the request queue on Overview, with a confirm dialog to process a request.
+ *  - Manager: the request queue on Overview, with a confirm dialog to process one request, or
+ *    several at once (select rows, then "Process selected": one payout transaction per DTF).
  * Everything here is preview data: no funds move.
  */
 import Link from "next/link";
@@ -19,9 +20,11 @@ import {
   dueAtFor,
   feeSplit,
   formatTimeLeft,
+  batchSummary,
   instantLiquidity,
   isClaimable,
   isOpenForLp,
+  isProcessable,
   isProcessing,
   isUrgent,
   shortAddress,
@@ -418,6 +421,8 @@ function sampleRequests(dtf: PublicDtf, now: number): WithdrawalRequest[] {
     make(4, 2_000, "instant", 1, { by: "protocol", agoDays: 1 }),
     make(5, 6_300, "standard", 6, { by: "manager", agoDays: 4 }),
     make(6, 3_100, "standard", 3, undefined, 5_000), // payout submitted, confirming
+    make(7, 1_850, "standard", 1),
+    make(8, 9_400, "standard", 4),
   ].filter((r): r is WithdrawalRequest => r !== null);
 }
 
@@ -519,6 +524,92 @@ function ProcessDialog({ request: r, dtf, now, onClose, onProcess, onExpire }: {
   );
 }
 
+/** Confirm step for paying several requests at once: totals, liquidity per DTF and one transaction per DTF. */
+function BatchProcessDialog({ requests, byId, now, onClose, onProcess }: { requests: WithdrawalRequest[]; byId: Map<string, PublicDtf>; now: number; onClose: () => void; onProcess: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const info = useMemo(
+    () => new Map([...byId.values()].map((d) => [d.id, { network: d.network, idleUsd: instantLiquidity(d.tvl, dtfUtilization(d)) }])),
+    [byId],
+  );
+  const sum = batchSummary(requests, info);
+  const multi = sum.lines.length > 1;
+  const penalty = requests.reduce((s, r) => s + feeSplit({ ...r, settledBy: "protocol" }).protocolUsd, 0);
+  return (
+    <Modal title={`Process ${sum.count} withdrawal${sum.count === 1 ? "" : "s"}`} onClose={busy ? () => {} : onClose} className="wd-dialog wd-batch">
+      <p className="wd-dialog-lead">
+        Pay <strong>{sum.count} subscriber{sum.count === 1 ? "" : "s"}</strong> in one go: {sum.transactions === 1 ? "a single payout transaction" : `one payout transaction per DTF (${sum.transactions})`}.
+      </p>
+      <div className="wd-batch-list" role="region" aria-label="Requests in this batch" tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Subscriber</th>
+              {multi && <th scope="col">DTF</th>}
+              <th scope="col">Due</th>
+              <th scope="col" className="numeric">Receives</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sortRequests(requests).map((r) => (
+              <tr key={r.id} className={isUrgent(r, now) ? "urgent" : ""}>
+                <td><span className="mono">{shortAddress(r.lp)}</span></td>
+                {multi && <td>{r.dtfName}</td>}
+                <td>{formatTimeLeft(Date.parse(r.dueAt) - now)}</td>
+                <td className="numeric">{usdAsToken(r.netUsd, r.asset)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dl className="wd-dialog-rows">
+        <div><dt>Shares redeemed</dt><dd>{formatUsd(sum.grossUsd)}</dd></div>
+        <div><dt>Exit and protocol fees</dt><dd>−{formatUsd(sum.feeUsd)}</dd></div>
+        <div className="total"><dt>Subscribers receive in total</dt><dd>{formatUsd(sum.netUsd)}</dd></div>
+        {sum.lines.map((l) => (
+          <div key={l.dtfId}>
+            <dt>{multi ? `Liquidity · ${l.dtfName}` : "Liquidity"}</dt>
+            <dd>
+              {l.toSellUsd === null || l.idleUsd === null
+                ? "—"
+                : l.toSellUsd === 0
+                  ? `Covered by idle funds (${formatUsd(l.idleUsd)})`
+                  : `${formatUsd(l.toSellUsd)} of holdings will be sold`}
+            </dd>
+          </div>
+        ))}
+        <div>
+          <dt><LabelTip label="Network fee (estimated)">One transaction per DTF pays every selected request on it, so batching costs less gas than paying one by one. The network quotes the real fee when you confirm.</LabelTip></dt>
+          <dd>~${sum.gasUsd.toFixed(2)} · {sum.transactions} transaction{sum.transactions === 1 ? "" : "s"}</dd>
+        </div>
+        {sum.earliestDueAt && <div><dt>Earliest deadline</dt><dd>{formatDate(sum.earliestDueAt)} · {formatTimeLeft(Date.parse(sum.earliestDueAt) - now)} left</dd></div>}
+      </dl>
+      <p className="wd-dialog-warn">
+        <WarningCircle size={15} aria-hidden="true" />
+        <span>Any request you leave past its deadline is liquidated by the protocol, and you pay a penalty. Missing all of these would cost about {formatUsd(penalty)}.</span>
+      </p>
+      <p className="wd-dialog-note">Preview: no funds move.{requests.some((r) => r.sample) ? " Includes sample requests." : ""}</p>
+      <div className="modal-actions">
+        <button type="button" className="button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          className="button primary"
+          disabled={busy || !sum.count}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onProcess();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? <><SpinnerGap size={15} className="spin" /> Processing…</> : `Process ${sum.count} withdrawal${sum.count === 1 ? "" : "s"}`}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 type QueueFilter = "all" | "pending" | "processing" | "cancelled";
 
 const QUEUE_FILTERS: { id: QueueFilter; label: string }[] = [
@@ -545,6 +636,7 @@ function useManagerQueue(dtfs: PublicDtf[]) {
   const app = useApp();
   const wd = useWithdrawals();
   const [open, setOpen] = useState<string | null>(null);
+  const [batch, setBatch] = useState<string[] | null>(null);
   const byId = useMemo(() => new Map(dtfs.map((d) => [d.id, d])), [dtfs]);
   const first = dtfs[0];
 
@@ -582,15 +674,52 @@ function useManagerQueue(dtfs: PublicDtf[]) {
       }}
     />
   );
-  return { now: wd.now, rows, pending, liquidated, process: setOpen, dialog };
+  const batchRequests = batch ? mine.filter((r) => batch.includes(r.id) && isProcessable(r)) : [];
+  const batchDialog = batch && batchRequests.length > 0 && (
+    <BatchProcessDialog
+      requests={batchRequests}
+      byId={byId}
+      now={wd.now}
+      onClose={() => setBatch(null)}
+      onProcess={async () => {
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+        try {
+          const { started, skipped } = wd.startProcessingMany(batchRequests.map((r) => r.id));
+          const paid = batchRequests.filter((r) => started.includes(r.id));
+          const total = paid.reduce((s, r) => s + r.netUsd, 0);
+          setBatch(null);
+          app.notify({
+            kind: "success",
+            title: `${paid.length} payout${paid.length === 1 ? "" : "s"} submitted`,
+            body: `${formatUsd(total)} to ${paid.length} subscriber${paid.length === 1 ? "" : "s"}. They move to Transactions once confirmed.${skipped.length ? ` ${skipped.length} skipped: already settled, cancelled or processing.` : ""}`,
+          });
+        } catch (error) {
+          app.notify({ kind: "error", title: "Couldn't process withdrawals", body: error instanceof Error ? error.message : "Nothing changed. Try again." });
+        }
+      }}
+    />
+  );
+  return { now: wd.now, rows, pending, liquidated, process: setOpen, processMany: setBatch, dialog: <>{dialog}{batchDialog}</> };
 }
 
 /** Filter chips and the requests table (same structure as the Transactions table). */
-function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }: { rows: WithdrawalRequest[]; now: number; showDtf: boolean; limit?: number; filters?: boolean; onProcess: (id: string) => void }) {
+function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess, onProcessMany }: { rows: WithdrawalRequest[]; now: number; showDtf: boolean; limit?: number; filters?: boolean; onProcess: (id: string) => void; onProcessMany: (ids: string[]) => void }) {
   const [filter, setFilter] = useState<QueueFilter>("all");
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const filtered = rows.filter((r) => matchesFilter(r, filter));
   const visible = limit ? filtered.slice(0, limit) : filtered;
   const count = (f: QueueFilter) => rows.filter((r) => matchesFilter(r, f)).length;
+  // Selection only ever holds requests that can still be paid (others drop out as they change).
+  const processable = visible.filter(isProcessable);
+  const selected = processable.filter((r) => picked.has(r.id));
+  const allOn = processable.length > 0 && selected.length === processable.length;
+  const selectedUsd = selected.reduce((s, r) => s + r.netUsd, 0);
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = () => setPicked(allOn ? new Set() : new Set(processable.map((r) => r.id)));
+  // "Process all" covers every pending request in the list, including rows a shortened list (Overview) hides;
+  // the confirm dialog lists each one.
+  const allProcessable = filtered.filter(isProcessable);
+  const batchable = allProcessable.length > 1;
   return (
     <>
       {filters && (
@@ -603,10 +732,38 @@ function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }:
           ))}
         </div>
       )}
+      {batchable && (
+        <div className={`wd-batchbar ${selected.length ? "on" : ""}`} role="region" aria-label="Batch processing">
+          {selected.length ? (
+            <span>
+              <strong>{selected.length} selected</strong> · {formatUsd(selectedUsd)} to pay out
+            </span>
+          ) : (
+            <span className="muted">Select requests to pay several at once, in one transaction per DTF.</span>
+          )}
+          <span className="wd-batchbar-actions">
+            {selected.length > 0 && (
+              <button type="button" className="text-link" onClick={() => setPicked(new Set())}>Clear</button>
+            )}
+            <button
+              type="button"
+              className={`button small ${selected.length ? "primary" : ""}`}
+              onClick={() => onProcessMany((selected.length ? selected : allProcessable).map((r) => r.id))}
+            >
+              {selected.length ? `Process ${selected.length} selected` : `Process all ${allProcessable.length} pending`}
+            </button>
+          </span>
+        </div>
+      )}
       <div className="panel dtfw-table-wrap">
         <table className="dtfw-table wd-table">
           <thead>
             <tr>
+              {batchable && (
+                <th className="wd-check">
+                  {processable.length > 0 && <input type="checkbox" aria-label={allOn ? "Clear selection" : `Select all ${processable.length} pending requests`} checked={allOn} ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allOn; }} onChange={toggleAll} />}
+                </th>
+              )}
               <th>Subscriber wallet</th>
               {showDtf && <th>DTF</th>}
               <th>Amount</th>
@@ -618,7 +775,14 @@ function RequestsTable({ rows, now, showDtf, limit, filters = true, onProcess }:
           </thead>
           <tbody>
             {visible.map((r) => (
-              <tr key={r.id} className={isUrgent(r, now) ? "urgent" : ""}>
+              <tr key={r.id} className={`${isUrgent(r, now) ? "urgent" : ""} ${picked.has(r.id) && isProcessable(r) ? "picked" : ""}`}>
+                {batchable && (
+                  <td className="wd-check">
+                    {isProcessable(r) && (
+                      <input type="checkbox" aria-label={`Select ${formatUsd(r.netUsd)} request from ${shortAddress(r.lp)}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />
+                    )}
+                  </td>
+                )}
                 <td>
                   <span className="mono">{shortAddress(r.lp)}</span>
                   {r.sample && <span className="wd-pill tiny">Sample</span>}
@@ -759,7 +923,7 @@ export function ManagerWithdrawals({ dtfs, full = false }: { dtfs: PublicDtf[]; 
         )}
       </div>
       <WithdrawalStats dtfs={dtfs} q={q} />
-      <RequestsTable rows={q.rows} now={q.now} showDtf limit={full ? undefined : OVERVIEW_LIMIT} onProcess={q.process} />
+      <RequestsTable rows={q.rows} now={q.now} showDtf limit={full ? undefined : OVERVIEW_LIMIT} onProcess={q.process} onProcessMany={q.processMany} />
       <p className="wd-foot">Preview data · balances are simulated · fee split figures are estimates</p>
       {q.dialog}
     </section>
@@ -785,7 +949,7 @@ export function DtfWithdrawalsPreview({ dtf, onViewAll }: { dtf: PublicDtf; onVi
           View all ({q.rows.length})
         </button>
       </div>
-      <RequestsTable rows={q.rows} now={q.now} showDtf={false} limit={OVERVIEW_LIMIT} filters={false} onProcess={q.process} />
+      <RequestsTable rows={q.rows} now={q.now} showDtf={false} limit={OVERVIEW_LIMIT} filters={false} onProcess={q.process} onProcessMany={q.processMany} />
       {q.dialog}
     </section>
   );
@@ -807,7 +971,7 @@ export function DtfWithdrawals({ dtf }: { dtf: PublicDtf }) {
         </div>
       </div>
       <WithdrawalStats dtfs={dtfs} q={q} />
-      <RequestsTable rows={q.rows} now={q.now} showDtf={false} onProcess={q.process} />
+      <RequestsTable rows={q.rows} now={q.now} showDtf={false} onProcess={q.process} onProcessMany={q.processMany} />
       <p className="wd-foot">Preview data · balances are simulated · fee split figures are estimates</p>
       {q.dialog}
     </section>

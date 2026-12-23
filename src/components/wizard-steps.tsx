@@ -7,22 +7,20 @@ import {
   ArrowsLeftRight,
   ChartLineUp,
   Check,
-  CaretDown,
   DiscordLogo,
   Globe,
-  Info,
   LinkSimple,
   LockSimple,
   MagnifyingGlass,
   Minus,
   Plus,
   TelegramLogo,
-  Trash,
   UploadSimple,
   X,
   XLogo,
   IdentificationCard,
   Sparkle,
+  VideoCamera,
 } from "@phosphor-icons/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { cleanTicker, tickerFromName } from "@/domain/dtf";
@@ -32,7 +30,9 @@ import { isStable, tokenChange, tokenPrice } from "@/domain/trading";
 import { DEPOSIT_TOKENS } from "@/domain/dtf-portfolio";
 import { DegenRiskAlert } from "./degen-risk";
 import { FeeSettings, feeErrors } from "./fee-settings";
-import { RichTextEditor, type AttachResult } from "./rich-text";
+import { RichTextEditor, type AttachResult, type VideoResult } from "./rich-text";
+import { VideoForm } from "./dtf-videos";
+import { MAX_VIDEOS, sourceLabel, videoFileKey, type DtfVideo } from "@/domain/videos";
 import { THESIS_MAX, richTextPlain, thesisOf, thesisSummary } from "@/domain/thesis";
 import {
   DTF_MAX_LEVERAGE,
@@ -50,9 +50,9 @@ import {
   type LinkKind,
   type MarketPick,
 } from "@/domain/venues";
-import { DOC_ACCEPT, DocIcon, docExt } from "./doc-icons";
+import { DocIcon, docExt } from "./doc-icons";
 import { deleteDocFile, docKey, saveDocFile } from "./doc-store";
-import { AssetIcon, NetworkIcon, Notice, TemplateIcon } from "./ui";
+import { AssetIcon, Modal, NetworkIcon, TemplateIcon } from "./ui";
 import { AssetAvailability, TokenPairSearch } from "./token-search";
 import { pairFromId, pairsOf, parsePairs, searchTokens } from "@/domain/token-pairs";
 
@@ -274,9 +274,12 @@ export function thesisError(html: string): string | null {
  * The DTF thesis: the one place the manager describes the DTF, with formatting, colour, emoji, images and attached files. LPs see it on the
  * DTF page as written. Attached files also join the DTF's documents. Also used to edit a live DTF's profile.
  */
-export function ThesisField({ farm, value, error, onChange, change }: { farm: Farm; value: string; error?: string; onChange: (html: string) => void; change: (patch: Partial<Farm>) => void }) {
+export function ThesisField({ farm, value, error, onChange, change, keepFiles = false }: { farm: Farm; value: string; error?: string; onChange: (html: string) => void; change: (patch: Partial<Farm>) => void; keepFiles?: boolean }) {
   const docs = useRef(farm.documents ?? []);
   docs.current = farm.documents ?? [];
+  const vids = useRef(farm.videos ?? []);
+  vids.current = farm.videos ?? [];
+  const [askVideo, setAskVideo] = useState<((v: VideoResult) => void) | null>(null);
   async function onAttach(file: File): Promise<AttachResult> {
     if (docs.current.length >= MAX_DOCS) return { error: `Only ${MAX_DOCS} documents per DTF. Remove one to attach ${file.name}.` };
     if (file.size > MAX_DOC_MB * 1024 * 1024) return { error: `${file.name} is larger than ${MAX_DOC_MB} MB.` };
@@ -290,10 +293,35 @@ export function ThesisField({ farm, value, error, onChange, change }: { farm: Fa
     change({ documents: docs.current });
     return { id, name: file.name };
   }
+  function onAddVideo(): Promise<VideoResult> {
+    if (vids.current.length >= MAX_VIDEOS) return Promise.resolve(null);
+    return new Promise((resolve) => setAskVideo(() => resolve));
+  }
+  function finishVideo(v: DtfVideo | null) {
+    if (v) {
+      vids.current = [...vids.current, v];
+      change({ videos: vids.current });
+    }
+    askVideo?.(v ? { id: v.id, title: v.title } : null);
+    setAskVideo(null);
+  }
+  /** Removes an attachment and its link in the text. Live DTFs delete stored files only when changes are saved. */
+  function removeDoc(id: string | undefined, name: string) {
+    if (id && !keepFiles) deleteDocFile(docKey(farm.id, id)).catch(() => undefined);
+    change({ documents: docs.current.filter((d) => (d.id ?? d.name) !== (id ?? name)) });
+    if (id) onChange(stripLink(value, `#doc-${id}`));
+  }
+  function removeVideo(v: DtfVideo) {
+    if (v.file && !keepFiles) deleteDocFile(videoFileKey(farm.id, v.id)).catch(() => undefined);
+    change({ videos: vids.current.filter((x) => x.id !== v.id) });
+    onChange(stripLink(value, `#video-${v.id}`));
+  }
+  const documents = farm.documents ?? [];
+  const videos = farm.videos ?? [];
   return (
     <div className="ws-field">
       <Label>
-        <span id="ws-thesis-label">DTF thesis</span>
+        <span id="ws-thesis-label">Add thesis</span>
       </Label>
       <RichTextEditor
         id="ws-thesis"
@@ -301,94 +329,52 @@ export function ThesisField({ farm, value, error, onChange, change }: { farm: Fa
         value={value}
         onChange={onChange}
         onAttach={onAttach}
+        onAddVideo={onAddVideo}
         maxChars={THESIS_MAX}
         error={error}
         placeholder="What this DTF does, where returns come from, what can go wrong, and how you manage risk."
+        hint="Add files (PDF, decks, sheets) and videos from the toolbar. Subscribers find them here and in the Documents and Videos tabs."
       />
-      {error ? <ErrorText>{error}</ErrorText> : <Help>Subscribers read this first. The opening lines show on Explore cards. Be clear about risks and never promise returns.</Help>}
+      {(documents.length > 0 || videos.length > 0) && (
+        <ul className="ws-attached" aria-label="Attached to this DTF">
+          {documents.map((d, i) => (
+            <li key={`${d.id ?? d.name}-${i}`}>
+              <DocIcon type={docExt(d.name, d.type)} size={16} />
+              <span>{d.name}</span>
+              <small>{fileSize(d.size)}</small>
+              <button type="button" aria-label={`Remove ${d.name}`} onClick={() => removeDoc(d.id, d.name)}>
+                <X size={12} />
+              </button>
+            </li>
+          ))}
+          {videos.map((v) => (
+            <li key={v.id}>
+              <VideoCamera size={16} aria-hidden="true" />
+              <span>{v.title}</span>
+              <small>{v.file ? "Upload" : sourceLabel(v)}</small>
+              <button type="button" aria-label={`Remove video ${v.title}`} onClick={() => removeVideo(v)}>
+                <X size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <ErrorText>{error}</ErrorText>}
+      {askVideo && (
+        <Modal title="Add video" onClose={() => finishVideo(null)} className="vid-modal">
+          <VideoForm farmId={farm.id} onAdd={finishVideo} onCancel={() => finishVideo(null)} />
+        </Modal>
+      )}
     </div>
   );
 }
 
-/**
- * Supporting documents. Removing one deletes its stored file unless `keepFiles` is set
- * (the live-DTF profile editor deletes files only when changes are saved).
- */
-export function DocumentsField({ farm, error, setErrors, change, keepFiles = false }: { farm: Farm; error?: string; setErrors: (e: Record<string, string>) => void; change: (patch: Partial<Farm>) => void; keepFiles?: boolean }) {
-  const documents = farm.documents ?? [];
-  return (
-  <div className="ws-field">
-    <Label aside={`Optional · ${documents.length} of ${MAX_DOCS}`}>Documents</Label>
-    <div className="ws-docs">
-      {documents.map((document, index) => (
-        <div className="ws-doc" key={`${document.id ?? document.name}-${index}`}>
-          <DocIcon type={docExt(document.name, document.type)} size={28} />
-          <span className="ws-doc-name">
-            <strong>{document.name}</strong>
-            <small>{fileSize(document.size)}</small>
-          </span>
-          <span className="ws-select-wrap">
-            <select
-              aria-label={`Type of ${document.name}`}
-              value={document.category ?? guessCategory(document.name)}
-              onChange={(e) => change({ documents: documents.map((d, i) => (i === index ? { ...d, category: e.target.value } : d)) })}
-            >
-              {DOC_CATEGORIES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-            <CaretDown size={12} aria-hidden="true" />
-          </span>
-          <button
-            type="button"
-            className="icon-button ws-icon-btn"
-            aria-label={`Remove ${document.name}`}
-            onClick={() => {
-              if (document.id && !keepFiles) deleteDocFile(docKey(farm.id, document.id)).catch(() => undefined);
-              change({ documents: documents.filter((_, i) => i !== index) });
-            }}
-          >
-            <Trash size={14} />
-          </button>
-        </div>
-      ))}
-      <label className={`ws-doc-add ${documents.length >= MAX_DOCS ? "disabled" : ""}`}>
-        <Plus size={14} />
-        <strong>Add document</strong>
-        <span>· deck, factsheet, risk disclosure (PDF, Word, PPT, Excel)</span>
-        <input
-          type="file"
-          accept={DOC_ACCEPT}
-          multiple
-          disabled={documents.length >= MAX_DOCS}
-          onChange={async (event) => {
-            const input = event.target;
-            const files = Array.from(input.files || []);
-            input.value = "";
-            if (!files.length) return;
-            const tooLarge = files.find((file) => file.size > MAX_DOC_MB * 1024 * 1024);
-            if (tooLarge) return setErrors({ documents: `${tooLarge.name} is larger than ${MAX_DOC_MB} MB.` });
-            const room = MAX_DOCS - documents.length;
-            const added: NonNullable<Farm["documents"]> = [];
-            for (const file of files.slice(0, room)) {
-              const id = crypto.randomUUID();
-              try {
-                await saveDocFile(docKey(farm.id, id), file);
-                added.push({ id, name: file.name, size: file.size, type: file.type, category: guessCategory(file.name) });
-              } catch {
-                return setErrors({ documents: `Couldn't save ${file.name} in this browser. Try again or use a smaller file.` });
-              }
-            }
-            change({ documents: [...documents, ...added] });
-            setErrors(files.length > room ? { documents: `Only ${MAX_DOCS} documents per DTF. ${files.length - room} not added.` } : {});
-          }}
-        />
-      </label>
-    </div>
-    <ErrorText>{error}</ErrorText>
-  </div>
-  );
+/** Drops links to an attachment from thesis HTML (the text stays readable without them). */
+function stripLink(html: string, href: string) {
+  const esc = href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return html.replace(new RegExp(`<a[^>]*href="${esc}"[^>]*>[\\s\\S]*?</a>(&nbsp;)?`, "g"), "");
 }
+
 
 export function IdentityStep({ farm, t, values, errors, change, setErrors }: StepProps) {
   const [link, setLink] = useState("");
@@ -469,7 +455,6 @@ export function IdentityStep({ farm, t, values, errors, change, setErrors }: Ste
 
       <ThesisField farm={farm} value={thesisOf(values)} error={errors.thesis} onChange={(html) => set({ thesis: html, description: thesisSummary(html) })} change={change} />
 
-      <DocumentsField farm={farm} error={errors.documents} setErrors={setErrors} change={change} />
 
       <div className="ws-field">
         <Label htmlFor="ws-link" aside="Optional">

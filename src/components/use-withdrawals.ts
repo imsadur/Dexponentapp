@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { creditBalance, parsePortfolio, portfolioKey } from "@/domain/dtf-portfolio";
-import { WITHDRAWALS_KEY, isClaimable, parseWithdrawals, settleOverdue, type SettledBy, type WithdrawalRequest } from "@/domain/withdrawals";
+import { WITHDRAWALS_KEY, isClaimable, parseWithdrawals, settleOverdue, startProcessingBatch, type SettledBy, type WithdrawalRequest } from "@/domain/withdrawals";
 
 /** Same-tab change signals (the `storage` event only fires in other tabs). */
 export const WITHDRAWALS_EVENT = "fm:withdrawals";
@@ -113,6 +113,17 @@ export function useWithdrawals() {
     write(list.map((r) => (r.id === id ? { ...r, processingAt: new Date().toISOString() } : r)));
   }, []);
 
+  /**
+   * Starts paying out several requests at once (one batch per DTF). Throws if none can be processed;
+   * otherwise returns the ids started and the ids skipped because they changed meanwhile.
+   */
+  const startProcessingMany = useCallback((ids: string[]) => {
+    const { next, started, skipped } = startProcessingBatch(read(), ids, new Date().toISOString());
+    if (!started.length) throw new Error("These requests were already settled, cancelled or are being processed.");
+    write(next);
+    return { started, skipped };
+  }, []);
+
   /** Marks a pending request cancelled (the caller restores the LP's position). */
   const cancel = useCallback((id: string) => {
     const list = read();
@@ -134,5 +145,5 @@ export function useWithdrawals() {
     if (fresh.length) write([...list, ...fresh]);
   }, []);
 
-  return { requests, now, ready, add, complete, claim, startProcessing, cancel, expire, seed };
+  return { requests, now, ready, add, complete, claim, startProcessing, startProcessingMany, cancel, expire, seed };
 }

@@ -62,8 +62,8 @@ import { accruedFees, dueAtFor, instantLiquidity, withdrawalGasUsd, withdrawalQu
 import { WithdrawConfirmDialog } from "./withdraw-confirm";
 import { RichTextView } from "./rich-text";
 import { DtfCommunity } from "./dtf-community";
-import { DtfVideosPanel } from "./dtf-videos";
-import { cleanVideos } from "@/domain/videos";
+import { DtfVideosPanel, VideoPlayer } from "./dtf-videos";
+import { cleanVideos, type DtfVideo } from "@/domain/videos";
 import { ApplicableFeeRows, FeesAndCharges, InvestmentReviewDialog, PositionFeeDetails, useLpFees } from "./fee-ui";
 import { agreementAfterDeposit, rateForDeposit } from "@/domain/fee-schedule";
 import {
@@ -634,6 +634,7 @@ function DetailsSection({ dtf }: { dtf: PublicDtf }) {
   const app = useApp();
   const own = dtf.farmId ? app.farms.find((farm) => farm.id === dtf.farmId) : undefined;
   const uploads = own?.documents;
+  const [video, setVideo] = useState<DtfVideo | null>(null);
   return (
     <section className="dtfd-section" id="dtf-terms" aria-labelledby="dtf-details-title">
       <div className="dtfd-section-head"><h2 id="dtf-details-title">DTF details</h2></div>
@@ -653,9 +654,15 @@ function DetailsSection({ dtf }: { dtf: PublicDtf }) {
               if (!doc || !dtf.farmId) return;
               openDocFile(docKey(dtf.farmId, docId), doc.name, (doc.name.split(".").pop() || "file").toUpperCase()).then((ok) => ok || app.toast("This file isn't available in this browser."));
             }}
+            onOpenVideo={(videoId) => {
+              const v = cleanVideos(own?.videos).find((x) => x.id === videoId);
+              if (v) setVideo(v);
+              else app.toast("This video was removed by the manager.");
+            }}
           />
         </div>
       )}
+      {video && <VideoPlayer video={video} farmId={dtf.farmId} onClose={() => setVideo(null)} />}
     </section>
   );
 }

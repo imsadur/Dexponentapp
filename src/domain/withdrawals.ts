@@ -230,3 +230,97 @@ export const sortRequests = (requests: WithdrawalRequest[]) =>
 /** Penalty copy, shared by the manager dashboard and the creation flow. */
 export const PENALTY_COPY =
   "If a request isn't processed before its cooldown ends, the protocol liquidates holdings to complete it and you pay a penalty: the performance fee on that withdrawal goes to Dexponent, and its management fee is split 50/50 with Dexponent.";
+
+/* ───────────── Batch processing (manager pays several requests at once) ───────────── */
+
+/** A request the manager can still pay out: pending and not already being processed. */
+export const isProcessable = (r: Pick<WithdrawalRequest, "status" | "processingAt">) => r.status === "pending" && !r.processingAt;
+
+export type BatchDtfLine = {
+  dtfId: string;
+  dtfName: string;
+  network: string;
+  asset: string;
+  count: number;
+  netUsd: number;
+  /** Idle funds in the DTF; null when the DTF isn't known. */
+  idleUsd: number | null;
+  /** Holdings that must be sold to cover this DTF's payouts. */
+  toSellUsd: number | null;
+  /** Estimated network fee for this DTF's single batch transaction. */
+  gasUsd: number;
+};
+
+export type BatchSummary = {
+  count: number;
+  grossUsd: number;
+  feeUsd: number;
+  netUsd: number;
+  /** One payout transaction per DTF contract. */
+  transactions: number;
+  gasUsd: number;
+  earliestDueAt: string | null;
+  lines: BatchDtfLine[];
+};
+
+/**
+ * Totals for paying `requests` in one go: what leaves each DTF, what subscribers receive, whether idle
+ * funds cover it, and one transaction per DTF. Requests that can't be processed are ignored.
+ */
+export function batchSummary(
+  requests: WithdrawalRequest[],
+  dtfs: Map<string, { network: string; idleUsd: number }>,
+): BatchSummary {
+  const list = requests.filter(isProcessable);
+  const byDtf = new Map<string, WithdrawalRequest[]>();
+  for (const r of list) byDtf.set(r.dtfId, [...(byDtf.get(r.dtfId) ?? []), r]);
+  const lines: BatchDtfLine[] = [...byDtf.entries()].map(([dtfId, rs]) => {
+    const info = dtfs.get(dtfId);
+    const netUsd = cents(rs.reduce((s, r) => s + r.netUsd, 0));
+    const grossUsd = rs.reduce((s, r) => s + r.grossUsd, 0);
+    const network = info?.network ?? "";
+    return {
+      dtfId,
+      dtfName: rs[0].dtfName,
+      network,
+      asset: rs[0].asset,
+      count: rs.length,
+      netUsd,
+      idleUsd: info ? info.idleUsd : null,
+      toSellUsd: info ? cents(Math.max(0, grossUsd - info.idleUsd)) : null,
+      gasUsd: withdrawalGasUsd(network),
+    };
+  });
+  const due = list.map((r) => r.dueAt).sort((a, b) => Date.parse(a) - Date.parse(b));
+  return {
+    count: list.length,
+    grossUsd: cents(list.reduce((s, r) => s + r.grossUsd, 0)),
+    feeUsd: cents(list.reduce((s, r) => s + r.feeUsd, 0)),
+    netUsd: cents(list.reduce((s, r) => s + r.netUsd, 0)),
+    transactions: lines.length,
+    gasUsd: cents(lines.reduce((s, l) => s + l.gasUsd, 0)),
+    earliestDueAt: due[0] ?? null,
+    lines: lines.sort((a, b) => b.netUsd - a.netUsd),
+  };
+}
+
+/**
+ * Marks every still-processable request in `ids` as being paid out, in one write. Requests settled,
+ * cancelled or already processing in the meantime are skipped and returned, so the caller can say so.
+ */
+export function startProcessingBatch(requests: WithdrawalRequest[], ids: string[], at: string) {
+  const wanted = new Set(ids);
+  const started: string[] = [];
+  const skipped: string[] = [];
+  const next = requests.map((r) => {
+    if (!wanted.has(r.id)) return r;
+    if (!isProcessable(r)) {
+      skipped.push(r.id);
+      return r;
+    }
+    started.push(r.id);
+    return { ...r, processingAt: at };
+  });
+  for (const id of wanted) if (!requests.some((r) => r.id === id)) skipped.push(id);
+  return { next, started, skipped };
+}
